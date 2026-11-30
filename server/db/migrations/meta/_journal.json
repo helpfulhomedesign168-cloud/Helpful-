@@ -183,6 +183,20 @@
       "when": 1796026008095,
       "tag": "0025_new_firestar",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1796031695932,
+      "tag": "0026_big_silver_samurai",
+      "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1796031707881,
+      "tag": "0027_misty_flatman",
+      "breakpoints": true
     }
   ]
 }

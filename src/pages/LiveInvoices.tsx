@@ -218,11 +218,13 @@ export function LiveInvoiceDetail() {
   const [refundSaving, setRefundSaving] = useState(false);
   const [refundError, setRefundError] = useState("");
 
+  const canViewPayments = user?.role !== "admin_staff";
+  const canIssueReceipt = ["invoice_clerk", "admin"].includes(user?.role ?? "");
   useEffect(() => {
     let cancelled = false;
     Promise.all([
       apiRequest<InvoiceDetailData>(`/invoices/${id}`, accessToken),
-      apiRequest<ApiPayment[]>(`/invoices/${id}/payments`, accessToken),
+      canViewPayments ? apiRequest<ApiPayment[]>(`/invoices/${id}/payments`, accessToken) : Promise.resolve([]),
     ])
       .then(([detail, paymentRows]) => {
         if (cancelled) return;
@@ -240,7 +242,7 @@ export function LiveInvoiceDetail() {
   async function reload() {
     const [detail, paymentRows] = await Promise.all([
       apiRequest<InvoiceDetailData>(`/invoices/${id}`, accessToken),
-      apiRequest<ApiPayment[]>(`/invoices/${id}/payments`, accessToken),
+      canViewPayments ? apiRequest<ApiPayment[]>(`/invoices/${id}/payments`, accessToken) : Promise.resolve([]),
     ]);
     setInvoice(detail);
     setPayments(paymentRows);
@@ -367,7 +369,7 @@ export function LiveInvoiceDetail() {
             </tbody>
           </table>
         </div>
-        <Section title="收款狀況及收據" action={<Badge strong={invoice.paymentStatus?.completed}>{invoice.paymentStatus?.completed ? "已收清" : "收款進行中"}</Badge>}>
+        {canViewPayments && <Section title="收款狀況及收據" action={<Badge strong={invoice.paymentStatus?.completed}>{invoice.paymentStatus?.completed ? "已收清" : "收款進行中"}</Badge>}>
           <p className="muted">每筆付款先核對為有效款，之後可獨立發出收據；付款證明只在開單／會計工作區可見。</p>
           {paymentNotice && <p className="muted">{paymentNotice}</p>}
           <div className="installment-list">
@@ -380,13 +382,13 @@ export function LiveInvoiceDetail() {
                 <article className="installment-card" key={stage.installment}>
                   <header><div><span>第{stage.installment}期 · {stage.percentage}%</span><h3>{stage.label}</h3></div><Badge strong={stage.status === "receipted" || stage.status === "ready_receipt"}>{statusLabel}</Badge></header>
                   <div className="installment-amounts"><div><span>本期應收</span><strong>{money(stage.amountCents / 100)}</strong></div><div><span>已核</span><strong>{money(stage.receivedCents / 100)}</strong></div><div><span>累計至本期</span><strong>{money(stage.cumulativeCents / 100)}</strong></div></div>
-                  {stagePayments.length ? <div className="payment-ledger">{stagePayments.map((payment) => <div className="payment-row" key={payment.id}><div><strong>{money(payment.amountCents / 100)}</strong><small>{payment.paidAt} · {METHOD_NAMES[payment.method as keyof typeof METHOD_NAMES] || payment.method} · {payment.reference || "未填參考"}</small></div><div className="table-actions"><Badge strong={payment.status === "valid"}>{payment.status === "valid" ? "已核" : payment.status === "pending" ? "待核對" : "已退回"}</Badge>{payment.proofUrl && <a className="text-button" href={payment.proofUrl} target="_blank" rel="noreferrer">付款證明</a>}{payment.status === "valid" && !receipts[payment.id] && <Button variant="ghost" onClick={() => issueReceipt(payment.id)}>出收據</Button>}{receipts[payment.id] && <Button variant="ghost" onClick={() => nav(`/documents/receipt/${receipts[payment.id].id}`)}>{receipts[payment.id].number} · 查看收據</Button>}</div></div>)}</div> : <p className="muted">尚未登記此期款。</p>}
+                  {stagePayments.length ? <div className="payment-ledger">{stagePayments.map((payment) => <div className="payment-row" key={payment.id}><div><strong>{money(payment.amountCents / 100)}</strong><small>{payment.paidAt} · {METHOD_NAMES[payment.method as keyof typeof METHOD_NAMES] || payment.method} · {payment.reference || "未填參考"}</small></div><div className="table-actions"><Badge strong={payment.status === "valid"}>{payment.status === "valid" ? "已核" : payment.status === "pending" ? "待核對" : "已退回"}</Badge>{payment.proofUrl && <a className="text-button" href={payment.proofUrl} target="_blank" rel="noreferrer">付款證明</a>}{canIssueReceipt && payment.status === "valid" && !receipts[payment.id] && <Button variant="ghost" onClick={() => issueReceipt(payment.id)}>出收據</Button>}{receipts[payment.id] && <Button variant="ghost" onClick={() => nav(`/documents/receipt/${receipts[payment.id].id}`)}>{receipts[payment.id].number} · 查看收據</Button>}</div></div>)}</div> : <p className="muted">尚未登記此期款。</p>}
                   {canAdd && <Button className="installment-add" variant="primary" onClick={() => { setPaymentStage(stage.installment); setPaymentAmount(String(remaining / 100)); setPaymentDate(todayLocal()); setProofFileId(""); setProofName(""); setPaymentNotice(""); setPaymentOpen(true); }}><Plus size={20} /> 登記第{stage.installment}期款</Button>}
                 </article>
               );
             })}
           </div>
-        </Section>
+        </Section>}
         {refundOpen && (
         <Dialog title="建立退款個案" onClose={() => setRefundOpen(false)}>
           <form

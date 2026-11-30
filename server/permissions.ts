@@ -4,6 +4,7 @@ export const CAPABILITIES = [
   "customer.read",
   "customer.write",
   "invoice.read",
+  "payment.read",
   "invoice.create",
   "invoice.amend",
   "payment.register",
@@ -31,6 +32,7 @@ const baseClerk: Capability[] = [
   "customer.read",
   "customer.write",
   "invoice.read",
+  "payment.read",
   "invoice.create",
   "invoice.amend",
   "payment.register",
@@ -45,6 +47,7 @@ const baseClerk: Capability[] = [
 const finance: Capability[] = [
   "customer.read",
   "invoice.read",
+  "payment.read",
   "payment.validate",
   "workorder.read",
   "municipal.read",

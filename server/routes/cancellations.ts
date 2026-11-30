@@ -130,14 +130,22 @@ cancellationsRoute.post(
     if (existingCase) {
       return c.json(error("CASE_EXISTS", "此發票已有退款個案。"), 409);
     }
-    const [created] = await getDb()
-      .insert(cancellationCases)
-      .values({
-        invoiceId: invoice.id,
-        reason: parsed.data.reason,
-        createdBy: c.get("user").id,
-      })
-      .returning();
+    let created: typeof cancellationCases.$inferSelect;
+    try {
+      [created] = await getDb()
+        .insert(cancellationCases)
+        .values({
+          invoiceId: invoice.id,
+          reason: parsed.data.reason,
+          createdBy: c.get("user").id,
+        })
+        .returning();
+    } catch (e) {
+      if ((e as { code?: string }).code === "23505") {
+        return c.json(error("CASE_EXISTS", "此發票已有退款個案。"), 409);
+      }
+      throw e;
+    }
     await getDb().insert(auditLogs).values({
       actorId: c.get("user").id,
       action: "cancellation_case_created",
@@ -162,49 +170,45 @@ cancellationsRoute.patch(
         400,
       );
     }
-    const [current] = await getDb()
-      .select({
-        case: cancellationCases,
-        invoice: invoices,
-      })
-      .from(cancellationCases)
-      .innerJoin(invoices, eq(cancellationCases.invoiceId, invoices.id))
-      .where(eq(cancellationCases.id, c.req.param("id")))
-      .limit(1);
-    if (!current) return c.json(error("NOT_FOUND", "找不到退款個案。"), 404);
-    if (current.case.status === "completed") {
-      return c.json(error("CASE_COMPLETED", "已完成的退款不可修改。"), 409);
-    }
-    if (
-      parsed.data.refundAmountCents !== undefined &&
-      parsed.data.refundAmountCents > current.invoice.validPaidCents
-    ) {
-      return c.json(error("REFUND_EXCEEDS_PAID", "退款金額不可超過已收金額。"), 422);
-    }
-    const [updated] = await getDb()
-      .update(cancellationCases)
-      .set({
-        ...parsed.data,
-        updatedAt: new Date(),
-      })
-      .where(eq(cancellationCases.id, current.case.id))
-      .returning();
-    await getDb().insert(auditLogs).values({
-      actorId: c.get("user").id,
-      action: "cancellation_case_updated",
-      entityType: "cancellation_case",
-      entityId: current.case.id,
-      before: {
-        status: current.case.status,
-        refundAmountCents: current.case.refundAmountCents,
-      },
-      after: parsed.data,
-      requestId: c.get("requestId"),
+    const outcome = await getDb().transaction(async (tx) => {
+      const [current] = await tx
+        .select({ case: cancellationCases, invoice: invoices })
+        .from(cancellationCases)
+        .innerJoin(invoices, eq(cancellationCases.invoiceId, invoices.id))
+        .where(eq(cancellationCases.id, c.req.param("id")))
+        .for("update");
+      if (!current) return { status: 404, body: error("NOT_FOUND", "找不到退款個案。") };
+      if (current.case.status === "completed") {
+        return { status: 409, body: error("CASE_COMPLETED", "已完成的退款不可修改。") };
+      }
+      if (
+        parsed.data.refundAmountCents !== undefined &&
+        parsed.data.refundAmountCents > current.invoice.validPaidCents
+      ) {
+        return { status: 422, body: error("REFUND_EXCEEDS_PAID", "退款金額不可超過已收金額。") };
+      }
+      const [updated] = await tx
+        .update(cancellationCases)
+        .set({ ...parsed.data, updatedAt: new Date() })
+        .where(eq(cancellationCases.id, current.case.id))
+        .returning();
+      await tx.insert(auditLogs).values({
+        actorId: c.get("user").id,
+        action: "cancellation_case_updated",
+        entityType: "cancellation_case",
+        entityId: current.case.id,
+        before: {
+          status: current.case.status,
+          refundAmountCents: current.case.refundAmountCents,
+        },
+        after: parsed.data,
+        requestId: c.get("requestId"),
+      });
+      return { status: 200, body: updated };
     });
-    return c.json(updated);
+    return c.json(outcome.body as never, outcome.status as never);
   },
 );
-
 
 cancellationsRoute.post(
   "/:id/proofs",
@@ -243,48 +247,53 @@ cancellationsRoute.post(
   requireAuth,
   requireCapability("refund.manage"),
   async (c) => {
-    const [row] = await getDb()
-      .select({ case: cancellationCases, invoice: invoices })
-      .from(cancellationCases)
-      .innerJoin(invoices, eq(cancellationCases.invoiceId, invoices.id))
-      .where(eq(cancellationCases.id, c.req.param("id")))
-      .limit(1);
-    if (!row) return c.json(error("NOT_FOUND", "找不到退款個案。"), 404);
-    const item = row.case;
-    if (item.status === "completed") return c.json(error("ALREADY_COMPLETED", "退款已完成。"), 409);
-    if (item.refundAmountCents <= 0 || !item.bankName || !item.bankAccountName || !item.bankAccountNumber) {
-      return c.json(error("REFUND_INCOMPLETE", "請先填寫退款金額及銀行資料。"), 422);
-    }
-    if (!item.creditNoteFileId || !item.signedCreditNoteFileId || !item.transferProofFileId) {
-      return c.json(error("DOCUMENTS_INCOMPLETE", "請先上載 Credit Note、已簽 Credit Note 及轉帳證明。"), 422);
-    }
-    if (item.refundAmountCents > row.invoice.validPaidCents) {
-      return c.json(error("REFUND_EXCEEDS_PAID", "退款金額不可超過已收金額。"), 422);
-    }
-    const [head] = await getDb()
-      .select({ name: users.name })
-      .from(users)
-      .where(and(eq(users.role, "head"), eq(users.active, true)))
-      .limit(1);
-    const shares = commissionShares(
-      {
-        totalCents: row.invoice.totalCents,
-        salesName: row.invoice.salesName,
-        supervisorName: row.invoice.supervisorName,
-        team: row.invoice.team,
-        discountRate: row.invoice.discountRate,
-      },
-      head?.name ?? null,
-    ).map((share) => ({
-      actorId: null,
-      actorName: share.actorName,
-      amount: share.amountCents / 100,
-    }));
-    await getDb().transaction(async (tx) => {
+    const outcome = await getDb().transaction(async (tx) => {
+      const [item] = await tx
+        .select()
+        .from(cancellationCases)
+        .where(eq(cancellationCases.id, c.req.param("id")))
+        .for("update");
+      if (!item) return { status: 404, body: error("NOT_FOUND", "找不到退款個案。") };
+      const [invoice] = await tx
+        .select()
+        .from(invoices)
+        .where(eq(invoices.id, item.invoiceId))
+        .for("update");
+      if (!invoice) return { status: 404, body: error("NOT_FOUND", "找不到發票。") };
+      if (item.status === "completed") return { status: 409, body: error("ALREADY_COMPLETED", "退款已完成。") };
+      if (item.refundAmountCents <= 0 || !item.bankName || !item.bankAccountName || !item.bankAccountNumber) {
+        return { status: 422, body: error("REFUND_INCOMPLETE", "請先填寫退款金額及銀行資料。") };
+      }
+      if (!item.creditNoteFileId || !item.signedCreditNoteFileId || !item.transferProofFileId) {
+        return { status: 422, body: error("DOCUMENTS_INCOMPLETE", "請先上載 Credit Note、已簽 Credit Note 及轉帳證明。") };
+      }
+      if (item.refundAmountCents > invoice.validPaidCents) {
+        return { status: 422, body: error("REFUND_EXCEEDS_PAID", "退款金額不可超過已收金額。") };
+      }
+      const [head] = await tx
+        .select({ name: users.name })
+        .from(users)
+        .where(and(eq(users.role, "head"), eq(users.active, true)))
+        .limit(1);
+      const shares = commissionShares(
+        {
+          totalCents: invoice.totalCents,
+          salesName: invoice.salesName,
+          supervisorName: invoice.supervisorName,
+          team: invoice.team,
+          discountRate: invoice.discountRate,
+        },
+        head?.name ?? null,
+      ).map((share) => ({
+        actorId: null,
+        actorName: share.actorName,
+        amount: share.amountCents / 100,
+      }));
       await tx.update(cancellationCases).set({ status: "completed", commissionReversals: shares, completedAt: new Date(), completedBy: c.get("user").id, updatedAt: new Date() }).where(eq(cancellationCases.id, item.id));
-      await tx.update(invoices).set({ status: "refunded", updatedAt: new Date() }).where(eq(invoices.id, row.invoice.id));
-      await tx.insert(auditLogs).values({ actorId: c.get("user").id, action: "cancellation_completed", entityType: "cancellation_case", entityId: item.id, after: { refundAmountCents: item.refundAmountCents, invoiceId: row.invoice.id }, requestId: c.get("requestId") });
+      await tx.update(invoices).set({ status: "refunded", updatedAt: new Date() }).where(eq(invoices.id, invoice.id));
+      await tx.insert(auditLogs).values({ actorId: c.get("user").id, action: "cancellation_completed", entityType: "cancellation_case", entityId: item.id, after: { refundAmountCents: item.refundAmountCents, invoiceId: invoice.id }, requestId: c.get("requestId") });
+      return { status: 200, body: { ok: true } };
     });
-    return c.json({ ok: true });
+    return c.json(outcome.body as never, outcome.status as never);
   },
 );

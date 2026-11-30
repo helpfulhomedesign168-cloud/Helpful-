@@ -382,6 +382,9 @@ workOrdersRoute.post(
       return c.json(error("FORBIDDEN", "你沒有完成此工程的權限。"), 403);
     }
     if (order.status === "completed") return c.json(order);
+    if (order.invoice.status === "refunded" || order.invoice.status === "voided") {
+      return c.json(error("INVOICE_CLOSED", "退款／退訂的發票不可完成工程。"), 409);
+    }
     const [paid] = await getDb()
       .select({
         total: sql<number>`coalesce(sum(${payments.amountCents}), 0)::int`,

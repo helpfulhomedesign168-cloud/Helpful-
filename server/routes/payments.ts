@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { createHash } from "node:crypto";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "../db/client";
@@ -84,11 +85,12 @@ async function applyValidPayment(
       .limit(1)
   )[0];
 
-  if (order) {
-    if (order.status === "completed") status = "completed";
-    else if (invoice.status !== "completed") status = "released";
+  if (order?.status === "completed") {
+    status = "completed";
   } else if (validPaidCents >= invoice.totalCents) {
     status = "paid";
+  } else if (order) {
+    status = "released";
   } else if (validPaidCents > 0) {
     status = "partially_paid";
   } else {
@@ -190,7 +192,7 @@ export const paymentsRoute = new Hono<AppEnv>();
 paymentsRoute.get(
   "/:invoiceId/payments",
   requireAuth,
-  requireCapability("invoice.read"),
+  requireCapability("payment.read"),
   async (c) => {
     const rows = await getDb()
       .select({ payment: payments, proof: files })
@@ -233,6 +235,18 @@ paymentsRoute.post(
     const actor = c.get("user");
     const invoiceId = c.req.param("invoiceId");
     const idempotencyKey = c.req.header("Idempotency-Key")?.trim();
+    const idempotencyHash = idempotencyKey
+      ? createHash("sha256")
+          .update(JSON.stringify({
+            invoiceId,
+            amountCents: parsed.data.amountCents,
+            installment: parsed.data.installment,
+            method: parsed.data.method,
+            paidAt: parsed.data.paidAt,
+            reference: parsed.data.reference ?? null,
+          }))
+          .digest("hex")
+      : null;
     const outcome = await getDb().transaction(async (tx) => {
       const [invoice] = await tx
         .select()
@@ -252,7 +266,15 @@ paymentsRoute.post(
           .from(payments)
           .where(eq(payments.idempotencyKey, idempotencyKey))
           .limit(1);
-        if (existing) return { status: 200, body: existing };
+        if (existing) {
+          if (existing.invoiceId !== invoice.id) {
+            return { status: 409, body: error("IDEMPOTENCY_KEY_REUSED", "此 Idempotency-Key 已用於其他發票。") };
+          }
+          if (existing.idempotencyHash && existing.idempotencyHash !== idempotencyHash) {
+            return { status: 409, body: error("IDEMPOTENCY_KEY_REUSED", "此 Idempotency-Key 已用於不同付款內容。") };
+          }
+          return { status: 200, body: existing };
+        }
       }
       const plan = await tx
         .select()
@@ -333,6 +355,7 @@ paymentsRoute.post(
           validatedBy: parsed.data.confirm ? actor.id : null,
           validatedAt: parsed.data.confirm ? new Date() : null,
           idempotencyKey,
+          idempotencyHash,
         })
         .onConflictDoNothing({ target: payments.idempotencyKey })
         .returning();
@@ -414,29 +437,38 @@ paymentsRoute.post(
     if (!notes) {
       return c.json(error("VALIDATION_ERROR", "請填寫退回原因。"), 400);
     }
-    const [payment] = await getDb()
-      .select()
-      .from(payments)
-      .where(and(eq(payments.id, paymentId), eq(payments.invoiceId, invoiceId)))
-      .limit(1);
-    if (!payment) return c.json(error("NOT_FOUND", "找不到付款。"), 404);
-    if (payment.status !== "pending") {
-      return c.json(error("INVALID_PAYMENT_STATE", "此付款不是待核對狀態。"), 409);
-    }
-    const [updated] = await getDb()
-      .update(payments)
-      .set({ status: "rejected", notes, validatedBy: c.get("user").id, validatedAt: new Date() })
-      .where(eq(payments.id, paymentId))
-      .returning();
-    await getDb().insert(auditLogs).values({
-      actorId: c.get("user").id,
-      action: "payment_rejected",
-      entityType: "payment",
-      entityId: paymentId,
-      after: { notes },
-      requestId: c.get("requestId"),
+    const outcome = await getDb().transaction(async (tx) => {
+      const [invoice] = await tx
+        .select()
+        .from(invoices)
+        .where(eq(invoices.id, invoiceId))
+        .for("update");
+      if (!invoice) return { status: 404, body: error("NOT_FOUND", "找不到發票。") };
+      const [payment] = await tx
+        .select()
+        .from(payments)
+        .where(and(eq(payments.id, paymentId), eq(payments.invoiceId, invoiceId)))
+        .for("update");
+      if (!payment) return { status: 404, body: error("NOT_FOUND", "找不到付款。") };
+      if (payment.status !== "pending") {
+        return { status: 409, body: error("INVALID_PAYMENT_STATE", "此付款不是待核對狀態。") };
+      }
+      const [updated] = await tx
+        .update(payments)
+        .set({ status: "rejected", notes, validatedBy: c.get("user").id, validatedAt: new Date() })
+        .where(and(eq(payments.id, paymentId), eq(payments.status, "pending")))
+        .returning();
+      await tx.insert(auditLogs).values({
+        actorId: c.get("user").id,
+        action: "payment_rejected",
+        entityType: "payment",
+        entityId: paymentId,
+        after: { notes },
+        requestId: c.get("requestId"),
+      });
+      return { status: 200, body: updated };
     });
-    return c.json(updated);
+    return c.json(outcome.body as never, outcome.status as never);
   },
 );
 

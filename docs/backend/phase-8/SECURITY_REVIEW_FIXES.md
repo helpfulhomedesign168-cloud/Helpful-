@@ -55,3 +55,36 @@ unit: 34 passed
 - H11 approved custom work does not automatically add an invoice line/price; product decision.
 - Medium findings M1-M19 (client-trusted line amounts, cancellation invoice validPaid display, payload limits, JWKS cache, etc.) remain.
 - Production remains blocked for final use until remaining review items are triaged.
+
+## Re-check follow-up (R1-R10)
+
+- **R1** Work order completion rejects `refunded`/`voided` invoices.
+- **R3** Added `payment.read`; `admin_staff` no longer sees payment ledger/proofs; UI hides payment section and receipt actions for roles without receipt permission.
+- **R4** Idempotency-Key is now scoped to the invoice and stores a request hash; cross-invoice or different-payload replay returns 409.
+- **R5** Payment reject now runs in a transaction with invoice/payment row locks.
+- **R6** Cancellation PATCH and complete both lock case+invoice and re-check inside the transaction.
+- **R7** Concurrent duplicate cancellation create maps unique violation to 409.
+- **R9** Full payment sets invoice `paid` even when a work order exists; `released` is used below full payment.
+
+### R2 preflight
+
+The unique index has already been applied to the shared staging/production DB. Before applying migration 0025 to any new environment, check duplicates read-only:
+
+```sql
+SELECT invoice_id, count(*) AS case_count, array_agg(id ORDER BY created_at) AS case_ids
+FROM cancellation_cases
+GROUP BY invoice_id
+HAVING count(*) > 1;
+```
+
+If duplicates exist, archive them and reconcile multiple completed refunds manually before creating the index. Do not delete financial records automatically.
+
+### Still product/infra decisions
+
+- H6 login rate limiting/lockout
+- H7 reset-password temporary plaintext vs email invite
+- H11 approved custom work pricing/invoice line
+- R2 safe backfill for legacy duplicate cancellation cases
+- R8 last-admin race (low)
+- R11 cancellation case reopen/archive workflow
+- M1-M19 medium findings

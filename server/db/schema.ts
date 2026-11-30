@@ -259,6 +259,7 @@ export const payments = pgTable("payments", {
   validatedBy: uuid("validated_by").references(() => users.id),
   validatedAt: timestamp("validated_at", { withTimezone: true }),
   idempotencyKey: text("idempotency_key").unique(),
+  idempotencyHash: text("idempotency_hash"),
   createdAt: timestamp("created_at", { withTimezone: true })
     .defaultNow()
     .notNull(),
