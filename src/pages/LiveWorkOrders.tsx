@@ -113,7 +113,7 @@ const STATUS: Record<string, string> = {
 };
 
 export function LiveWorkOrders({ mode }: { mode: "handoff" | "orders" }) {
-  const { accessToken } = useAuth();
+  const { accessToken, user } = useAuth();
   const nav = useNavigate();
   const [rows, setRows] = useState<WorkOrderRow[]>([]);
   const [error, setError] = useState("");
@@ -127,6 +127,7 @@ export function LiveWorkOrders({ mode }: { mode: "handoff" | "orders" }) {
   const [salesFilter, setSalesFilter] = useState("all");
   const [csFilter, setCsFilter] = useState("all");
   const [sortOrder, setSortOrder] = useState<"newest" | "oldest">("newest");
+  const [categoryFilter, setCategoryFilter] = useState("all");
 
   async function load() {
     setLoading(true);
@@ -144,6 +145,13 @@ export function LiveWorkOrders({ mode }: { mode: "handoff" | "orders" }) {
   useEffect(() => {
     void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [accessToken, mode]);
+
+  useEffect(() => {
+    if (mode !== "orders" || !accessToken) return;
+    apiRequest<Staff[]>("/staff?roles=cs,cs_supervisor,admin", accessToken)
+      .then(setStaff)
+      .catch(() => setStaff([]));
   }, [accessToken, mode]);
 
   async function openAssign(row: WorkOrderRow) {
@@ -174,6 +182,38 @@ export function LiveWorkOrders({ mode }: { mode: "handoff" | "orders" }) {
     } finally {
       setSaving(false);
     }
+  }
+
+  if ((mode as string) === "orders") {
+    const orderMonths = Array.from(new Set(rows.map((row) => row.releasedAt?.slice(0, 7)).filter((value): value is string => Boolean(value)))).sort().reverse();
+    const filteredOrders = rows
+      .filter((row) => monthFilter === "all" || row.releasedAt?.startsWith(monthFilter))
+      .filter((row) => csFilter === "all" || (csFilter === "unassigned" ? !row.csOwnerId : row.csOwnerName === csFilter))
+      .filter((row) => categoryFilter === "all" || row.categories.includes(categoryFilter))
+      .sort((a, b) => (b.releasedAt ?? "").localeCompare(a.releasedAt ?? ""));
+    const openOrder = (orderId: string) => {
+      const query = new URLSearchParams({ month: monthFilter, ownerId: csFilter, category: categoryFilter });
+      nav(`/orders/${orderId}?${query.toString()}`);
+    };
+    return (
+      <>
+        <PageHead title="工程管理" />
+        <div className="orders-filter-bar">
+          <h2>工程單</h2>
+          <div className="orders-filter-controls">
+            {["cs_supervisor", "admin", "admin_staff"].includes(user?.role ?? "") && <label className="orders-filter-select"><select aria-label="跟進同事" value={csFilter} onChange={(e) => setCsFilter(e.target.value)}><option value="all">全部同事</option><option value="unassigned">未安排</option>{staff.map((member) => <option key={member.id} value={member.name}>{member.name}</option>)}</select></label>}
+            <label className="orders-filter-select"><select aria-label="工程單月份" value={monthFilter} onChange={(e) => setMonthFilter(e.target.value)}><option value="all">全部月份</option>{orderMonths.map((month) => <option key={month} value={month}>{month}</option>)}</select></label>
+            <label className="orders-filter-select"><select aria-label="工程類別" value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)}><option value="all">全部類別</option><option value="self-pay">自費</option><option value="group-buy">團購</option><option value="grant-80k">8萬資助</option></select></label>
+          </div>
+        </div>
+        <div className="orders-workspace">
+          <aside className="order-rail"><div className="order-rail-head"><h2>工程單</h2></div><div className="order-rail-list">
+            {filteredOrders.length === 0 ? <p className="section-empty">此月份沒有工程單。</p> : filteredOrders.map((order) => <div key={order.id} role="link" tabIndex={0} className="order-rail-row" onClick={() => openOrder(order.id)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") openOrder(order.id); }}><span className="order-rail-row-top"><strong>{order.number}</strong><span className="order-rail-dots">{order.categories.map((category) => <i key={category} className={`order-rail-dot ${category}`} title={category === "grant-80k" ? "8萬" : category === "group-buy" ? "團購" : "自費"} />)}</span></span><small>INV-{order.invoiceNumber || "—"}</small><small>{order.customerName} · {order.csOwnerName || "未安排"}</small></div>)}
+          </div></aside>
+          <div className="workorder-main"><div className="list-panel"><Empty title="請選擇工程單" description="從左邊列表選擇工程。" /></div></div>
+        </div>
+      </>
+    );
   }
 
   const months = Array.from(new Set(rows.map((row) => row.releasedAt?.slice(0, 7)).filter((value): value is string => Boolean(value)))).sort().reverse();
