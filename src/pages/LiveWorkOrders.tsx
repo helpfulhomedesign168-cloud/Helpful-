@@ -699,7 +699,7 @@ export function LiveWorkOrderDetail() {
         </div>
         <Badge strong={order.status === "completed"}>{STATUS[order.status] ?? order.status}</Badge>
       </div>
-      <div className="list-panel">
+      <div className="list-panel live-workorder-detail-panel">
         <div className="invoice-summary-grid">
           <div><span>Invoice</span><strong>{order.invoice.number}</strong></div>
           <div><span>客戶</span><strong>{order.customer.name}</strong><small>{order.customer.phone}</small></div>

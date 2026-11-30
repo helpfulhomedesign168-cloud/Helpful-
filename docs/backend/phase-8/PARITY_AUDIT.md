@@ -40,7 +40,7 @@ Reference: prototype commit `e54d5b9`
    - UI shows 正單 A table + municipal line editor
    - B/C-specific sections not present in prototype detail reference used
 
-2. 🟡 Handoff/order workspace layout aligned (filters + rail + detail); inner detail polish remains
+2. 🟡 Handoff/order workspace aligned; responsive detail layout fixed and screenshot-verified at 1009/1280; inner content/section style still not pixel-identical
 
 4. ✅ Custom work add-to-catalog
    - Approved custom work can create a service with CW code, category, price, details

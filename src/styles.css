@@ -9186,6 +9186,14 @@ textarea::placeholder {
   border: 0;
   background: #fff;
 }
+.workorder-main > .live-workorder-detail-panel {
+  display: block;
+  align-items: initial;
+  justify-content: initial;
+  height: auto;
+  min-height: 0;
+  padding: 0;
+}
 /* Keep the section action on the same line as the title. */
 .engineering-content-card .section-head {
   align-items: center;
@@ -12574,3 +12582,23 @@ textarea::placeholder {
 .work-photo-grid .text-button { margin: 0 10px 10px; font-size: 11px; color: #b33a17; }
 .photo-upload { display: inline-flex; padding: 10px 14px; border: 1px dashed #cbd5e1; border-radius: 10px; color: #40506a; font-size: 12px; cursor: pointer; margin-bottom: 8px; }
 .photo-upload input { display: none; }
+
+@media (max-width: 1180px) {
+  .orders-workspace {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+  .order-rail {
+    position: relative;
+    top: 0;
+    width: auto;
+    max-height: 300px;
+  }
+  .order-rail-list {
+    max-height: 220px;
+  }
+  .workorder-main {
+    height: auto;
+    min-width: 0;
+  }
+}
