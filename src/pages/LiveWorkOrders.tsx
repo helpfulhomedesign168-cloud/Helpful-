@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { ArrowLeft, CalendarDays, Check, ChevronLeft, ChevronRight, PenLine, Plus, UserRound } from "lucide-react";
+import { ArrowLeft, CalendarDays, Check, ChevronLeft, ChevronRight, PenLine, Plus, Printer, UserRound } from "lucide-react";
 import { useAuth } from "../auth";
 import { apiRequest, apiUpload, ApiError } from "../api/client";
 import { Badge, Button, CategoryChips, Dialog, Empty, Field, PageHead, Search, Section } from "../components/ui";
@@ -801,6 +801,7 @@ export function LiveWorkOrderDetail() {
           </div>
           <button type="button" className="wo-invoice-print" onClick={() => nav(`/documents/invoice/${order.invoice.id}`)}>
             <span>INV-{order.invoice.number}</span>
+            <Printer size={18} />
           </button>
         </div>
         <div className="wo-date-summary">
