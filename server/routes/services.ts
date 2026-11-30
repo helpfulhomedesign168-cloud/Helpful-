@@ -33,7 +33,7 @@ servicesRoute.get("/", requireAuth, async (c) => {
 servicesRoute.post(
   "/",
   requireAuth,
-  requireCapability("feature_flags.manage"),
+  requireCapability("catalog.manage"),
   async (c) => {
     const parsed = serviceSchema.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) {
@@ -47,7 +47,7 @@ servicesRoute.post(
 servicesRoute.patch(
   "/:id",
   requireAuth,
-  requireCapability("feature_flags.manage"),
+  requireCapability("catalog.manage"),
   async (c) => {
     const parsed = serviceSchema.partial().safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) {
@@ -67,7 +67,7 @@ servicesRoute.patch(
 servicesRoute.delete(
   "/:id",
   requireAuth,
-  requireCapability("feature_flags.manage"),
+  requireCapability("catalog.manage"),
   async (c) => {
     const [deleted] = await getDb()
       .delete(services)
@@ -101,7 +101,7 @@ serviceCategoriesRoute.get("/", requireAuth, async (c) => {
 serviceCategoriesRoute.post(
   "/",
   requireAuth,
-  requireCapability("feature_flags.manage"),
+  requireCapability("catalog.manage"),
   async (c) => {
     const parsed = categorySchema.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) {
@@ -122,7 +122,7 @@ serviceCategoriesRoute.post(
 serviceCategoriesRoute.post(
   "/delete",
   requireAuth,
-  requireCapability("feature_flags.manage"),
+  requireCapability("catalog.manage"),
   async (c) => {
     const parsed = deleteCategoriesSchema.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) {

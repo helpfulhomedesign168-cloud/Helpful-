@@ -400,7 +400,9 @@ export const municipalOrderLines = pgTable("municipal_order_lines", {
   productStyleText: text("product_style_text"),
 });
 
-export const cancellationCases = pgTable("cancellation_cases", {
+export const cancellationCases = pgTable(
+  "cancellation_cases",
+  {
   id: uuid("id").defaultRandom().primaryKey(),
   invoiceId: uuid("invoice_id")
     .notNull()
@@ -425,7 +427,9 @@ export const cancellationCases = pgTable("cancellation_cases", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   completedAt: timestamp("completed_at", { withTimezone: true }),
   completedBy: uuid("completed_by").references(() => users.id),
-});
+  },
+  (table) => [uniqueIndex("cancellation_cases_invoice_unique").on(table.invoiceId)],
+);
 
 export const contractors = pgTable("contractors", {
   id: uuid("id").defaultRandom().primaryKey(),

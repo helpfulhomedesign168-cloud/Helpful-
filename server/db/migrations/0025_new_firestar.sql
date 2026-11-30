@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "cancellation_cases_invoice_unique" ON "cancellation_cases" USING btree ("invoice_id");

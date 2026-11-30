@@ -5,7 +5,7 @@ import { createSeedState } from "../../src/domain/engine";
 import { getDb } from "../db/client";
 import { services, users } from "../db/schema";
 import { getEnv, getOptionalEnv } from "../env";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 
 const env = getEnv();
 const serviceKey = getOptionalEnv().serviceRoleKey;
@@ -30,8 +30,14 @@ async function ensureBucket(name: string, publicRead = false) {
 }
 
 const db = getDb();
+const force = process.argv.includes("--force");
+const [existingServices] = await db.select({ count: sql<number>`count(*)::int` }).from(services);
+const shouldSeed = force || Number(existingServices?.count ?? 0) === 0;
 let count = 0;
-for (const item of createSeedState().services) {
+if (!shouldSeed) {
+  console.log("services already exist; skipping seed (use --force to overwrite)");
+}
+for (const item of shouldSeed ? createSeedState().services : []) {
   await db
     .insert(services)
     .values({
@@ -61,7 +67,14 @@ for (const item of createSeedState().services) {
   count += 1;
 }
 
-for (const bucket of ["work-order-photos", "payment-proofs", "product-style-images"]) {
+for (const bucket of [
+  "work-order-photos",
+  "payment-proofs",
+  "product-style-images",
+  "supplier-logos",
+  "user-avatars",
+  "cancellation-proofs",
+]) {
   console.log(await ensureBucket(bucket));
 }
 

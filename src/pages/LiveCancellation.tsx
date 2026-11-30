@@ -175,7 +175,7 @@ export function LiveCancellationDetail() {
         <p className="muted">退款原因：{data.case.reason}</p>
         <form onSubmit={save}>
           <div className="form-grid two">
-            <Field label="狀態"><select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>{Object.entries(STATUS_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></Field>
+            <Field label="狀態"><select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>{Object.entries(STATUS_LABELS).filter(([value]) => value !== "completed").map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></Field>
             <Field label="退款金額"><input type="number" min="0" step="0.01" value={form.refundAmount} onChange={(e) => setForm({ ...form, refundAmount: e.target.value })} /></Field>
             <Field label="扣減金額"><input type="number" min="0" step="0.01" value={form.deductions} onChange={(e) => setForm({ ...form, deductions: e.target.value })} /></Field>
             <Field label="退款原因"><input value={form.refundReason} onChange={(e) => setForm({ ...form, refundReason: e.target.value })} /></Field>

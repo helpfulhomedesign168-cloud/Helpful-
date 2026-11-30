@@ -134,7 +134,7 @@ customersRoute.patch(
 customersRoute.get(
   "/:id/invoices",
   requireAuth,
-  requireCapability("customer.read"),
+  requireCapability("invoice.read"),
   async (c) => {
     const rows = await getDb()
       .select({

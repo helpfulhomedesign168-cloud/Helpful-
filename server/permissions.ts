@@ -15,6 +15,7 @@ export const CAPABILITIES = [
   "workorder.complete",
   "contractor.manage",
   "custom_work.create",
+  "catalog.manage",
   "municipal.read",
   "municipal.write",
   "refund.manage",
@@ -74,11 +75,21 @@ const csSupervisor: Capability[] = [
 
 const admin: Capability[] = [...CAPABILITIES];
 
-const adminStaff: Capability[] = CAPABILITIES.filter(
-  (capability) =>
-    capability !== "user.manage" &&
-    capability !== "feature_flags.manage",
-);
+const adminStaff: Capability[] = [
+  "customer.read",
+  "customer.write",
+  "invoice.read",
+  "invoice.create",
+  "workorder.read",
+  "workorder.assign",
+  "workorder.update",
+  "workorder.complete",
+  "contractor.manage",
+  "custom_work.create",
+  "municipal.read",
+  "municipal.write",
+  "catalog.manage",
+];
 
 export const ROLE_CAPABILITIES: Record<Role, Capability[]> = {
   invoice_clerk: baseClerk,

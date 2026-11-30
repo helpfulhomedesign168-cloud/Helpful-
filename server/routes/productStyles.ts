@@ -82,7 +82,7 @@ productStylesRoute.get("/suppliers/:id/series", requireAuth, async (c) => {
 productStylesRoute.post(
   "/suppliers/:id/series",
   requireAuth,
-  requireCapability("feature_flags.manage"),
+  requireCapability("catalog.manage"),
   async (c) => {
     const parsed = seriesSchema.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) {
@@ -109,7 +109,7 @@ productStylesRoute.post(
 productStylesRoute.post(
   "/series/:id/images",
   requireAuth,
-  requireCapability("feature_flags.manage"),
+  requireCapability("catalog.manage"),
   async (c) => {
     const [series] = await getDb()
       .select()

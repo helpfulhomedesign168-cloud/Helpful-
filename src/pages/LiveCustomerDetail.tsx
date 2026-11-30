@@ -22,10 +22,15 @@ export function LiveCustomerDetail() {
   const [invoices, setInvoices] = useState<InvoiceRow[]>([]);
   const [error, setError] = useState("");
   useEffect(() => {
-    Promise.all([
-      apiRequest<Customer>(`/customers/${id}`, accessToken),
-      apiRequest<InvoiceRow[]>(`/customers/${id}/invoices`, accessToken),
-    ]).then(([c, rows]) => { setCustomer(c); setInvoices(rows); })
+    apiRequest<Customer>(`/customers/${id}`, accessToken)
+      .then(async (c) => {
+        setCustomer(c);
+        try {
+          setInvoices(await apiRequest<InvoiceRow[]>(`/customers/${id}/invoices`, accessToken));
+        } catch {
+          setInvoices([]);
+        }
+      })
       .catch((e) => setError(e instanceof ApiError ? e.message : "未能讀取客戶。"));
   }, [accessToken, id]);
   if (error) return <Empty title="未能讀取客戶" description={error} />;

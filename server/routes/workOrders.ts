@@ -79,6 +79,7 @@ function canSeeOrder(
 ) {
   if (isAdmin(user.role) || user.role === "cs_supervisor") return true;
   if (user.role === "finance" || user.role === "finance_supervisor") return true;
+  if (user.role === "invoice_clerk") return true;
   if (user.role === "cs") return order.csOwnerId === user.id;
   return false;
 }
@@ -398,6 +399,10 @@ workOrdersRoute.post(
         .update(workOrders)
         .set({ status: "completed", completedAt: new Date(), updatedAt: new Date() })
         .where(eq(workOrders.id, order.id));
+      await tx
+        .update(invoices)
+        .set({ status: "completed", updatedAt: new Date() })
+        .where(eq(invoices.id, order.invoice.id));
       await tx.insert(auditLogs).values({
         actorId: c.get("user").id,
         action: "work_order_completed",

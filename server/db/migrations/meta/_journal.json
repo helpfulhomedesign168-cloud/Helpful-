@@ -176,6 +176,13 @@
       "when": 1795771380518,
       "tag": "0024_absent_agent_brand",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1796026008095,
+      "tag": "0025_new_firestar",
+      "breakpoints": true
     }
   ]
 }

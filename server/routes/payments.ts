@@ -65,7 +65,7 @@ async function applyValidPayment(
     .select()
     .from(invoices)
     .where(eq(invoices.id, invoiceId))
-    .limit(1);
+    .for("update");
   if (!invoice) throw new Error("INVOICE_NOT_FOUND");
   const [totals] = await tx
     .select({
@@ -76,9 +76,6 @@ async function applyValidPayment(
   const validPaidCents = Number(totals?.valid ?? 0);
   const threshold = Math.ceil(invoice.totalCents * 0.5);
   let status = invoice.status;
-  if (validPaidCents >= invoice.totalCents) status = "paid";
-  else if (validPaidCents > 0) status = "partially_paid";
-
   let order = (
     await tx
       .select()
@@ -87,6 +84,16 @@ async function applyValidPayment(
       .limit(1)
   )[0];
 
+  if (order) {
+    if (order.status === "completed") status = "completed";
+    else if (invoice.status !== "completed") status = "released";
+  } else if (validPaidCents >= invoice.totalCents) {
+    status = "paid";
+  } else if (validPaidCents > 0) {
+    status = "partially_paid";
+  } else {
+    status = "issued";
+  }
   if (!order && validPaidCents >= threshold) {
     const [version] = await tx
       .select()
@@ -223,112 +230,79 @@ paymentsRoute.post(
         400,
       );
     }
-    if (parsed.data.confirm && !c.get("user")) {
-      return c.json(error("FORBIDDEN", "沒有確認收款權限。"), 403);
-    }
-    const invoice = await invoiceOr404(c.req.param("invoiceId"));
-    if (!invoice) return c.json(error("NOT_FOUND", "找不到發票。"), 404);
-    if (invoice.status === "voided" || invoice.status === "refunded") {
-      return c.json(error("INVOICE_CLOSED", "此發票已關閉。"), 409);
-    }
+    const actor = c.get("user");
+    const invoiceId = c.req.param("invoiceId");
     const idempotencyKey = c.req.header("Idempotency-Key")?.trim();
-    if (idempotencyKey) {
-      const existing = await getDb()
+    const outcome = await getDb().transaction(async (tx) => {
+      const [invoice] = await tx
         .select()
-        .from(payments)
-        .where(eq(payments.idempotencyKey, idempotencyKey))
-        .limit(1);
-      if (existing[0]) return c.json(existing[0], 200);
-    }
-    const plan = await getDb()
-      .select()
-      .from(invoicePaymentPlan)
-      .where(eq(invoicePaymentPlan.invoiceId, invoice.id))
-      .orderBy(invoicePaymentPlan.installment);
-    if (plan.length) {
-      const stage = plan.find((row) => row.installment === parsed.data.installment);
-      if (!stage) {
-        return c.json(error("INVALID_INSTALLMENT", "此發票沒有這個期數。"), 422);
+        .from(invoices)
+        .where(eq(invoices.id, invoiceId))
+        .for("update");
+      if (!invoice) return { status: 404, body: error("NOT_FOUND", "找不到發票。") };
+      if (invoice.status === "voided" || invoice.status === "refunded") {
+        return { status: 409, body: error("INVOICE_CLOSED", "此發票已關閉。") };
       }
-      const prior = plan.filter((row) => row.installment < stage.installment);
-      for (const row of prior) {
-        const paid = await getDb()
+      if (parsed.data.confirm && parsed.data.method !== "cash" && !parsed.data.cleared) {
+        return { status: 422, body: error("NOT_CLEARED", "請先確認款項已到帳。") };
+      }
+      if (idempotencyKey) {
+        const [existing] = await tx
+          .select()
+          .from(payments)
+          .where(eq(payments.idempotencyKey, idempotencyKey))
+          .limit(1);
+        if (existing) return { status: 200, body: existing };
+      }
+      const plan = await tx
+        .select()
+        .from(invoicePaymentPlan)
+        .where(eq(invoicePaymentPlan.invoiceId, invoice.id))
+        .orderBy(invoicePaymentPlan.installment);
+      if (plan.length) {
+        const stage = plan.find((row) => row.installment === parsed.data.installment);
+        if (!stage) return { status: 422, body: error("INVALID_INSTALLMENT", "此發票沒有這個期數。") };
+        for (const row of plan.filter((item) => item.installment < stage.installment)) {
+          const [paid] = await tx
+            .select({ total: sql<number>`coalesce(sum(${payments.amountCents}), 0)::int` })
+            .from(payments)
+            .where(
+              and(
+                eq(payments.invoiceId, invoice.id),
+                eq(payments.installment, row.installment),
+                eq(payments.status, "valid"),
+              ),
+            );
+          if (Number(paid?.total ?? 0) < row.amountCents) {
+            return { status: 422, body: error("PRIOR_INSTALLMENT_UNPAID", "請先收足上一期款項。") };
+          }
+        }
+        const [stagePaid] = await tx
           .select({ total: sql<number>`coalesce(sum(${payments.amountCents}), 0)::int` })
           .from(payments)
           .where(
             and(
               eq(payments.invoiceId, invoice.id),
-              eq(payments.installment, row.installment),
-              eq(payments.status, "valid"),
+              eq(payments.installment, stage.installment),
+              sql`${payments.status} in ('valid','pending')`,
             ),
           );
-        if (Number(paid[0]?.total ?? 0) < row.amountCents) {
-          return c.json(error("PRIOR_INSTALLMENT_UNPAID", "請先收足上一期款項。"), 422);
+        if (Number(stagePaid?.total ?? 0) + parsed.data.amountCents > stage.amountCents) {
+          return { status: 422, body: error("INSTALLMENT_EXCEEDS", "付款金額超過本期應收金額。") };
         }
       }
-      const stagePaid = await getDb()
+      const [occupied] = await tx
         .select({ total: sql<number>`coalesce(sum(${payments.amountCents}), 0)::int` })
         .from(payments)
         .where(
           and(
             eq(payments.invoiceId, invoice.id),
-            eq(payments.installment, stage.installment),
             sql`${payments.status} in ('valid','pending')`,
           ),
         );
-      if (Number(stagePaid[0]?.total ?? 0) + parsed.data.amountCents > stage.amountCents) {
-        return c.json(error("INSTALLMENT_EXCEEDS", "付款金額超過本期應收金額。"), 422);
+      if (Number(occupied?.total ?? 0) + parsed.data.amountCents > invoice.totalCents) {
+        return { status: 422, body: error("PAYMENT_EXCEEDS_TOTAL", "付款金額超過發票總額。") };
       }
-    }
-    const occupied = await getDb()
-      .select({
-        total: sql<number>`coalesce(sum(${payments.amountCents}), 0)::int`,
-      })
-      .from(payments)
-      .where(
-        and(
-          eq(payments.invoiceId, invoice.id),
-          sql`${payments.status} in ('valid','pending')`,
-        ),
-      );
-    if (Number(occupied[0]?.total ?? 0) + parsed.data.amountCents > invoice.totalCents) {
-      return c.json(error("PAYMENT_EXCEEDS_TOTAL", "付款金額超過發票總額。"), 422);
-    }
-    if (!parsed.data.confirm) {
-      const [created] = await getDb()
-        .insert(payments)
-        .values({
-          invoiceId: invoice.id,
-          versionId: (
-            await getDb()
-              .select()
-              .from(invoiceVersions)
-              .where(
-                and(
-                  eq(invoiceVersions.invoiceId, invoice.id),
-                  eq(invoiceVersions.versionNo, invoice.currentVersion),
-                ),
-              )
-              .limit(1)
-          )[0].id,
-          installment: parsed.data.installment,
-          amountCents: parsed.data.amountCents,
-          method: parsed.data.method,
-          custody: parsed.data.custody,
-          cleared: parsed.data.cleared,
-          status: "pending",
-          paidAt: parsed.data.paidAt,
-          reference: parsed.data.reference,
-          notes: parsed.data.notes,
-          proofFileId: parsed.data.proofFileId,
-          createdBy: c.get("user").id,
-          idempotencyKey,
-        })
-        .returning();
-      return c.json(created, 201);
-    }
-    let created: any;
-    await getDb().transaction(async (tx) => {
       const [version] = await tx
         .select()
         .from(invoiceVersions)
@@ -339,6 +313,7 @@ paymentsRoute.post(
           ),
         )
         .limit(1);
+      if (!version) return { status: 409, body: error("INVOICE_VERSION_NOT_FOUND", "找不到發票版本。") };
       const [payment] = await tx
         .insert(payments)
         .values({
@@ -348,22 +323,34 @@ paymentsRoute.post(
           amountCents: parsed.data.amountCents,
           method: parsed.data.method,
           custody: parsed.data.custody,
-          cleared: parsed.data.cleared,
-          status: "valid",
+          cleared: parsed.data.confirm || parsed.data.cleared,
+          status: parsed.data.confirm ? "valid" : "pending",
           paidAt: parsed.data.paidAt,
           reference: parsed.data.reference,
           notes: parsed.data.notes,
           proofFileId: parsed.data.proofFileId,
-          createdBy: c.get("user").id,
-          validatedBy: c.get("user").id,
-          validatedAt: new Date(),
+          createdBy: actor.id,
+          validatedBy: parsed.data.confirm ? actor.id : null,
+          validatedAt: parsed.data.confirm ? new Date() : null,
           idempotencyKey,
         })
+        .onConflictDoNothing({ target: payments.idempotencyKey })
         .returning();
-      created = payment;
-      await applyValidPayment(tx, invoice.id, c.get("user").id, c.get("requestId"));
+      if (!payment && idempotencyKey) {
+        const [existing] = await tx
+          .select()
+          .from(payments)
+          .where(eq(payments.idempotencyKey, idempotencyKey))
+          .limit(1);
+        return { status: 200, body: existing ?? error("IDEMPOTENCY_CONFLICT", "重複付款。") };
+      }
+      if (!payment) return { status: 409, body: error("PAYMENT_NOT_CREATED", "未能建立付款。") };
+      if (parsed.data.confirm) {
+        await applyValidPayment(tx, invoice.id, actor.id, c.get("requestId"));
+      }
+      return { status: 201, body: payment };
     });
-    return c.json(created, 201);
+    return c.json(outcome.body as never, outcome.status as never);
   },
 );
 
@@ -374,23 +361,31 @@ paymentsRoute.post(
   async (c) => {
     const invoiceId = c.req.param("invoiceId");
     const paymentId = c.req.param("paymentId");
-    const [payment] = await getDb()
-      .select()
-      .from(payments)
-      .where(and(eq(payments.id, paymentId), eq(payments.invoiceId, invoiceId)))
-      .limit(1);
-    if (!payment) return c.json(error("NOT_FOUND", "找不到付款。"), 404);
-    if (payment.status !== "pending") {
-      return c.json(error("INVALID_PAYMENT_STATE", "此付款不是待核對狀態。"), 409);
-    }
     const body = await c.req.json().catch(() => null);
-    const cleared = body?.cleared === true || payment.method === "cash";
-    if (payment.method !== "cash" && !cleared) {
-      return c.json(error("NOT_CLEARED", "請先確認款項已到帳。"), 422);
-    }
-    let updated: any;
-    await getDb().transaction(async (tx) => {
-      const [row] = await tx
+    const outcome = await getDb().transaction(async (tx) => {
+      const [invoice] = await tx
+        .select()
+        .from(invoices)
+        .where(eq(invoices.id, invoiceId))
+        .for("update");
+      if (!invoice) return { status: 404, body: error("NOT_FOUND", "找不到發票。") };
+      if (invoice.status === "voided" || invoice.status === "refunded") {
+        return { status: 409, body: error("INVOICE_CLOSED", "此發票已關閉。") };
+      }
+      const [payment] = await tx
+        .select()
+        .from(payments)
+        .where(and(eq(payments.id, paymentId), eq(payments.invoiceId, invoiceId)))
+        .for("update");
+      if (!payment) return { status: 404, body: error("NOT_FOUND", "找不到付款。") };
+      if (payment.status !== "pending") {
+        return { status: 409, body: error("INVALID_PAYMENT_STATE", "此付款不是待核對狀態。") };
+      }
+      const cleared = body?.cleared === true || payment.method === "cash";
+      if (payment.method !== "cash" && !cleared) {
+        return { status: 422, body: error("NOT_CLEARED", "請先確認款項已到帳。") };
+      }
+      const [updated] = await tx
         .update(payments)
         .set({
           status: "valid",
@@ -400,10 +395,10 @@ paymentsRoute.post(
         })
         .where(eq(payments.id, paymentId))
         .returning();
-      updated = row;
       await applyValidPayment(tx, invoiceId, c.get("user").id, c.get("requestId"));
+      return { status: 200, body: updated };
     });
-    return c.json(updated);
+    return c.json(outcome.body as never, outcome.status as never);
   },
 );
 

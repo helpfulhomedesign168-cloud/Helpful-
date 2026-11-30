@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "../db/client";
 import { auditLogs, files, users } from "../db/schema";
@@ -13,6 +13,10 @@ import {
   signedUserAvatar,
   uploadUserAvatar,
 } from "../storage";
+
+const errorBody = (code: string, message: string) => ({
+  error: { code, message },
+});
 
 const patchSchema = z.object({
   name: z.string().trim().min(1).max(120).optional(),
@@ -211,6 +215,27 @@ usersRoute.patch(
         400,
       );
     }
+    if (c.req.param("id") === c.get("user").id && parsed.data.active === false) {
+      return c.json(errorBody("SELF_DISABLE", "不可以停用自己的帳戶。"), 422);
+    }
+    const target = await getDb()
+      .select({ role: users.role, active: users.active })
+      .from(users)
+      .where(eq(users.id, c.req.param("id")))
+      .limit(1);
+    if (!target[0]) return c.json(errorBody("NOT_FOUND", "找不到用戶。"), 404);
+    const removesAdmin =
+      target[0].role === "admin" &&
+      (parsed.data.active === false || (parsed.data.role && parsed.data.role !== "admin"));
+    if (removesAdmin) {
+      const admins = await getDb()
+        .select({ id: users.id })
+        .from(users)
+        .where(and(eq(users.role, "admin"), eq(users.active, true)));
+      if (admins.length <= 1) {
+        return c.json(errorBody("LAST_ADMIN", "不可以停用或降級最後一個 admin。"), 422);
+      }
+    }
     const current = await getDb()
       .select()
       .from(users)
@@ -233,6 +258,15 @@ usersRoute.patch(
         role: users.role,
         active: users.active,
       });
+    await getDb().insert(auditLogs).values({
+      actorId: c.get("user").id,
+      action: "user_updated",
+      entityType: "user",
+      entityId: c.req.param("id"),
+      before: { role: current[0].role, active: current[0].active },
+      after: parsed.data,
+      requestId: c.get("requestId"),
+    });
     return c.json(updated[0]);
   },
 );
@@ -272,7 +306,7 @@ usersRoute.post(
       },
     );
     if (!res.ok) {
-      const body = await res.json().catch(() => null);
+      const body = (await res.json().catch(() => null)) as { msg?: string } | null;
       return c.json(
         {
           error: {

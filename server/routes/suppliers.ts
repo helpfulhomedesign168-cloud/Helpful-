@@ -51,7 +51,7 @@ suppliersRoute.get("/", requireAuth, async (c) => {
 suppliersRoute.post(
   "/",
   requireAuth,
-  requireCapability("feature_flags.manage"),
+  requireCapability("catalog.manage"),
   async (c) => {
     const parsed = supplierSchema.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) {
@@ -65,7 +65,7 @@ suppliersRoute.post(
 suppliersRoute.patch(
   "/:id",
   requireAuth,
-  requireCapability("feature_flags.manage"),
+  requireCapability("catalog.manage"),
   async (c) => {
     const parsed = supplierSchema.partial().safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) {
@@ -84,7 +84,7 @@ suppliersRoute.patch(
 suppliersRoute.post(
   "/:id/logo",
   requireAuth,
-  requireCapability("feature_flags.manage"),
+  requireCapability("catalog.manage"),
   async (c) => {
     const [supplier] = await getDb()
       .select()

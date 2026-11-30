@@ -16,7 +16,7 @@ const createSchema = z.object({
 
 const updateSchema = z.object({
   status: z
-    .enum(["pending", "awaiting_credit_note", "awaiting_transfer", "completed"])
+    .enum(["pending", "awaiting_credit_note", "awaiting_transfer"])
     .optional(),
   refundAmountCents: z.number().int().nonnegative().optional(),
   deductionsCents: z.number().int().nonnegative().optional(),
@@ -119,6 +119,17 @@ cancellationsRoute.post(
       .where(eq(invoices.id, parsed.data.invoiceId))
       .limit(1);
     if (!invoice) return c.json(error("NOT_FOUND", "找不到發票。"), 404);
+    if (invoice.status === "voided" || invoice.status === "refunded") {
+      return c.json(error("INVOICE_CLOSED", "此發票已關閉，不可再退款。"), 409);
+    }
+    const [existingCase] = await getDb()
+      .select({ id: cancellationCases.id })
+      .from(cancellationCases)
+      .where(eq(cancellationCases.invoiceId, invoice.id))
+      .limit(1);
+    if (existingCase) {
+      return c.json(error("CASE_EXISTS", "此發票已有退款個案。"), 409);
+    }
     const [created] = await getDb()
       .insert(cancellationCases)
       .values({
@@ -161,6 +172,9 @@ cancellationsRoute.patch(
       .where(eq(cancellationCases.id, c.req.param("id")))
       .limit(1);
     if (!current) return c.json(error("NOT_FOUND", "找不到退款個案。"), 404);
+    if (current.case.status === "completed") {
+      return c.json(error("CASE_COMPLETED", "已完成的退款不可修改。"), 409);
+    }
     if (
       parsed.data.refundAmountCents !== undefined &&
       parsed.data.refundAmountCents > current.invoice.validPaidCents
@@ -172,10 +186,6 @@ cancellationsRoute.patch(
       .set({
         ...parsed.data,
         updatedAt: new Date(),
-        completedAt:
-          parsed.data.status === "completed"
-            ? new Date()
-            : current.case.completedAt,
       })
       .where(eq(cancellationCases.id, current.case.id))
       .returning();
