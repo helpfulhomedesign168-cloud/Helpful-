@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { ArrowLeft, CalendarDays, Check, UserRound } from "lucide-react";
+import { ArrowLeft, CalendarDays, Check, ChevronLeft, ChevronRight, PenLine, Plus, UserRound } from "lucide-react";
 import { useAuth } from "../auth";
 import { apiRequest, apiUpload, ApiError } from "../api/client";
-import { Badge, Button, CategoryChips, Dialog, Empty, Field, PageHead, Search } from "../components/ui";
+import { Badge, Button, CategoryChips, Dialog, Empty, Field, PageHead, Search, Section } from "../components/ui";
 import { EXTRA_WORK_LABELS, money } from "../domain/types";
 
 type WorkOrderRow = {
@@ -102,6 +102,7 @@ type WorkOrderDetailData = WorkOrderRow & {
     unit: string;
     unitPriceCents: number;
     amountCents: number;
+    productStyleText?: string | null;
   }[];
 };
 
@@ -369,9 +370,62 @@ export function LiveOrderDetailPage() {
   );
 }
 
+function formatMonthLabel(month: string) {
+  const [year, value] = month.split("-");
+  return `${year}年${Number(value)}月`;
+}
+
+function LiveWorkOrderCalendar({ order, assignments, extraWorks, resources }: { order: WorkOrderDetailData; assignments: Assignment[]; extraWorks: ExtraWork[]; resources: Array<{ id: string; name: string }> }) {
+  const initial = (order.startDate || new Date().toISOString().slice(0, 7)).slice(0, 7);
+  const [month, setMonth] = useState(initial);
+  useEffect(() => { setMonth(initial); }, [order.id, initial]);
+  const year = Number(month.slice(0, 4));
+  const monthIndex = Number(month.slice(5, 7)) - 1;
+  const days = new Date(year, monthIndex + 1, 0).getDate();
+  const offset = (new Date(year, monthIndex, 1).getDay() + 6) % 7;
+  const monthStart = `${month}-01`;
+  const monthEnd = `${month}-${String(days).padStart(2, "0")}`;
+  const events = [
+    ...assignments.map((assignment) => ({ id: assignment.id, start: assignment.startDate || "", end: assignment.endDate || assignment.startDate || "", label: `${order.lines.find((line) => assignment.lineIds.includes(line.id))?.name ?? "施工"} · ${resources.find((r) => r.id === assignment.contractorId)?.name ?? assignment.workerName}${assignment.time ? ` · ${assignment.time}` : ""}` })),
+    ...extraWorks.map((extra) => ({ id: extra.id, start: extra.startDate || "", end: extra.endDate || extra.startDate || "", label: `${EXTRA_WORK_LABELS[extra.kind as keyof typeof EXTRA_WORK_LABELS] || extra.kind} · ${resources.find((r) => r.id === extra.resourceId)?.name ?? extra.name}` })),
+  ].filter((event) => event.start && event.end);
+  const cells: Array<string | null> = [...Array.from({ length: offset }, () => null), ...Array.from({ length: days }, (_, index) => `${month}-${String(index + 1).padStart(2, "0")}`)];
+  while (cells.length % 7 !== 0) cells.push(null);
+  const weeks: Array<Array<string | null>> = [];
+  for (let index = 0; index < cells.length; index += 7) weeks.push(cells.slice(index, index + 7));
+  const calendarStart = new Date(Date.UTC(year, monthIndex, 1 - offset));
+  const dateKey = (date: Date) => date.toISOString().slice(0, 10);
+  const addDays = (date: Date, amount: number) => { const next = new Date(date); next.setUTCDate(next.getUTCDate() + amount); return next; };
+  const diffDays = (start: string, end: string) => Math.round((Date.parse(`${end}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / 86400000);
+  const weekBars = weeks.map((_, weekIndex) => {
+    const weekStart = dateKey(addDays(calendarStart, weekIndex * 7));
+    const weekEnd = dateKey(addDays(calendarStart, weekIndex * 7 + 6));
+    const bars = events.map((event) => {
+      const start = [event.start, weekStart, monthStart].sort().at(-1)!;
+      const end = [event.end, weekEnd, monthEnd].sort()[0]!;
+      if (start > end) return null;
+      const startCol = diffDays(weekStart, start);
+      const endCol = diffDays(weekStart, end);
+      if (startCol < 0 || endCol > 6) return null;
+      return { event, startCol, endCol };
+    }).filter((bar): bar is { event: (typeof events)[number]; startCol: number; endCol: number } => Boolean(bar)).sort((a, b) => a.startCol - b.startCol || b.endCol - a.endCol);
+    const laneEnds: number[] = [];
+    return bars.map((bar) => { let lane = laneEnds.findIndex((last) => last < bar.startCol); if (lane < 0) lane = laneEnds.length; laneEnds[lane] = bar.endCol; return { ...bar, lane }; });
+  });
+  const moveMonth = (delta: number) => { const next = new Date(year, monthIndex + delta, 1); setMonth(`${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, "0")}`); };
+  const today = new Date().toISOString().slice(0, 10);
+  return (
+    <section className="calendar-card" aria-label="工程日曆">
+      <header className="calendar-head"><div><span>工程日曆</span><strong>{formatMonthLabel(month)}</strong></div><div className="calendar-nav"><button type="button" onClick={() => moveMonth(-1)} aria-label="上一個月"><ChevronLeft size={20} /></button><button type="button" onClick={() => moveMonth(1)} aria-label="下一個月"><ChevronRight size={20} /></button></div></header>
+      <div className="calendar-weekdays">{["一","二","三","四","五","六","日"].map((day) => <span key={day}>{day}</span>)}</div>
+      <div className="calendar-grid">{weeks.map((week, weekIndex) => <div className="calendar-week" key={`week-${weekIndex}`} style={{ minHeight: `${Math.max(64, 30 + weekBars[weekIndex].length * 22 + 8)}px` }}><div className="calendar-week-days">{week.map((date, index) => date ? <div key={date} className={`calendar-cell ${order.startDate && order.endDate && date >= order.startDate && date <= order.endDate ? "in-period" : ""} ${date === today ? "today" : ""}`}><span>{Number(date.slice(-2))}</span></div> : <div className="calendar-empty" key={`empty-${weekIndex}-${index}`} />)}</div>{weekBars[weekIndex].length > 0 && <div className="calendar-week-events">{weekBars[weekIndex].map((bar) => <div className="calendar-event-slot" key={`${bar.event.id}-${weekIndex}`} style={{ gridColumn: `${bar.startCol + 1} / span ${bar.endCol - bar.startCol + 1}`, gridRow: bar.lane + 1 }}><div className="calendar-event-bar" title={bar.event.label}>{bar.event.label}</div></div>)}</div>}</div>)}</div>
+    </section>
+  );
+}
+
 export function LiveWorkOrderDetail() {
   const { id = "" } = useParams();
-  const { accessToken } = useAuth();
+  const { accessToken, user } = useAuth();
   const nav = useNavigate();
   const [order, setOrder] = useState<WorkOrderDetailData | null>(null);
   const [error, setError] = useState("");
@@ -408,6 +462,11 @@ export function LiveWorkOrderDetail() {
   const [extraPrice, setExtraPrice] = useState("");
   const [extraNotes, setExtraNotes] = useState("");
   const [extraSaving, setExtraSaving] = useState(false);
+  const [dateOpen, setDateOpen] = useState(false);
+  const [assignmentOpen, setAssignmentOpen] = useState(false);
+  const [editingAssignmentId, setEditingAssignmentId] = useState("");
+  const [extraOpen, setExtraOpen] = useState(false);
+  const [editingExtraId, setEditingExtraId] = useState("");
   const [extraResourceId, setExtraResourceId] = useState("");
   const [extraSupplierId, setExtraSupplierId] = useState("");
   const [extraCategory, setExtraCategory] = useState("");
@@ -503,6 +562,7 @@ export function LiveWorkOrderDetail() {
       });
       setOrder(updated);
       setDateReason("");
+      setDateOpen(false);
       await load();
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "未能儲存工程。");
@@ -516,6 +576,9 @@ export function LiveWorkOrderDetail() {
     if (!workerName.trim()) return;
     setAssignmentSaving(true);
     try {
+      if (editingAssignmentId) {
+        await apiRequest(`/work-orders/${id}/assignments/${editingAssignmentId}`, accessToken, { method: "DELETE" });
+      }
       await apiRequest(`/work-orders/${id}/assignments`, accessToken, {
         method: "POST",
         body: JSON.stringify({
@@ -537,6 +600,9 @@ export function LiveWorkOrderDetail() {
       setAssignmentStart("");
       setAssignmentEnd("");
       setFee("");
+      setAssignmentLineIds([]);
+      setAssignmentOpen(false);
+      setEditingAssignmentId("");
       await loadAssignments();
       await loadDeductions();
       await loadPhotos();
@@ -628,6 +694,9 @@ export function LiveWorkOrderDetail() {
     if (!extraName.trim()) return;
     setExtraSaving(true);
     try {
+      if (editingExtraId) {
+        await apiRequest(`/work-orders/${id}/extra-works/${editingExtraId}`, accessToken, { method: "DELETE" });
+      }
       await apiRequest(`/work-orders/${id}/extra-works`, accessToken, {
         method: "POST",
         body: JSON.stringify({
@@ -686,210 +755,134 @@ export function LiveWorkOrderDetail() {
     }
   }
 
-  if (error) return <Empty title="未能讀取工程單" description={error} />;
   if (!order) return <p className="muted">正在讀取工程單…</p>;
+  const canEdit = ["cs", "cs_supervisor", "admin", "admin_staff"].includes(user?.role ?? "");
+  const assignedByLine = new Map(assignments.flatMap((assignment) => (assignment.lineIds ?? []).map((lineId) => [lineId, assignment] as const)));
+  const totalCostCents = assignments.reduce((sum, assignment) => sum + assignment.feeCents - assignment.materialDeductionAmountCents, 0) + extraWorks.reduce((sum, work) => sum + work.priceCents, 0);
+  const unassignedCount = order.lines.filter((line) => !assignedByLine.has(line.id)).length;
 
+  function openAssignment(lineId = "", assignment?: Assignment) {
+    setEditingAssignmentId(assignment?.id ?? "");
+    setAssignmentContractorId(assignment?.contractorId ?? "");
+    setWorkerName(assignment?.workerName ?? "");
+    setTrade(assignment?.trade ?? "");
+    setAssignmentStart(assignment?.startDate ?? startDate ?? "");
+    setAssignmentEnd(assignment?.endDate ?? endDate ?? "");
+    setAssignmentTime(assignment?.time ?? "");
+    setAssignmentLineIds(assignment?.lineIds ?? (lineId ? [lineId] : []));
+    setMaterialItem(assignment?.materialDeductionItem ?? "");
+    setMaterialAmount(assignment?.materialDeductionAmountCents ? String(assignment.materialDeductionAmountCents / 100) : "");
+    setFee(assignment ? String(assignment.feeCents / 100) : "");
+    setAssignmentOpen(true);
+  }
+  function openExtra(kind = "measure", extra?: ExtraWork) {
+    setEditingExtraId(extra?.id ?? "");
+    setExtraKind(kind);
+    setExtraName(extra?.name ?? "");
+    setExtraResourceId(extra?.resourceId ?? "");
+    setExtraSupplierId(extra?.supplierId ?? "");
+    setExtraCategory(extra?.category ?? "");
+    setExtraStart(extra?.startDate ?? startDate ?? "");
+    setExtraEnd(extra?.endDate ?? endDate ?? "");
+    setExtraPrice(extra ? String(extra.priceCents / 100) : "");
+    setExtraNotes(extra?.notes ?? "");
+    setExtraOpen(true);
+  }
+
+  if (error) return <Empty title="未能讀取工程單" description={error} />;
   return (
     <>
-      <div className="page-head">
-        <div>
-          <button className="icon-button" onClick={() => nav("/orders")} aria-label="返回工程管理"><ArrowLeft size={20} /></button>
-          <p className="eyebrow">工程管理 · Live API</p>
-          <h1>{order.number}</h1>
+      <div className="wo-detail-head">
+        <div className="wo-title">
+          <div className="wo-number-line">
+            <h1>{order.number}</h1>
+            <CategoryChips categories={order.invoice.categories as never} />
+            {order.status === "completed" && <Badge strong>工程完成</Badge>}
+          </div>
+          <button type="button" className="wo-invoice-print" onClick={() => nav(`/documents/invoice/${order.invoice.id}`)}>
+            <span>INV-{order.invoice.number}</span>
+          </button>
         </div>
-        <Badge strong={order.status === "completed"}>{STATUS[order.status] ?? order.status}</Badge>
+        <div className="wo-date-summary">
+          <span>工程時間</span>
+          <strong>由 {startDate || "—"} 至 {endDate || "—"}</strong>
+          {canEdit && order.status !== "completed" && <button type="button" className="wo-edit-date" aria-label="修改工程日期" onClick={() => setDateOpen(true)}><PenLine size={18} /></button>}
+        </div>
       </div>
-      <div className="list-panel live-workorder-detail-panel">
-        <div className="invoice-summary-grid">
-          <div><span>Invoice</span><strong>{order.invoice.number}</strong></div>
-          <div><span>客戶</span><strong>{order.customer.name}</strong><small>{order.customer.phone}</small></div>
-          <div><span>跟進同事</span><strong>{order.csOwnerName || "未安排"}</strong></div>
+      {order.invoice.categories.includes("grant-80k") && (
+        <div className="wo-grant-card">
+          <div className="wo-grant-badge">8萬</div>
+          <div className="wo-grant-info"><span>8萬資助批核</span><strong>{order.invoice.grantApplicationNumber ? `申請編號：${order.invoice.grantApplicationNumber}` : "待政府批核"}</strong></div>
+          <div className="wo-grant-amount"><span>政府批核金額</span><strong>{order.invoice.grantApprovedAmountCents ? money(order.invoice.grantApprovedAmountCents / 100) : "—"}</strong></div>
         </div>
-        {order.invoice.categories.includes("grant-80k") && (
-          <div className="grant-card">
-            <strong>8萬資助批核</strong>
-            <p>申請編號：{order.invoice.grantApplicationNumber || "待政府批核"}</p>
-            <p>批核金額：{order.invoice.grantApprovedAmountCents ? money(order.invoice.grantApprovedAmountCents / 100) : "—"}</p>
-          </div>
-        )}
-        <form className="live-engineering-form" onSubmit={save}>
-          <div className="form-grid two">
-            <Field label="施工開始日"><input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} /></Field>
-            <Field label="施工完成日"><input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} /></Field>
-          </div>
-          <Field label="工程備註"><textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={4} /></Field>
-          <div className="dialog-actions live-form-actions">
-            <Button type="submit" variant="primary" disabled={saving}>{saving ? "儲存中…" : "儲存工程資料"}</Button>
-          </div>
-        </form>
-        <h2 className="section-title">工程項目</h2>
-        <div className="table-scroll">
-          <table className="invoice-list-table live-work-table">
-            <thead><tr><th>項目</th><th>位置</th><th>數量</th><th>金額</th></tr></thead>
-            <tbody>{order.lines.map((line) => <tr key={line.id}><td>{line.name}</td><td>{line.position || "—"}</td><td>{line.quantity} {line.unit}</td><td className="numeric">{money(line.amountCents / 100)}</td></tr>)}</tbody>
+      )}
+      <div className="wo-customer-row">
+        <div><span>聯絡人</span><strong>{order.customer.name}</strong></div>
+        <div><span>聯絡電話</span><strong>{order.customer.phone || "—"}</strong></div>
+        <div className="wo-customer-address"><span>工程地址</span><strong>{order.customer.address || order.customer.district || "—"}</strong></div>
+      </div>
+      <LiveWorkOrderCalendar order={order} assignments={assignments} extraWorks={extraWorks} resources={resourceOptions} />
+      <Section title="工程內容" action={canEdit && order.status !== "completed" ? <Button variant="primary" onClick={() => openExtra()}><Plus size={18} /> 額外工程</Button> : undefined}>
+        <div className="table-scroll engineering-table-wrap">
+          <table className="engineering-table">
+            <thead><tr><th>工程項目</th><th>規格</th><th>執行師傅</th><th>師傅收費</th><th>工程時間</th><th>工程相片</th><th>操作</th></tr></thead>
+            <tbody>
+              {order.lines.map((line) => {
+                const assignment = assignedByLine.get(line.id);
+                const cost = assignment ? assignment.feeCents - assignment.materialDeductionAmountCents : 0;
+                return (
+                  <tr key={line.id}>
+                    <td><strong>{line.name}</strong><small>{line.position || "—"}{line.productStyleText ? ` · ${line.productStyleText}` : ""}</small></td>
+                    <td>{line.quantity} {line.unit}</td>
+                    <td>{assignment ? <>{resourceOptions.find((item) => item.id === assignment.contractorId)?.name ?? assignment.workerName}<small>{assignment.trade || "—"}</small></> : "—"}</td>
+                    <td>{assignment ? <><strong className="resource-fee-mode">{money(cost / 100)}</strong><small>{assignment.materialDeductionItem ? `扣減 ${assignment.materialDeductionItem} −${money(assignment.materialDeductionAmountCents / 100)}` : "施工成本"}</small></> : "—"}</td>
+                    <td>{assignment ? <div className="engineering-date-stack"><span>{assignment.startDate || "—"}</span><small>至</small><span>{assignment.endDate || "—"}</span>{assignment.time && <small>{assignment.time}</small>}</div> : "—"}</td>
+                    <td>{photos[0]?.url ? <img className="engineering-photo-thumb" src={photos[0].url} alt="" /> : "—"}</td>
+                    <td><div className="engineering-row-actions">{canEdit && order.status !== "completed" && <Button variant={assignment ? "secondary" : "primary"} onClick={() => openAssignment(line.id, assignment)}>{assignment ? "更改" : "安排"}</Button>}</div></td>
+                  </tr>
+                );
+              })}
+              {extraWorks.map((work) => <tr key={work.id} className="extra-work-row"><td><strong>{EXTRA_WORK_LABELS[work.kind as keyof typeof EXTRA_WORK_LABELS] || work.kind}</strong><small>額外工程</small></td><td>—</td><td>{resourceOptions.find((item) => item.id === work.resourceId)?.name || supplierOptions.find((item) => item.id === work.supplierId)?.name || "—"}{work.category && <small>{work.category}</small>}</td><td><strong className="resource-fee-mode">{work.priceCents ? money(work.priceCents / 100) : "免費"}</strong><small>自訂收費</small></td><td>{work.startDate || "—"} 至 {work.endDate || "—"}</td><td>—</td><td><div className="engineering-row-actions">{canEdit && order.status !== "completed" && <Button variant="ghost" onClick={() => openExtra(work.kind, work)}>更改</Button>}</div></td></tr>)}
+            </tbody>
           </table>
         </div>
-        <h2 className="section-title">工程相片</h2>
-        {photos.length === 0 ? <p className="muted">尚未上載工程相片。</p> : (
-          <div className="work-photo-grid">
-            {photos.map((photo) => (
-              <figure key={photo.id}>
-                {photo.url ? <img src={photo.url} alt={photo.filename} /> : <div className="muted">未能載入</div>}
-                <figcaption>{photo.filename}</figcaption>
-                {order.status !== "completed" && (
-                  <button type="button" className="text-button" onClick={() => void removePhoto(photo.id)}>移除</button>
-                )}
-              </figure>
-            ))}
-          </div>
-        )}
-        {order.status !== "completed" && (
-          <label className="photo-upload">
-            <input
-              type="file"
-              accept="image/jpeg,image/png,image/webp"
-              disabled={photoSaving}
-              onChange={(event) => {
-                const file = event.target.files?.[0];
-                if (file) void uploadPhoto(file);
-                event.target.value = "";
-              }}
-            />
-            {photoSaving ? "上載中…" : "上載工程相片（JPG／PNG／WebP，最多 4MB）"}
-          </label>
-        )}
-        <h2 className="section-title">工程項目成本</h2>
-        <div className="invoice-summary-grid">
-          <div><span>未安排項目</span><strong>{order.lines.filter((line) => !assignments.some((assignment) => assignment.lineIds?.includes(line.id))).length} / {order.lines.length}</strong></div>
-          <div><span>施工成本</span><strong>{money(assignments.reduce((sum, assignment) => sum + assignment.feeCents - assignment.materialDeductionAmountCents, 0) / 100)}</strong></div>
-          <div><span>額外工程</span><strong>{money(extraWorks.reduce((sum, work) => sum + work.priceCents, 0) / 100)}</strong></div>
-          <div><span>總成本</span><strong>{money((assignments.reduce((sum, assignment) => sum + assignment.feeCents - assignment.materialDeductionAmountCents, 0) + extraWorks.reduce((sum, work) => sum + work.priceCents, 0)) / 100)}</strong></div>
+      </Section>
+      <section className="cost-summary" aria-label="成本總和">
+        <div className="cost-summary-head"><div><h2>成本總和</h2><p>只計已安排工程及額外工程；未安排工程未計入成本。</p></div><span>未安排 {unassignedCount} 項</span></div>
+        <div className="cost-summary-grid">
+          <div><span>發票總額</span><strong>{money(order.invoice.totalCents / 100)}</strong></div>
+          <div><span>成本支出總和</span><strong>{money(totalCostCents / 100)}</strong></div>
+          <div><span>成本比率</span><strong>{order.invoice.totalCents ? ((totalCostCents / order.invoice.totalCents) * 100).toFixed(1) : "0.0"}%</strong></div>
+          <div><span>淨賺</span><strong className={order.invoice.totalCents - totalCostCents < 0 ? "negative" : ""}>{money((order.invoice.totalCents - totalCostCents) / 100)}</strong></div>
         </div>
-        <div className="table-scroll"><table className="invoice-list-table live-work-table"><thead><tr><th>工程項目</th><th>施工人員</th><th>施工日期</th><th className="numeric">工程金額</th><th className="numeric">施工成本</th></tr></thead><tbody>{order.lines.map((line) => { const assignment = assignments.find((item) => item.lineIds?.includes(line.id)); return <tr key={line.id}><td><strong>{line.name}</strong><small>{line.position || ""}</small></td><td>{assignment ? assignment.workerName : <span className="muted">未安排</span>}</td><td>{assignment ? `${assignment.startDate || "—"}${assignment.endDate ? ` → ${assignment.endDate}` : ""}${assignment.time ? ` · ${assignment.time}` : ""}` : "—"}</td><td className="numeric">{money(line.amountCents / 100)}</td><td className="numeric">{assignment ? money((assignment.feeCents - assignment.materialDeductionAmountCents) / 100) : "—"}</td></tr>; })}</tbody></table></div>
-        {order.dateChanges?.length ? <><h2 className="section-title">改期紀錄</h2><div className="table-scroll"><table className="invoice-list-table live-work-table"><thead><tr><th>舊日期</th><th>新日期</th><th>原因</th><th>時間</th></tr></thead><tbody>{order.dateChanges.map((change, index) => <tr key={index}><td>{change.start || "—"} → {change.end || "—"}</td><td>{change.newStart || change.start || "—"} → {change.newEnd || change.end || "—"}</td><td>{change.reason || "—"}</td><td>{change.at.slice(0, 16).replace("T", " ")}</td></tr>)}</tbody></table></div></> : null}
-        <h2 className="section-title">施工人員及成本</h2>
-        {assignments.length === 0 ? <p className="muted">尚未安排施工人員。</p> : (
-          <div className="table-scroll">
-            <table className="invoice-list-table live-work-table">
-              <thead><tr><th>施工人員</th><th>工種／項目</th><th>日期</th><th>成本／扣減</th><th /></tr></thead>
-              <tbody>
-                {assignments.map((assignment) => (
-                  <tr key={assignment.id}>
-                    <td><strong>{assignment.contractorId ? (resourceOptions.find((item) => item.id === assignment.contractorId)?.name ?? assignment.workerName) : assignment.workerName}</strong><small>{assignment.notes}</small></td>
-                    <td>{assignment.trade || "—"}{assignment.materialDeductionItem && <small>材料：{assignment.materialDeductionItem}</small>}</td>
-                    <td>{assignment.startDate || "—"}{assignment.endDate ? ` → ${assignment.endDate}` : ""}{assignment.time ? ` · ${assignment.time}` : ""}{assignment.lineIds?.length ? <small>項目：{assignment.lineIds.map((lineId) => order.lines.find((line) => line.id === lineId)?.name).filter(Boolean).join("、")}</small> : null}</td>
-                    <td>{money(assignment.feeCents / 100)}{assignment.materialDeductionAmountCents > 0 && <small>扣減 {money(assignment.materialDeductionAmountCents / 100)}</small>}</td>
-                    <td>
-                      <button type="button" className="icon-button" aria-label={`移除${assignment.workerName}`} onClick={() => void removeAssignment(assignment.id)}>×</button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-        {order.status !== "completed" && (
-          <form className="live-engineering-form" onSubmit={addAssignment}>
-            <div className="form-grid three">
-              <Field label="師傅資料"><select value={assignmentContractorId} onChange={(e) => {
-                const selected = resourceOptions.find((item) => item.id === e.target.value);
-                setAssignmentContractorId(e.target.value);
-                if (selected) {
-                  setWorkerName(selected.name);
-                  setTrade(selected.specialty ?? "");
-                  if (selected.feeMode === "daily" || selected.feeMode === "fixed") setFee(String(selected.feeAmount / 100));
-                }
-              }}><option value="">自由輸入</option>{resourceOptions.map((resource) => <option key={resource.id} value={resource.id}>{resource.name}{resource.specialty ? `（${resource.specialty}）` : ""}</option>)}</select></Field>
-              <Field label="施工人員" required><input value={workerName} onChange={(e) => setWorkerName(e.target.value)} required /></Field>
-              <Field label="工種"><input value={trade} onChange={(e) => setTrade(e.target.value)} placeholder="例如：泥水" /></Field>
-              <Field label="成本"><input type="number" min="0" step="0.01" value={fee} onChange={(e) => setFee(e.target.value)} /></Field>
-              <Field label="開始日"><input type="date" value={assignmentStart} onChange={(e) => setAssignmentStart(e.target.value)} /></Field>
-              <Field label="完成日"><input type="date" value={assignmentEnd} onChange={(e) => setAssignmentEnd(e.target.value)} /></Field>
-              <Field label="時間"><input value={assignmentTime} onChange={(e) => setAssignmentTime(e.target.value)} placeholder="例如：09:00" /></Field>
-              <Field label="施工項目"><select multiple value={assignmentLineIds} onChange={(e) => setAssignmentLineIds(Array.from(e.target.selectedOptions).map((option) => option.value))}>{order.lines.map((line) => <option key={line.id} value={line.id}>{line.name}</option>)}</select></Field>
-              <Field label="材料扣減項目"><input value={materialItem} onChange={(e) => setMaterialItem(e.target.value)} /></Field>
-              <Field label="材料扣減金額"><input type="number" min="0" step="0.01" value={materialAmount} onChange={(e) => setMaterialAmount(e.target.value)} /></Field>
-            </div>
-            <div className="dialog-actions live-form-actions">
-              <Button type="submit" variant="secondary" disabled={assignmentSaving}>{assignmentSaving ? "新增中…" : "新增施工安排"}</Button>
-            </div>
-          </form>
-        )}
-        <h2 className="section-title">材料扣減</h2>
-        {deductions.length === 0 ? <p className="muted">尚未新增材料扣減。</p> : (
-          <div className="table-scroll">
-            <table className="invoice-list-table live-work-table">
-              <thead><tr><th>項目</th><th>備註</th><th>金額</th><th /></tr></thead>
-              <tbody>
-                {deductions.map((deduction) => (
-                  <tr key={deduction.id}>
-                    <td><strong>{deduction.name}</strong></td>
-                    <td>{deduction.notes || "—"}</td>
-                    <td>{money(deduction.amountCents / 100)}</td>
-                    <td><button type="button" className="icon-button" aria-label={`移除${deduction.name}`} onClick={() => void removeDeduction(deduction.id)}>×</button></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-        {order.status !== "completed" && (
-          <form className="live-engineering-form" onSubmit={addDeduction}>
-            <div className="form-grid three">
-              <Field label="材料項目" required><input value={deductionName} onChange={(e) => setDeductionName(e.target.value)} required /></Field>
-              <Field label="扣減金額"><input type="number" min="0" step="0.01" value={deductionAmount} onChange={(e) => setDeductionAmount(e.target.value)} /></Field>
-              <Field label="備註"><input value={deductionNotes} onChange={(e) => setDeductionNotes(e.target.value)} /></Field>
-            </div>
-            <div className="dialog-actions live-form-actions">
-              <Button type="submit" variant="secondary" disabled={deductionSaving}>{deductionSaving ? "新增中…" : "新增材料扣減"}</Button>
-            </div>
-          </form>
-        )}
-        <h2 className="section-title">額外工程</h2>
-        {extraWorks.length === 0 ? <p className="muted">尚未新增額外工程。</p> : (
-          <div className="table-scroll">
-            <table className="invoice-list-table live-work-table">
-              <thead><tr><th>類型</th><th>名稱</th><th>日期</th><th>金額</th><th /></tr></thead>
-              <tbody>
-                {extraWorks.map((work) => (
-                  <tr key={work.id}>
-                    <td>{EXTRA_WORK_LABELS[work.kind as keyof typeof EXTRA_WORK_LABELS] || work.kind}</td>
-                    <td><strong>{work.name}</strong><small>{work.notes}{work.resourceId ? ` · ${resourceOptions.find((item) => item.id === work.resourceId)?.name ?? "師傅"}` : ""}{work.supplierId ? ` · ${supplierOptions.find((item) => item.id === work.supplierId)?.name ?? "供應商"}` : ""}{work.category ? ` · ${work.category}` : ""}</small></td>
-                    <td>{work.startDate || "—"}{work.endDate ? ` → ${work.endDate}` : ""}{work.time ? ` · ${work.time}` : ""}</td>
-                    <td>{money(work.priceCents / 100)}</td>
-                    <td><button type="button" className="icon-button" aria-label={`移除${work.name}`} onClick={() => void removeExtraWork(work.id)}>×</button></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-        {order.status !== "completed" && (
-          <form className="live-engineering-form" onSubmit={addExtraWork}>
-            <div className="form-grid three">
-              <Field label="類型">
-                <select value={extraKind} onChange={(e) => setExtraKind(e.target.value)}>
-                  {Object.entries(EXTRA_WORK_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                </select>
-              </Field>
-              <Field label="項目名稱" required><input value={extraName} onChange={(e) => setExtraName(e.target.value)} required /></Field>
-              <Field label="師傅／資源"><select value={extraResourceId} onChange={(e) => setExtraResourceId(e.target.value)}><option value="">未指定</option>{resourceOptions.map((resource) => <option key={resource.id} value={resource.id}>{resource.name}</option>)}</select></Field>
-              <Field label="供應商"><select value={extraSupplierId} onChange={(e) => setExtraSupplierId(e.target.value)}><option value="">未指定</option>{supplierOptions.map((supplier) => <option key={supplier.id} value={supplier.id}>{supplier.name}</option>)}</select></Field>
-              <Field label="造貨分類"><input value={extraCategory} onChange={(e) => setExtraCategory(e.target.value)} placeholder="例如：木門" /></Field>
-              <Field label="金額"><input type="number" min="0" step="0.01" value={extraPrice} onChange={(e) => setExtraPrice(e.target.value)} /></Field>
-              <Field label="開始日"><input type="date" value={extraStart} onChange={(e) => setExtraStart(e.target.value)} /></Field>
-              <Field label="完成日"><input type="date" value={extraEnd} onChange={(e) => setExtraEnd(e.target.value)} /></Field>
-              <Field label="備註"><input value={extraNotes} onChange={(e) => setExtraNotes(e.target.value)} /></Field>
-            </div>
-            <div className="dialog-actions live-form-actions">
-              <Button type="submit" variant="secondary" disabled={extraSaving}>{extraSaving ? "新增中…" : "新增額外工程"}</Button>
-            </div>
-          </form>
-        )}
-        <div className="dialog-actions">
-          <Button variant="primary" onClick={complete} disabled={saving || order.status === "completed"}><Check size={18} /> {order.status === "completed" ? "工程已完成" : "標記工程完成"}</Button>
-        </div>
-      </div>
+      </section>
+      <h2 className="section-title">工程相片</h2>
+      {photos.length === 0 ? <p className="muted">尚未上載工程相片。</p> : <div className="work-photo-grid">{photos.map((photo) => <figure key={photo.id}>{photo.url ? <img src={photo.url} alt={photo.filename} /> : <div className="muted">未能載入</div>}<figcaption>{photo.filename}</figcaption>{order.status !== "completed" && <button type="button" className="text-button" onClick={() => void removePhoto(photo.id)}>移除</button>}</figure>)}</div>}
+      {order.status !== "completed" && <label className="btn btn-secondary photo-upload-button"><input type="file" accept="image/jpeg,image/png,image/webp" disabled={photoSaving} onChange={(event) => { const file = event.target.files?.[0]; if (file) void uploadPhoto(file); event.target.value = ""; }} />{photoSaving ? "上載中…" : "上載工程相片（JPG／PNG／WebP，最多 4MB）"}</label>}
+      <Button className="full-width completion-button" variant="primary" onClick={() => void complete()} disabled={saving || order.status === "completed"}><Check size={18} /> {order.status === "completed" ? "工程已完成" : "工程完成"}</Button>
+
+      {dateOpen && <Dialog title="修改預計工程日期" onClose={() => setDateOpen(false)}>
+        <form onSubmit={save}>
+          <div className="form-grid two"><Field label="預計開工" required><input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} required /></Field><Field label="預計完工" required><input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} required /></Field></div>
+          <Field label="修改原因" required><textarea value={dateReason} onChange={(e) => setDateReason(e.target.value)} required /></Field>
+          <div className="dialog-actions"><Button type="button" onClick={() => setDateOpen(false)}>取消</Button><Button type="submit" variant="primary" disabled={saving}>儲存日期</Button></div>
+        </form>
+      </Dialog>}
+
+      {assignmentOpen && <Dialog title={editingAssignmentId ? "更改安排" : "安排施工"} onClose={() => setAssignmentOpen(false)}>
+        <form onSubmit={addAssignment}>
+          <p className="dialog-intro">正在安排：{assignmentLineIds.length ? order.lines.find((line) => line.id === assignmentLineIds[0])?.name : "整個工程"}</p>
+          <div className="form-grid two"><Field label="師傅資料"><select value={assignmentContractorId} onChange={(e) => { const selected = resourceOptions.find((item) => item.id === e.target.value); setAssignmentContractorId(e.target.value); if (selected) { setWorkerName(selected.name); setTrade(selected.specialty ?? ""); if (selected.feeMode === "daily" || selected.feeMode === "fixed") setFee(String(selected.feeAmount / 100)); } }}><option value="">自由輸入</option>{resourceOptions.map((resource) => <option key={resource.id} value={resource.id}>{resource.name}（{resource.specialty || "師傅"}）</option>)}</select></Field><Field label="執行師傅" required><input value={workerName} onChange={(e) => setWorkerName(e.target.value)} required /></Field><Field label="工種"><input value={trade} onChange={(e) => setTrade(e.target.value)} /></Field><Field label="師傅收費"><input type="number" min="0" value={fee} onChange={(e) => setFee(e.target.value)} /></Field><Field label="開工日期"><input type="date" value={assignmentStart} onChange={(e) => setAssignmentStart(e.target.value)} /></Field><Field label="完工日期"><input type="date" value={assignmentEnd} onChange={(e) => setAssignmentEnd(e.target.value)} /></Field><Field label="時段"><select value={assignmentTime} onChange={(e) => setAssignmentTime(e.target.value)}><option value="">未定</option><option>上午</option><option>下午</option><option>全天</option></select></Field><Field label="施工項目"><select multiple value={assignmentLineIds} onChange={(e) => setAssignmentLineIds(Array.from(e.target.selectedOptions).map((option) => option.value))}>{order.lines.map((line) => <option key={line.id} value={line.id}>{line.name}</option>)}</select></Field><Field label="扣減材料"><input value={materialItem} onChange={(e) => setMaterialItem(e.target.value)} /></Field><Field label="扣減材料金額"><input type="number" min="0" value={materialAmount} onChange={(e) => setMaterialAmount(e.target.value)} /></Field></div>
+          <div className="dialog-actions"><Button type="button" onClick={() => setAssignmentOpen(false)}>取消</Button><Button type="submit" variant="primary" disabled={assignmentSaving}>{assignmentSaving ? "儲存中…" : "儲存安排"}</Button></div>
+        </form>
+      </Dialog>}
+
+      {extraOpen && <Dialog title={editingExtraId ? "更改額外工程" : "安排額外工程"} onClose={() => setExtraOpen(false)}>
+        <form onSubmit={addExtraWork}>
+          <div className="form-grid two"><Field label="類型"><select value={extraKind} onChange={(e) => setExtraKind(e.target.value)}>{Object.entries(EXTRA_WORK_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></Field><Field label="項目名稱" required><input value={extraName} onChange={(e) => setExtraName(e.target.value)} required /></Field><Field label="師傅／資源"><select value={extraResourceId} onChange={(e) => setExtraResourceId(e.target.value)}><option value="">未指定</option>{resourceOptions.map((resource) => <option key={resource.id} value={resource.id}>{resource.name}</option>)}</select></Field><Field label="供應商"><select value={extraSupplierId} onChange={(e) => setExtraSupplierId(e.target.value)}><option value="">未指定</option>{supplierOptions.map((supplier) => <option key={supplier.id} value={supplier.id}>{supplier.name}</option>)}</select></Field><Field label="造貨分類"><input value={extraCategory} onChange={(e) => setExtraCategory(e.target.value)} /></Field><Field label="金額"><input type="number" min="0" value={extraPrice} onChange={(e) => setExtraPrice(e.target.value)} /></Field><Field label="開始日"><input type="date" value={extraStart} onChange={(e) => setExtraStart(e.target.value)} /></Field><Field label="完成日"><input type="date" value={extraEnd} onChange={(e) => setExtraEnd(e.target.value)} /></Field><Field label="備註"><input value={extraNotes} onChange={(e) => setExtraNotes(e.target.value)} /></Field></div>
+          <div className="dialog-actions"><Button type="button" onClick={() => setExtraOpen(false)}>取消</Button><Button type="submit" variant="primary" disabled={extraSaving}>{extraSaving ? "儲存中…" : "儲存安排"}</Button></div>
+        </form>
+      </Dialog>}
     </>
   );
 }
