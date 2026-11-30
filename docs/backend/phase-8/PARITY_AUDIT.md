@@ -40,8 +40,7 @@ Reference: prototype commit `e54d5b9`
    - UI shows 正單 A table + municipal line editor
    - B/C-specific sections not present in prototype detail reference used
 
-2. **Handoff/order detail visual polish**
-   - Domain fields mostly present; page hierarchy differs from prototype
+2. 🟡 Handoff/order workspace layout aligned (filters + rail + detail); inner detail polish remains
 
 4. ✅ Custom work add-to-catalog
    - Approved custom work can create a service with CW code, category, price, details

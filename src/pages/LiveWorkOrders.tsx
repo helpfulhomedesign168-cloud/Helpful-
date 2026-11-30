@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ArrowLeft, CalendarDays, Check, UserRound } from "lucide-react";
 import { useAuth } from "../auth";
 import { apiRequest, apiUpload, ApiError } from "../api/client";
@@ -322,6 +322,49 @@ export function LiveWorkOrders({ mode }: { mode: "handoff" | "orders" }) {
           </form>
         </Dialog>
       )}
+    </>
+  );
+}
+
+export function LiveOrderDetailPage() {
+  const { id = "" } = useParams();
+  const [searchParams] = useSearchParams();
+  const { accessToken, user } = useAuth();
+  const nav = useNavigate();
+  const [rows, setRows] = useState<WorkOrderRow[]>([]);
+  const [staff, setStaff] = useState<Staff[]>([]);
+  const [monthFilter, setMonthFilter] = useState(searchParams.get("month") ?? "all");
+  const [csFilter, setCsFilter] = useState(searchParams.get("ownerId") ?? "all");
+  const [categoryFilter, setCategoryFilter] = useState(searchParams.get("category") ?? "all");
+  useEffect(() => {
+    if (!accessToken) return;
+    apiRequest<WorkOrderRow[]>("/work-orders?limit=100", accessToken).then(setRows).catch(() => setRows([]));
+    if (["cs_supervisor", "admin", "admin_staff"].includes(user?.role ?? "")) {
+      apiRequest<Staff[]>("/staff?roles=cs,cs_supervisor,admin", accessToken).then(setStaff).catch(() => setStaff([]));
+    }
+  }, [accessToken, user?.role]);
+  const filtered = rows
+    .filter((row) => monthFilter === "all" || row.releasedAt?.startsWith(monthFilter))
+    .filter((row) => csFilter === "all" || (csFilter === "unassigned" ? !row.csOwnerId : row.csOwnerName === csFilter))
+    .filter((row) => categoryFilter === "all" || row.categories.includes(categoryFilter))
+    .sort((a, b) => (b.releasedAt ?? "").localeCompare(a.releasedAt ?? ""));
+  const months = Array.from(new Set(rows.map((row) => row.releasedAt?.slice(0, 7)).filter((value): value is string => Boolean(value)))).sort().reverse();
+  const openOrder = (orderId: string) => {
+    const query = new URLSearchParams({ month: monthFilter, ownerId: csFilter, category: categoryFilter });
+    nav(`/orders/${orderId}?${query.toString()}`);
+  };
+  return (
+    <>
+      <PageHead title="工程管理" />
+      <div className="orders-filter-bar"><h2>工程單</h2><div className="orders-filter-controls">
+        {["cs_supervisor", "admin", "admin_staff"].includes(user?.role ?? "") && <label className="orders-filter-select"><select aria-label="跟進同事" value={csFilter} onChange={(e) => setCsFilter(e.target.value)}><option value="all">全部同事</option><option value="unassigned">未安排</option>{staff.map((member) => <option key={member.id} value={member.name}>{member.name}</option>)}</select></label>}
+        <label className="orders-filter-select"><select aria-label="工程單月份" value={monthFilter} onChange={(e) => setMonthFilter(e.target.value)}><option value="all">全部月份</option>{months.map((month) => <option key={month} value={month}>{month}</option>)}</select></label>
+        <label className="orders-filter-select"><select aria-label="工程類別" value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)}><option value="all">全部類別</option><option value="self-pay">自費</option><option value="group-buy">團購</option><option value="grant-80k">8萬資助</option></select></label>
+      </div></div>
+      <div className="orders-workspace">
+        <aside className="order-rail"><div className="order-rail-head"><h2>工程單</h2></div><div className="order-rail-list">{filtered.map((order) => <div key={order.id} role="link" tabIndex={0} className={`order-rail-row ${order.id === id ? "selected" : ""}`} onClick={() => openOrder(order.id)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") openOrder(order.id); }}><span className="order-rail-row-top"><strong>{order.number}</strong><span className="order-rail-dots">{order.categories.map((category) => <i key={category} className={`order-rail-dot ${category}`} />)}</span></span><small>INV-{order.invoiceNumber}</small><small>{order.customerName} · {order.csOwnerName || "未安排"}</small></div>)}</div></aside>
+        <div className="workorder-main"><LiveWorkOrderDetail /></div>
+      </div>
     </>
   );
 }

@@ -22,7 +22,7 @@ import {
 } from "../context";
 import { useAuth } from "../auth";
 import { LiveInvoiceDetail, LiveInvoices } from "./LiveInvoices";
-import { LiveWorkOrderDetail, LiveWorkOrders } from "./LiveWorkOrders";
+import { LiveOrderDetailPage, LiveWorkOrders } from "./LiveWorkOrders";
 import { LiveFinance } from "./LiveFinance";
 import {
   Badge,
@@ -3524,7 +3524,7 @@ function DemoOrders() {
 
 export function OrderDetail() {
   const { live } = useAuth();
-  return live ? <LiveWorkOrderDetail /> : <DemoOrderDetail />;
+  return live ? <LiveOrderDetailPage /> : <DemoOrderDetail />;
 }
 
 function DemoOrderDetail() {
