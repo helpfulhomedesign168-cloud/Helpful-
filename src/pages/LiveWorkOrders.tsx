@@ -370,6 +370,20 @@ export function LiveOrderDetailPage() {
   );
 }
 
+const CALENDAR_EVENT_COLORS = [
+  { bg: "#88BAFF", text: "#0D1B40" },
+  { bg: "#FFD29A", text: "#5A2800" },
+  { bg: "#C9B8FF", text: "#2F1B5E" },
+  { bg: "#A8E6C3", text: "#12452C" },
+  { bg: "#FFC4D6", text: "#5C1F36" },
+  { bg: "#FFE59A", text: "#4D3A00" },
+];
+function calendarEventColor(id: string) {
+  let hash = 0;
+  for (let index = 0; index < id.length; index += 1) hash = (hash * 31 + id.charCodeAt(index)) >>> 0;
+  return CALENDAR_EVENT_COLORS[hash % CALENDAR_EVENT_COLORS.length];
+}
+
 function formatMonthLabel(month: string) {
   const [year, value] = month.split("-");
   return `${year}年${Number(value)}月`;
@@ -418,7 +432,7 @@ function LiveWorkOrderCalendar({ order, assignments, extraWorks, resources }: { 
     <section className="calendar-card" aria-label="工程日曆">
       <header className="calendar-head"><div><span>工程日曆</span><strong>{formatMonthLabel(month)}</strong></div><div className="calendar-nav"><button type="button" onClick={() => moveMonth(-1)} aria-label="上一個月"><ChevronLeft size={20} /></button><button type="button" onClick={() => moveMonth(1)} aria-label="下一個月"><ChevronRight size={20} /></button></div></header>
       <div className="calendar-weekdays">{["一","二","三","四","五","六","日"].map((day) => <span key={day}>{day}</span>)}</div>
-      <div className="calendar-grid">{weeks.map((week, weekIndex) => <div className="calendar-week" key={`week-${weekIndex}`} style={{ minHeight: `${Math.max(64, 30 + weekBars[weekIndex].length * 22 + 8)}px` }}><div className="calendar-week-days">{week.map((date, index) => date ? <div key={date} className={`calendar-cell ${order.startDate && order.endDate && date >= order.startDate && date <= order.endDate ? "in-period" : ""} ${date === today ? "today" : ""}`}><span>{Number(date.slice(-2))}</span></div> : <div className="calendar-empty" key={`empty-${weekIndex}-${index}`} />)}</div>{weekBars[weekIndex].length > 0 && <div className="calendar-week-events">{weekBars[weekIndex].map((bar) => <div className="calendar-event-slot" key={`${bar.event.id}-${weekIndex}`} style={{ gridColumn: `${bar.startCol + 1} / span ${bar.endCol - bar.startCol + 1}`, gridRow: bar.lane + 1 }}><div className="calendar-event-bar" title={bar.event.label}>{bar.event.label}</div></div>)}</div>}</div>)}</div>
+      <div className="calendar-grid">{weeks.map((week, weekIndex) => <div className="calendar-week" key={`week-${weekIndex}`} style={{ minHeight: `${Math.max(64, 30 + weekBars[weekIndex].length * 22 + 8)}px` }}><div className="calendar-week-days">{week.map((date, index) => date ? <div key={date} className={`calendar-cell ${order.startDate && order.endDate && date >= order.startDate && date <= order.endDate ? "in-period" : ""} ${date === today ? "today" : ""}`}><span>{Number(date.slice(-2))}</span></div> : <div className="calendar-empty" key={`empty-${weekIndex}-${index}`} />)}</div>{weekBars[weekIndex].length > 0 && <div className="calendar-week-events">{weekBars[weekIndex].map((bar) => <div className="calendar-event-slot" key={`${bar.event.id}-${weekIndex}`} style={{ gridColumn: `${bar.startCol + 1} / span ${bar.endCol - bar.startCol + 1}`, gridRow: bar.lane + 1 }}><div className="calendar-event-bar" title={bar.event.label} style={{ background: calendarEventColor(bar.event.id).bg, color: calendarEventColor(bar.event.id).text }}>{bar.event.label}</div></div>)}</div>}</div>)}</div>
     </section>
   );
 }
@@ -453,6 +467,7 @@ export function LiveWorkOrderDetail() {
   const [deductionNotes, setDeductionNotes] = useState("");
   const [deductionSaving, setDeductionSaving] = useState(false);
   const [photos, setPhotos] = useState<Photo[]>([]);
+  const [selectedPhotoId, setSelectedPhotoId] = useState("");
   const [photoSaving, setPhotoSaving] = useState(false);
   const [extraWorks, setExtraWorks] = useState<ExtraWork[]>([]);
   const [extraKind, setExtraKind] = useState("measure");
@@ -524,6 +539,12 @@ export function LiveWorkOrderDetail() {
       setAssignments([]);
     }
   }
+
+  useEffect(() => {
+    if (!photos.some((photo) => photo.id === selectedPhotoId)) {
+      setSelectedPhotoId(photos[0]?.id ?? "");
+    }
+  }, [photos, selectedPhotoId]);
 
   async function load() {
     try {
@@ -857,9 +878,14 @@ export function LiveWorkOrderDetail() {
           <div><span>淨賺</span><strong className={order.invoice.totalCents - totalCostCents < 0 ? "negative" : ""}>{money((order.invoice.totalCents - totalCostCents) / 100)}</strong></div>
         </div>
       </section>
-      <h2 className="section-title">工程相片</h2>
-      {photos.length === 0 ? <p className="muted">尚未上載工程相片。</p> : <div className="work-photo-grid">{photos.map((photo) => <figure key={photo.id}>{photo.url ? <img src={photo.url} alt={photo.filename} /> : <div className="muted">未能載入</div>}<figcaption>{photo.filename}</figcaption>{order.status !== "completed" && <button type="button" className="text-button" onClick={() => void removePhoto(photo.id)}>移除</button>}</figure>)}</div>}
-      {order.status !== "completed" && <label className="btn btn-secondary photo-upload-button"><input type="file" accept="image/jpeg,image/png,image/webp" disabled={photoSaving} onChange={(event) => { const file = event.target.files?.[0]; if (file) void uploadPhoto(file); event.target.value = ""; }} />{photoSaving ? "上載中…" : "上載工程相片（JPG／PNG／WebP，最多 4MB）"}</label>}
+      <Section title="現場環境" action={canEdit && order.status !== "completed" ? <label className="site-photo-upload"><Plus size={20} />{photoSaving ? "上載中…" : "上載現場圖片"}<input type="file" accept="image/jpeg,image/png,image/webp" disabled={photoSaving} onChange={(event) => { const file = event.target.files?.[0]; if (file) void uploadPhoto(file); event.target.value = ""; }} /></label> : undefined}>
+        {photos.length === 0 ? <p className="section-empty">尚未上載現場環境圖片。</p> : (
+          <>
+            {(() => { const selected = photos.find((photo) => photo.id === selectedPhotoId) ?? photos[0]; return selected?.url ? <button type="button" className="site-photo-large" onClick={() => window.open(selected.url!, "_blank")}><img src={selected.url} alt={selected.filename} className="site-photo-image" /></button> : null; })()}
+            <div className="site-photo-grid">{photos.map((photo) => <button type="button" key={photo.id} className={`site-photo-thumb ${photo.id === (selectedPhotoId || photos[0]?.id) ? "selected" : ""}`} onClick={() => setSelectedPhotoId(photo.id)} aria-label={`預覽 ${photo.filename}`}>{photo.url ? <img src={photo.url} alt={photo.filename} /> : null}</button>)}</div>
+          </>
+        )}
+      </Section>
       <Button className="full-width completion-button" variant="primary" onClick={() => void complete()} disabled={saving || order.status === "completed"}><Check size={18} /> {order.status === "completed" ? "工程已完成" : "工程完成"}</Button>
 
       {dateOpen && <Dialog title="修改預計工程日期" onClose={() => setDateOpen(false)}>
