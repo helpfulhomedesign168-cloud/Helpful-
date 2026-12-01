@@ -305,7 +305,8 @@ customWorkRoute.patch(
           const baseLines = await tx
             .select()
             .from(invoiceLines)
-            .where(eq(invoiceLines.versionId, baseVersion.id));
+            .where(eq(invoiceLines.versionId, baseVersion.id))
+            .orderBy(invoiceLines.id);
           const versionNo = invoice.currentVersion + 1;
           const [version] = await tx
             .insert(invoiceVersions)
@@ -314,7 +315,11 @@ customWorkRoute.patch(
               versionNo,
               reason: "自訂工程批核",
               createdBy: c.get("user").id,
-              snapshot: { customWorkRequestId: request.id, beforeVersion: invoice.currentVersion },
+              snapshot: {
+                ...(baseVersion.snapshot ?? {}),
+                customWorkRequestId: request.id,
+                beforeVersion: invoice.currentVersion,
+              },
             })
             .returning();
           if (baseLines.length) {

@@ -1,10 +1,10 @@
 # Product Decisions — 2026-12-01
 
 - **1-B** `admin_staff` may see invoice aggregate `validPaidCents`, but not payment ledger, proofs, or receipt details. Current API/UI matches: payment list requires `payment.read`; receipts list requires `payment.read`; payment section is hidden for `admin_staff`.
-- **2-B** Completed cancellation cases can be reopened. `POST /cancellation-cases/:id/reopen` sets the case back to `awaiting_transfer`, clears completion metadata, and writes audit. Invoice stays `refunded`; the single case can be corrected and completed again.
+- **2-B** Completed cancellation cases can be reopened. `POST /cancellation-cases/:id/reopen` sets the case back to `awaiting_transfer` and writes audit; `completedAt` / `completedBy` are retained as "ever completed" history. Invoice stays `refunded`; the single case can be corrected and completed again.
 - **3-C** Login rate limiting is delegated to Supabase Auth settings for now. No in-memory limiter is used because Vercel serverless instances do not share memory. Configure Supabase Auth rate limits and monitor 429s.
 - **4-A** Reset password keeps the one-time temporary password response; audit is recorded. No email invite flow in this phase.
-- **5-A** Approved custom work automatically adds an invoice line and price when the invoice has no valid/pending payments. If payment has started, approval returns `409 INVOICE_PAYMENT_STARTED` and instructs staff to use an additional invoice. The payment plan is regenerated only when no payments exist.
+- **5-A** Approved custom work automatically adds an invoice line and price. If the invoice has no valid/pending payments, it creates a new invoice version and updates the plan. If payment has started, it creates a separate additional invoice linked by `parentInvoiceId`.
 
 ## Custom work constraints
 
@@ -36,4 +36,4 @@ Limitation: grouping uses `salesName` text until `salesUserId`/`supervisorUserId
 - **3A** Invoice detail returns `refundedCents` and `netPaidCents`; UI shows gross paid plus refunded/net.
 - **4A** If custom work is approved after payments started, an additional invoice is created with `isAdditional=true` and `parentInvoiceId` set; source invoice is unchanged.
 - **5A** Hard delete of services/contractors returns 409 `IN_USE` when referenced; service-category delete rejects categories containing services.
-- **6A** Invoice amend accepts `expectedVersion`; mismatch returns 409 `VERSION_CONFLICT`; edit UI sends current version.
+- **6A** Invoice amend requires `expectedVersion`; mismatch returns 409 `VERSION_CONFLICT`; edit UI sends the current version.

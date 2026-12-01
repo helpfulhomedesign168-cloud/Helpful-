@@ -36298,7 +36298,7 @@ async function invoiceDetail(id) {
   ).limit(1);
   const version3 = versionRows[0];
   if (!version3) return null;
-  const lines = await db.select().from(invoiceLines).where(eq(invoiceLines.versionId, version3.id));
+  const lines = await db.select().from(invoiceLines).where(eq(invoiceLines.versionId, version3.id)).orderBy(invoiceLines.id);
   const plan = await db.select().from(invoicePaymentPlan).where(eq(invoicePaymentPlan.invoiceId, id)).orderBy(invoicePaymentPlan.installment);
   const invoicePayments = await db.select().from(payments).where(eq(payments.invoiceId, id)).orderBy(payments.installment);
   const invoiceReceipts = await db.select({ id: receipts.id, paymentId: receipts.paymentId }).from(receipts).innerJoin(payments, eq(receipts.paymentId, payments.id)).where(eq(payments.invoiceId, id));
@@ -37466,13 +37466,18 @@ workOrdersRoute.post(
     );
     const remaining = order2.invoice.totalCents - Number(paid?.total ?? 0);
     let blocked = false;
+    let alreadyCompleted = false;
     await getDb().transaction(async (tx) => {
       const [lockedInvoice] = await tx.select().from(invoices).where(eq(invoices.id, order2.invoice.id)).for("update");
       if (!lockedInvoice || lockedInvoice.status === "refunded" || lockedInvoice.status === "voided") {
         blocked = true;
         return;
       }
-      await tx.update(workOrders).set({ status: "completed", completedAt: /* @__PURE__ */ new Date(), updatedAt: /* @__PURE__ */ new Date() }).where(eq(workOrders.id, order2.id));
+      const [updatedOrder] = await tx.update(workOrders).set({ status: "completed", completedAt: /* @__PURE__ */ new Date(), updatedAt: /* @__PURE__ */ new Date() }).where(and(eq(workOrders.id, order2.id), sql`${workOrders.status} <> 'completed'`)).returning({ id: workOrders.id });
+      if (!updatedOrder) {
+        alreadyCompleted = true;
+        return;
+      }
       await tx.update(invoices).set({ status: "completed", updatedAt: /* @__PURE__ */ new Date() }).where(
         and(
           eq(invoices.id, order2.invoice.id),
@@ -37510,6 +37515,7 @@ workOrdersRoute.post(
     if (blocked) {
       return c2.json(error65("INVOICE_CLOSED", "\u9000\u6B3E\uFF0F\u9000\u8A02\u7684\u767C\u7968\u4E0D\u53EF\u5B8C\u6210\u5DE5\u7A0B\u3002"), 409);
     }
+    if (alreadyCompleted) return c2.json(await orderDetail(order2.id));
     return c2.json(await orderDetail(order2.id));
   }
 );
@@ -38992,7 +38998,7 @@ cancellationsRoute.post(
       ).map((share) => ({
         actorId: null,
         actorName: share.actorName,
-        amount: share.amountCents / 100
+        amountCents: share.amountCents
       }));
       await tx.update(cancellationCases).set({ status: "completed", commissionReversals: shares, completedAt: /* @__PURE__ */ new Date(), completedBy: c2.get("user").id, updatedAt: /* @__PURE__ */ new Date() }).where(eq(cancellationCases.id, item.id));
       await tx.update(invoices).set({ status: "refunded", updatedAt: /* @__PURE__ */ new Date() }).where(eq(invoices.id, invoice.id));
@@ -39434,14 +39440,18 @@ customWorkRoute.patch(
           if (!baseVersion) {
             return { status: 409, body: { error: { code: "INVOICE_VERSION_NOT_FOUND", message: "\u627E\u4E0D\u5230\u767C\u7968\u7248\u672C\u3002" } } };
           }
-          const baseLines = await tx.select().from(invoiceLines).where(eq(invoiceLines.versionId, baseVersion.id));
+          const baseLines = await tx.select().from(invoiceLines).where(eq(invoiceLines.versionId, baseVersion.id)).orderBy(invoiceLines.id);
           const versionNo = invoice.currentVersion + 1;
           const [version3] = await tx.insert(invoiceVersions).values({
             invoiceId: invoice.id,
             versionNo,
             reason: "\u81EA\u8A02\u5DE5\u7A0B\u6279\u6838",
             createdBy: c2.get("user").id,
-            snapshot: { customWorkRequestId: request.id, beforeVersion: invoice.currentVersion }
+            snapshot: {
+              ...baseVersion.snapshot ?? {},
+              customWorkRequestId: request.id,
+              beforeVersion: invoice.currentVersion
+            }
           }).returning();
           if (baseLines.length) {
             await tx.insert(invoiceLines).values(

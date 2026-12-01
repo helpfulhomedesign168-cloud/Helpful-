@@ -303,7 +303,7 @@ cancellationsRoute.post(
       ).map((share) => ({
         actorId: null,
         actorName: share.actorName,
-        amount: share.amountCents / 100,
+        amountCents: share.amountCents,
       }));
       await tx.update(cancellationCases).set({ status: "completed", commissionReversals: shares, completedAt: new Date(), completedBy: c.get("user").id, updatedAt: new Date() }).where(eq(cancellationCases.id, item.id));
       await tx.update(invoices).set({ status: "refunded", updatedAt: new Date() }).where(eq(invoices.id, invoice.id));

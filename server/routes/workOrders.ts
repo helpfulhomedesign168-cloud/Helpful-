@@ -398,6 +398,7 @@ workOrdersRoute.post(
       );
     const remaining = order.invoice.totalCents - Number(paid?.total ?? 0);
     let blocked = false;
+    let alreadyCompleted = false;
     await getDb().transaction(async (tx) => {
       const [lockedInvoice] = await tx
         .select()
@@ -412,10 +413,15 @@ workOrdersRoute.post(
         blocked = true;
         return;
       }
-      await tx
+      const [updatedOrder] = await tx
         .update(workOrders)
         .set({ status: "completed", completedAt: new Date(), updatedAt: new Date() })
-        .where(eq(workOrders.id, order.id));
+        .where(and(eq(workOrders.id, order.id), sql`${workOrders.status} <> 'completed'`))
+        .returning({ id: workOrders.id });
+      if (!updatedOrder) {
+        alreadyCompleted = true;
+        return;
+      }
       await tx
         .update(invoices)
         .set({ status: "completed", updatedAt: new Date() })
@@ -459,6 +465,7 @@ workOrdersRoute.post(
     if (blocked) {
       return c.json(error("INVOICE_CLOSED", "退款／退訂的發票不可完成工程。"), 409);
     }
+    if (alreadyCompleted) return c.json(await orderDetail(order.id));
     return c.json(await orderDetail(order.id));
   },
 );

@@ -164,3 +164,14 @@ Concurrent refund+complete: invoice lock + conditional update
 - **N5-R** Custom-work UI separates approval and catalog permissions; only admin/admin_staff see the catalog action.
 - **N7-R** Commission reversals now persist integer `amountCents`.
 - **N3-R** `expectedVersion` is required for invoice amendments.
+
+## Round 6 corrections
+
+- N7 is now actually fixed in code and bundle: cancellation commission reversals store integer `amountCents`.
+- N8-R: the custom-work version copies the base version snapshot and uses stable line ordering; invoice detail also orders lines.
+- F1-R: work-order complete uses a conditional `status <> 'completed'` update and skips duplicate audit/notification.
+- N2-R documented: `completedAt` means "ever completed" for a reopened case, while `status` is the current state.
+- 5-A/4A docs corrected: source invoice with payments creates an additional invoice instead of returning 409.
+- 6A docs corrected: `expectedVersion` is now required for invoice amendments.
+- F4-R remains Low: UI uses role gate instead of `/me` capabilities; current role matrix is equivalent.
+- N1-P remains a product decision: cs_supervisor can create and approve their own custom work.

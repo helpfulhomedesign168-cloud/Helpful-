@@ -194,7 +194,8 @@ async function invoiceDetail(id: string) {
   const lines = await db
     .select()
     .from(invoiceLines)
-    .where(eq(invoiceLines.versionId, version.id));
+    .where(eq(invoiceLines.versionId, version.id))
+    .orderBy(invoiceLines.id);
   const plan = await db
     .select()
     .from(invoicePaymentPlan)
