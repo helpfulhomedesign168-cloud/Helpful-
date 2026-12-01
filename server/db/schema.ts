@@ -482,6 +482,7 @@ export const customWorkRequests = pgTable("custom_work_requests", {
   status: customWorkStatusEnum("status").default("pending").notNull(),
   priceCents: integer("price_cents"),
   catalogServiceId: uuid("catalog_service_id").references(() => services.id),
+  addedInvoiceLineId: uuid("added_invoice_line_id").references(() => invoiceLines.id, { onDelete: "set null" }),
   notes: text("notes"),
   requestedBy: uuid("requested_by")
     .notNull()

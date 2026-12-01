@@ -1,0 +1,15 @@
+# Product Decisions — 2026-12-01
+
+- **1-B** `admin_staff` may see invoice aggregate `validPaidCents`, but not payment ledger, proofs, or receipt details. Current API/UI matches: payment list requires `payment.read`; receipts list requires `payment.read`; payment section is hidden for `admin_staff`.
+- **2-B** Completed cancellation cases can be reopened. `POST /cancellation-cases/:id/reopen` sets the case back to `awaiting_transfer`, clears completion metadata, and writes audit. Invoice stays `refunded`; the single case can be corrected and completed again.
+- **3-C** Login rate limiting is delegated to Supabase Auth settings for now. No in-memory limiter is used because Vercel serverless instances do not share memory. Configure Supabase Auth rate limits and monitor 429s.
+- **4-A** Reset password keeps the one-time temporary password response; audit is recorded. No email invite flow in this phase.
+- **5-A** Approved custom work automatically adds an invoice line and price when the invoice has no valid/pending payments. If payment has started, approval returns `409 INVOICE_PAYMENT_STARTED` and instructs staff to use an additional invoice. The payment plan is regenerated only when no payments exist.
+
+## Custom work constraints
+
+- Approval requires `priceCents > 0`.
+- Invoice must not be `refunded`/`voided`.
+- Line name is `自訂：<description>`.
+- Line amount is the approved total; quantity/unit are preserved.
+- Existing payment plan is regenerated only when no valid/pending payment exists.

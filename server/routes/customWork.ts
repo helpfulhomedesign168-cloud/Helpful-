@@ -7,8 +7,10 @@ import {
   customers,
   customWorkRequests,
   invoiceLines,
+  invoicePaymentPlan,
   invoiceVersions,
   invoices,
+  payments,
   services,
   workOrders,
 } from "../db/schema";
@@ -34,6 +36,22 @@ const respondSchema = z.object({
   priceCents: z.number().int().nonnegative().optional(),
   notes: z.string().trim().max(500).nullable().optional(),
 });
+
+const PLAN_DEFINITIONS: Record<string, Array<{ label: string; percentage: number }>> = {
+  "group-buy": [{ label: "第一期訂金", percentage: 50 }, { label: "尾數", percentage: 50 }],
+  "grant-80k": [{ label: "第一期訂金", percentage: 30 }, { label: "第二期訂金", percentage: 20 }, { label: "尾數", percentage: 50 }],
+  "self-pay": [{ label: "第一期訂金", percentage: 30 }, { label: "第二期訂金", percentage: 20 }, { label: "工程中期款", percentage: 30 }, { label: "尾數", percentage: 20 }],
+};
+function buildPlan(categories: string[], totalCents: number) {
+  const category = categories.includes("grant-80k") ? "grant-80k" : categories.includes("group-buy") ? "group-buy" : "self-pay";
+  const rows = PLAN_DEFINITIONS[category];
+  let used = 0;
+  return rows.map((row, index) => {
+    const amountCents = index === rows.length - 1 ? totalCents - used : Math.round((totalCents * row.percentage) / 100);
+    used += amountCents;
+    return { installment: index + 1, label: row.label, percentage: row.percentage, amountCents, cumulativeCents: used };
+  });
+}
 
 export const customWorkRoute = new Hono<AppEnv>();
 
@@ -67,10 +85,18 @@ async function resolveRequest(row: typeof customWorkRequests.$inferSelect) {
 }
 
 customWorkRoute.get("/", requireAuth, requireCapability("workorder.read"), async (c) => {
-  const rows = await getDb()
+  let rows = await getDb()
     .select()
     .from(customWorkRequests)
     .orderBy(desc(customWorkRequests.requestedAt));
+  if (c.get("user").role === "cs") {
+    const owned = await getDb()
+      .select({ id: workOrders.id })
+      .from(workOrders)
+      .where(eq(workOrders.csOwnerId, c.get("user").id));
+    const allowed = new Set(owned.map((row) => row.id));
+    rows = rows.filter((row) => row.workOrderId && allowed.has(row.workOrderId));
+  }
   return c.json(await Promise.all(rows.map(resolveRequest)));
 });
 
@@ -88,13 +114,19 @@ customWorkRoute.post(
     let invoiceLineId: string | null = parsed.data.invoiceLineId ?? null;
     if (parsed.data.workOrderId) {
       const [order] = await getDb()
-        .select({ id: workOrders.id, invoiceId: workOrders.invoiceId })
+        .select({ id: workOrders.id, invoiceId: workOrders.invoiceId, csOwnerId: workOrders.csOwnerId })
         .from(workOrders)
         .where(eq(workOrders.id, parsed.data.workOrderId))
         .limit(1);
       if (!order) return c.json({ error: { code: "NOT_FOUND", message: "找不到工程單。" } }, 404);
+      if (c.get("user").role === "cs" && order.csOwnerId !== c.get("user").id) {
+        return c.json({ error: { code: "FORBIDDEN", message: "你只可為自己的工程單提交自訂工程。" } }, 403);
+      }
       workOrderId = order.id;
       invoiceId = invoiceId ?? order.invoiceId;
+    }
+    if (!workOrderId && c.get("user").role === "cs") {
+      return c.json({ error: { code: "FORBIDDEN", message: "CS 只可經工程單提交自訂工程。" } }, 403);
     }
     if (invoiceId) {
       const [invoice] = await getDb()
@@ -140,38 +172,91 @@ customWorkRoute.patch(
     if (!parsed.success) {
       return c.json({ error: { code: "VALIDATION_ERROR", message: "審批資料不正確。" } }, 400);
     }
-    const [request] = await getDb()
-      .select()
-      .from(customWorkRequests)
-      .where(eq(customWorkRequests.id, c.req.param("id")))
-      .limit(1);
-    if (!request) return c.json({ error: { code: "NOT_FOUND", message: "找不到自訂工程。" } }, 404);
-    if (request.status !== "pending") {
-      return c.json({ error: { code: "ALREADY_RESPONDED", message: "此申請已處理。" } }, 409);
-    }
-    const [updated] = await getDb()
-      .update(customWorkRequests)
-      .set({
-        status: parsed.data.status,
-        priceCents: parsed.data.priceCents,
-        notes: parsed.data.notes,
-        respondedBy: c.get("user").id,
-        respondedAt: new Date(),
-      })
-      .where(eq(customWorkRequests.id, request.id))
-      .returning();
-    await getDb().insert(auditLogs).values({
-      actorId: c.get("user").id,
-      action: "custom_work_responded",
-      entityType: "custom_work_request",
-      entityId: request.id,
-      after: parsed.data,
-      requestId: c.get("requestId"),
+    const outcome = await getDb().transaction(async (tx) => {
+      const [request] = await tx
+        .select()
+        .from(customWorkRequests)
+        .where(eq(customWorkRequests.id, c.req.param("id")))
+        .for("update");
+      if (!request) return { status: 404, body: { error: { code: "NOT_FOUND", message: "找不到自訂工程。" } } };
+      if (request.status !== "pending") {
+        return { status: 409, body: { error: { code: "ALREADY_RESPONDED", message: "此申請已處理。" } } };
+      }
+      let addedInvoiceLineId: string | null = null;
+      if (parsed.data.status === "approved" && request.invoiceId) {
+        const priceCents = parsed.data.priceCents ?? 0;
+        if (priceCents <= 0) {
+          return { status: 422, body: { error: { code: "PRICE_REQUIRED", message: "批核自訂工程需要填寫價錢。" } } };
+        }
+        const [invoice] = await tx
+          .select()
+          .from(invoices)
+          .where(eq(invoices.id, request.invoiceId))
+          .for("update");
+        if (!invoice) return { status: 404, body: { error: { code: "NOT_FOUND", message: "找不到發票。" } } };
+        if (invoice.status === "refunded" || invoice.status === "voided") {
+          return { status: 409, body: { error: { code: "INVOICE_CLOSED", message: "已關閉的發票不可加入自訂工程。" } } };
+        }
+        const [paymentCount] = await tx
+          .select({ count: sql<number>`count(*)::int` })
+          .from(payments)
+          .where(and(eq(payments.invoiceId, invoice.id), sql`${payments.status} in ('valid','pending')`));
+        if (Number(paymentCount?.count ?? 0) > 0) {
+          return { status: 409, body: { error: { code: "INVOICE_PAYMENT_STARTED", message: "此發票已開始收款，請另開後加單加入自訂工程。" } } };
+        }
+        const [version] = await tx
+          .select()
+          .from(invoiceVersions)
+          .where(and(eq(invoiceVersions.invoiceId, invoice.id), eq(invoiceVersions.versionNo, invoice.currentVersion)))
+          .limit(1);
+        if (!version) return { status: 409, body: { error: { code: "INVOICE_VERSION_NOT_FOUND", message: "找不到發票版本。" } } };
+        const quantity = Number(request.quantity);
+        const [line] = await tx
+          .insert(invoiceLines)
+          .values({
+            versionId: version.id,
+            name: `自訂：${request.description}`,
+            quantity: request.quantity,
+            unit: request.unit,
+            unitPriceCents: Math.round(priceCents / quantity),
+            amountCents: priceCents,
+            metadata: { customWorkRequestId: request.id },
+          })
+          .returning();
+        addedInvoiceLineId = line.id;
+        const newTotal = invoice.totalCents + priceCents;
+        await tx.update(invoices).set({ totalCents: newTotal, updatedAt: new Date() }).where(eq(invoices.id, invoice.id));
+        const plan = await tx.select({ id: invoicePaymentPlan.id }).from(invoicePaymentPlan).where(eq(invoicePaymentPlan.invoiceId, invoice.id)).limit(1);
+        if (plan[0]) {
+          await tx.delete(invoicePaymentPlan).where(eq(invoicePaymentPlan.invoiceId, invoice.id));
+          await tx.insert(invoicePaymentPlan).values(buildPlan(invoice.categories, newTotal).map((row) => ({ invoiceId: invoice.id, ...row })));
+        }
+      }
+      const [updated] = await tx
+        .update(customWorkRequests)
+        .set({
+          status: parsed.data.status,
+          priceCents: parsed.data.priceCents,
+          notes: parsed.data.notes,
+          addedInvoiceLineId,
+          respondedBy: c.get("user").id,
+          respondedAt: new Date(),
+        })
+        .where(eq(customWorkRequests.id, request.id))
+        .returning();
+      await tx.insert(auditLogs).values({
+        actorId: c.get("user").id,
+        action: "custom_work_responded",
+        entityType: "custom_work_request",
+        entityId: request.id,
+        after: { ...parsed.data, addedInvoiceLineId },
+        requestId: c.get("requestId"),
+      });
+      return { status: 200, body: updated };
     });
-    return c.json(updated);
+    return c.json(outcome.body as never, outcome.status as never);
   },
 );
-
 
 customWorkRoute.post(
   "/:id/catalog",

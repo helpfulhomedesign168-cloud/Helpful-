@@ -13,6 +13,12 @@ export type AppUser = {
   role: Role;
 };
 
+let jwksCache: { url: string; set: ReturnType<typeof createRemoteJWKSet> } | null = null;
+function getJwks(url: string) {
+  if (jwksCache?.url !== url) jwksCache = { url, set: createRemoteJWKSet(new URL(url)) };
+  return jwksCache.set;
+}
+
 export type AppEnv = {
   Variables: {
     user: AppUser;
@@ -35,7 +41,7 @@ export const requireAuth: MiddlewareHandler<AppEnv> = async (c, next) => {
     const jwksUrl =
       getOptionalEnv().jwksUrl ??
       `${env.SUPABASE_URL}/auth/v1/.well-known/jwks.json`;
-    const jwks = createRemoteJWKSet(new URL(jwksUrl));
+    const jwks = getJwks(jwksUrl);
     const { payload } = await jwtVerify(token, jwks, {
       issuer: `${env.SUPABASE_URL}/auth/v1`,
     });

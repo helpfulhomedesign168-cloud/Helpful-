@@ -25,7 +25,6 @@ const updateSchema = z.object({
   bankAccountName: z.string().trim().max(120).nullable().optional(),
   bankAccountNumber: z.string().trim().max(80).nullable().optional(),
   transferReference: z.string().trim().max(200).nullable().optional(),
-  commissionReversals: z.array(z.record(z.string(), z.unknown())).max(20).optional(),
 });
 
 const error = (code: string, message: string) => ({
@@ -187,6 +186,14 @@ cancellationsRoute.patch(
       if (current.case.status === "completed") {
         return { status: 409, body: error("CASE_COMPLETED", "已完成的退款不可修改。") };
       }
+      const rank: Record<string, number> = { pending: 0, awaiting_credit_note: 1, awaiting_transfer: 2 };
+      if (
+        parsed.data.status &&
+        rank[parsed.data.status] !== undefined &&
+        rank[parsed.data.status] < rank[current.case.status]
+      ) {
+        return { status: 409, body: error("INVALID_STATUS_TRANSITION", "退款狀態不可倒退。") };
+      }
       if (
         parsed.data.refundAmountCents !== undefined &&
         parsed.data.refundAmountCents > current.invoice.validPaidCents
@@ -233,7 +240,7 @@ cancellationsRoute.post(
     if (!["image/jpeg", "image/png", "image/webp", "application/pdf"].includes(file.type)) {
       return c.json(error("UNSUPPORTED_FILE", "只支援 JPG／PNG／WebP／PDF。"), 415);
     }
-    if (file.size > 10 * 1024 * 1024) return c.json(error("FILE_TOO_LARGE", "文件上限 10MB。"), 413);
+    if (file.size > 4 * 1024 * 1024) return c.json(error("FILE_TOO_LARGE", "文件上限 4MB。"), 413);
     const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_").slice(-120);
     const storageKey = `cancellations/${current.id}/${crypto.randomUUID()}-${safeName}`;
     await uploadCancellationProof(storageKey, await file.arrayBuffer(), file.type);
@@ -267,7 +274,7 @@ cancellationsRoute.post(
         .for("update");
       if (!invoice) return { status: 404, body: error("NOT_FOUND", "找不到發票。") };
       if (item.status === "completed") return { status: 409, body: error("ALREADY_COMPLETED", "退款已完成。") };
-      if (invoice.status === "voided" || invoice.status === "refunded") {
+      if (invoice.status === "voided") {
         return { status: 409, body: error("INVOICE_CLOSED", "此發票已關閉，不可再完成退款。") };
       }
       if (item.refundAmountCents <= 0 || !item.bankName || !item.bankAccountName || !item.bankAccountNumber) {
@@ -302,6 +309,45 @@ cancellationsRoute.post(
       await tx.update(invoices).set({ status: "refunded", updatedAt: new Date() }).where(eq(invoices.id, invoice.id));
       await tx.insert(auditLogs).values({ actorId: c.get("user").id, action: "cancellation_completed", entityType: "cancellation_case", entityId: item.id, after: { refundAmountCents: item.refundAmountCents, invoiceId: invoice.id }, requestId: c.get("requestId") });
       return { status: 200, body: { ok: true } };
+    });
+    return c.json(outcome.body as never, outcome.status as never);
+  },
+);
+
+cancellationsRoute.post(
+  "/:id/reopen",
+  requireAuth,
+  requireCapability("refund.manage"),
+  async (c) => {
+    const outcome = await getDb().transaction(async (tx) => {
+      const [item] = await tx
+        .select()
+        .from(cancellationCases)
+        .where(eq(cancellationCases.id, c.req.param("id")))
+        .for("update");
+      if (!item) return { status: 404, body: error("NOT_FOUND", "找不到退款個案。") };
+      if (item.status !== "completed") {
+        return { status: 409, body: error("NOT_COMPLETED", "只有已完成的退款可以重開。") };
+      }
+      const [updated] = await tx
+        .update(cancellationCases)
+        .set({
+          status: "awaiting_transfer",
+          completedAt: null,
+          completedBy: null,
+          updatedAt: new Date(),
+        })
+        .where(eq(cancellationCases.id, item.id))
+        .returning();
+      await tx.insert(auditLogs).values({
+        actorId: c.get("user").id,
+        action: "cancellation_case_reopened",
+        entityType: "cancellation_case",
+        entityId: item.id,
+        after: { from: "completed", to: "awaiting_transfer" },
+        requestId: c.get("requestId"),
+      });
+      return { status: 200, body: updated };
     });
     return c.json(outcome.body as never, outcome.status as never);
   },

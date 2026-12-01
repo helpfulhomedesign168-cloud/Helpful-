@@ -105,7 +105,7 @@ export async function saveAttachment(file: File): Promise<Attachment> {
     );
   if (
     file.size > 20 * 1024 * 1024 ||
-    (file.type.startsWith("image") && file.size > 10 * 1024 * 1024)
+    (file.type.startsWith("image") && file.size > 4 * 1024 * 1024)
   )
     throw new Error("相片上限10MB，文件上限20MB。");
   const id = crypto.randomUUID();

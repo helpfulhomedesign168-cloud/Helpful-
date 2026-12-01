@@ -159,6 +159,9 @@ reportsRoute.get(
       return c.json({ error: { code: "VALIDATION_ERROR", message: "月份格式不正確。" } }, 400);
     }
     const db = getDb();
+    const [selectedYear, selectedMonth] = month.split("-").map(Number);
+    const rangeStart = new Date(Date.UTC(selectedYear, selectedMonth - 6, 1)).toISOString().slice(0, 10);
+    const rangeEnd = new Date(Date.UTC(selectedYear, selectedMonth, 1)).toISOString().slice(0, 10);
     const monthInvoices = await db
       .select({
         id: invoices.id,
@@ -176,7 +179,7 @@ reportsRoute.get(
       })
       .from(invoices)
       .innerJoin(customers, eq(invoices.customerId, customers.id))
-      .where(sql`to_char(${invoices.createdAt}, 'YYYY-MM') = ${month}`);
+      .where(sql`${invoices.createdAt} >= ${rangeStart}::date and ${invoices.createdAt} < ${rangeEnd}::date`);
     const orderRows = await db
       .select({ id: workOrders.id, invoiceId: workOrders.invoiceId, number: workOrders.number, status: workOrders.status })
       .from(workOrders);
@@ -202,6 +205,7 @@ reportsRoute.get(
       .where(and(eq(users.role, "head"), eq(users.active, true)))
       .limit(1);
     const jobs = monthInvoices
+      .filter((invoice) => invoice.createdAt.toISOString().slice(0, 7) === month)
       .filter((invoice) => !["voided", "refunded"].includes(invoice.status))
       .map((invoice) => {
         const order = orderByInvoice.get(invoice.id);

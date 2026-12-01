@@ -34166,6 +34166,7 @@ var customWorkRequests = pgTable("custom_work_requests", {
   status: customWorkStatusEnum("status").default("pending").notNull(),
   priceCents: integer("price_cents"),
   catalogServiceId: uuid("catalog_service_id").references(() => services.id),
+  addedInvoiceLineId: uuid("added_invoice_line_id").references(() => invoiceLines.id, { onDelete: "set null" }),
   notes: text("notes"),
   requestedBy: uuid("requested_by").notNull().references(() => users.id),
   requestedAt: timestamp("requested_at", { withTimezone: true }).defaultNow().notNull(),
@@ -34990,6 +34991,11 @@ function createRemoteJWKSet(url2, options) {
 }
 
 // server/auth.ts
+var jwksCache2 = null;
+function getJwks(url2) {
+  if (jwksCache2?.url !== url2) jwksCache2 = { url: url2, set: createRemoteJWKSet(new URL(url2)) };
+  return jwksCache2.set;
+}
 var errorBody = (code, message2) => ({
   error: { code, message: message2 }
 });
@@ -35002,7 +35008,7 @@ var requireAuth = async (c2, next) => {
   try {
     const env = getEnv();
     const jwksUrl = getOptionalEnv().jwksUrl ?? `${env.SUPABASE_URL}/auth/v1/.well-known/jwks.json`;
-    const jwks = createRemoteJWKSet(new URL(jwksUrl));
+    const jwks = getJwks(jwksUrl);
     const { payload } = await jwtVerify(token, jwks, {
       issuer: `${env.SUPABASE_URL}/auth/v1`
     });
@@ -38376,6 +38382,9 @@ reportsRoute.get(
       return c2.json({ error: { code: "VALIDATION_ERROR", message: "\u6708\u4EFD\u683C\u5F0F\u4E0D\u6B63\u78BA\u3002" } }, 400);
     }
     const db = getDb();
+    const [selectedYear, selectedMonth] = month.split("-").map(Number);
+    const rangeStart = new Date(Date.UTC(selectedYear, selectedMonth - 6, 1)).toISOString().slice(0, 10);
+    const rangeEnd = new Date(Date.UTC(selectedYear, selectedMonth, 1)).toISOString().slice(0, 10);
     const monthInvoices = await db.select({
       id: invoices.id,
       number: invoices.number,
@@ -38389,7 +38398,7 @@ reportsRoute.get(
       status: invoices.status,
       createdAt: invoices.createdAt,
       customerName: customers.name
-    }).from(invoices).innerJoin(customers, eq(invoices.customerId, customers.id)).where(sql`to_char(${invoices.createdAt}, 'YYYY-MM') = ${month}`);
+    }).from(invoices).innerJoin(customers, eq(invoices.customerId, customers.id)).where(sql`${invoices.createdAt} >= ${rangeStart}::date and ${invoices.createdAt} < ${rangeEnd}::date`);
     const orderRows = await db.select({ id: workOrders.id, invoiceId: workOrders.invoiceId, number: workOrders.number, status: workOrders.status }).from(workOrders);
     const assignmentRows = await db.select({ workOrderId: workOrderAssignments.workOrderId, feeCents: workOrderAssignments.feeCents }).from(workOrderAssignments);
     const extraRows = await db.select({ workOrderId: workOrderExtraWorks.workOrderId, priceCents: workOrderExtraWorks.priceCents }).from(workOrderExtraWorks);
@@ -38403,7 +38412,7 @@ reportsRoute.get(
     }
     const categoryName = (categories) => categories.includes("grant-80k") ? "8\u842C\u8CC7\u52A9" : categories.includes("group-buy") ? "\u5718\u8CFC" : "\u81EA\u8CBB";
     const [head] = await db.select({ name: users.name }).from(users).where(and(eq(users.role, "head"), eq(users.active, true))).limit(1);
-    const jobs = monthInvoices.filter((invoice) => !["voided", "refunded"].includes(invoice.status)).map((invoice) => {
+    const jobs = monthInvoices.filter((invoice) => invoice.createdAt.toISOString().slice(0, 7) === month).filter((invoice) => !["voided", "refunded"].includes(invoice.status)).map((invoice) => {
       const order2 = orderByInvoice.get(invoice.id);
       const expensesCents2 = order2 ? expenseByOrder.get(order2.id) ?? 0 : 0;
       const grossProfitCents = invoice.totalCents - expensesCents2;
@@ -38545,8 +38554,8 @@ paymentProofsRoute.post(
     if (!["image/jpeg", "image/png", "image/webp", "application/pdf"].includes(file2.type)) {
       return c2.json({ error: { code: "UNSUPPORTED_FILE", message: "\u53EA\u652F\u63F4 JPG\uFF0FPNG\uFF0FWebP\uFF0FPDF\u3002" } }, 415);
     }
-    if (file2.size > 10 * 1024 * 1024) {
-      return c2.json({ error: { code: "FILE_TOO_LARGE", message: "\u4ED8\u6B3E\u8B49\u660E\u4E0A\u9650 10MB\u3002" } }, 413);
+    if (file2.size > 4 * 1024 * 1024) {
+      return c2.json({ error: { code: "FILE_TOO_LARGE", message: "\u4ED8\u6B3E\u8B49\u660E\u4E0A\u9650 4MB\u3002" } }, 413);
     }
     const safeName = file2.name.replace(/[^a-zA-Z0-9._-]/g, "_").slice(-120);
     const storageKey = `invoices/${invoice.id}/${crypto.randomUUID()}-${safeName}`;
@@ -38593,8 +38602,7 @@ var updateSchema4 = external_exports.object({
   bankName: external_exports.string().trim().max(120).nullable().optional(),
   bankAccountName: external_exports.string().trim().max(120).nullable().optional(),
   bankAccountNumber: external_exports.string().trim().max(80).nullable().optional(),
-  transferReference: external_exports.string().trim().max(200).nullable().optional(),
-  commissionReversals: external_exports.array(external_exports.record(external_exports.string(), external_exports.unknown())).max(20).optional()
+  transferReference: external_exports.string().trim().max(200).nullable().optional()
 });
 var error67 = (code, message2) => ({
   error: { code, message: message2 }
@@ -38720,6 +38728,10 @@ cancellationsRoute.patch(
       if (current.case.status === "completed") {
         return { status: 409, body: error67("CASE_COMPLETED", "\u5DF2\u5B8C\u6210\u7684\u9000\u6B3E\u4E0D\u53EF\u4FEE\u6539\u3002") };
       }
+      const rank = { pending: 0, awaiting_credit_note: 1, awaiting_transfer: 2 };
+      if (parsed.data.status && rank[parsed.data.status] !== void 0 && rank[parsed.data.status] < rank[current.case.status]) {
+        return { status: 409, body: error67("INVALID_STATUS_TRANSITION", "\u9000\u6B3E\u72C0\u614B\u4E0D\u53EF\u5012\u9000\u3002") };
+      }
       if (parsed.data.refundAmountCents !== void 0 && parsed.data.refundAmountCents > current.invoice.validPaidCents) {
         return { status: 422, body: error67("REFUND_EXCEEDS_PAID", "\u9000\u6B3E\u91D1\u984D\u4E0D\u53EF\u8D85\u904E\u5DF2\u6536\u91D1\u984D\u3002") };
       }
@@ -38758,7 +38770,7 @@ cancellationsRoute.post(
     if (!["image/jpeg", "image/png", "image/webp", "application/pdf"].includes(file2.type)) {
       return c2.json(error67("UNSUPPORTED_FILE", "\u53EA\u652F\u63F4 JPG\uFF0FPNG\uFF0FWebP\uFF0FPDF\u3002"), 415);
     }
-    if (file2.size > 10 * 1024 * 1024) return c2.json(error67("FILE_TOO_LARGE", "\u6587\u4EF6\u4E0A\u9650 10MB\u3002"), 413);
+    if (file2.size > 4 * 1024 * 1024) return c2.json(error67("FILE_TOO_LARGE", "\u6587\u4EF6\u4E0A\u9650 4MB\u3002"), 413);
     const safeName = file2.name.replace(/[^a-zA-Z0-9._-]/g, "_").slice(-120);
     const storageKey = `cancellations/${current.id}/${crypto.randomUUID()}-${safeName}`;
     await uploadCancellationProof(storageKey, await file2.arrayBuffer(), file2.type);
@@ -38787,7 +38799,7 @@ cancellationsRoute.post(
       const [invoice] = await tx.select().from(invoices).where(eq(invoices.id, item.invoiceId)).for("update");
       if (!invoice) return { status: 404, body: error67("NOT_FOUND", "\u627E\u4E0D\u5230\u767C\u7968\u3002") };
       if (item.status === "completed") return { status: 409, body: error67("ALREADY_COMPLETED", "\u9000\u6B3E\u5DF2\u5B8C\u6210\u3002") };
-      if (invoice.status === "voided" || invoice.status === "refunded") {
+      if (invoice.status === "voided") {
         return { status: 409, body: error67("INVOICE_CLOSED", "\u6B64\u767C\u7968\u5DF2\u95DC\u9589\uFF0C\u4E0D\u53EF\u518D\u5B8C\u6210\u9000\u6B3E\u3002") };
       }
       if (item.refundAmountCents <= 0 || !item.bankName || !item.bankAccountName || !item.bankAccountNumber) {
@@ -38818,6 +38830,36 @@ cancellationsRoute.post(
       await tx.update(invoices).set({ status: "refunded", updatedAt: /* @__PURE__ */ new Date() }).where(eq(invoices.id, invoice.id));
       await tx.insert(auditLogs).values({ actorId: c2.get("user").id, action: "cancellation_completed", entityType: "cancellation_case", entityId: item.id, after: { refundAmountCents: item.refundAmountCents, invoiceId: invoice.id }, requestId: c2.get("requestId") });
       return { status: 200, body: { ok: true } };
+    });
+    return c2.json(outcome.body, outcome.status);
+  }
+);
+cancellationsRoute.post(
+  "/:id/reopen",
+  requireAuth,
+  requireCapability("refund.manage"),
+  async (c2) => {
+    const outcome = await getDb().transaction(async (tx) => {
+      const [item] = await tx.select().from(cancellationCases).where(eq(cancellationCases.id, c2.req.param("id"))).for("update");
+      if (!item) return { status: 404, body: error67("NOT_FOUND", "\u627E\u4E0D\u5230\u9000\u6B3E\u500B\u6848\u3002") };
+      if (item.status !== "completed") {
+        return { status: 409, body: error67("NOT_COMPLETED", "\u53EA\u6709\u5DF2\u5B8C\u6210\u7684\u9000\u6B3E\u53EF\u4EE5\u91CD\u958B\u3002") };
+      }
+      const [updated] = await tx.update(cancellationCases).set({
+        status: "awaiting_transfer",
+        completedAt: null,
+        completedBy: null,
+        updatedAt: /* @__PURE__ */ new Date()
+      }).where(eq(cancellationCases.id, item.id)).returning();
+      await tx.insert(auditLogs).values({
+        actorId: c2.get("user").id,
+        action: "cancellation_case_reopened",
+        entityType: "cancellation_case",
+        entityId: item.id,
+        after: { from: "completed", to: "awaiting_transfer" },
+        requestId: c2.get("requestId")
+      });
+      return { status: 200, body: updated };
     });
     return c2.json(outcome.body, outcome.status);
   }
@@ -38993,8 +39035,8 @@ productStylesRoute.post(
     if (!["image/jpeg", "image/png", "image/webp"].includes(file2.type)) {
       return c2.json({ error: { code: "UNSUPPORTED_FILE", message: "\u53EA\u652F\u63F4 JPG\uFF0FPNG\uFF0FWebP\u3002" } }, 415);
     }
-    if (file2.size > 10 * 1024 * 1024) {
-      return c2.json({ error: { code: "FILE_TOO_LARGE", message: "\u5716\u7247\u4E0A\u9650 10MB\u3002" } }, 413);
+    if (file2.size > 4 * 1024 * 1024) {
+      return c2.json({ error: { code: "FILE_TOO_LARGE", message: "\u5716\u7247\u4E0A\u9650 4MB\u3002" } }, 413);
     }
     const safeName = file2.name.replace(/[^a-zA-Z0-9._-]/g, "_").slice(-120);
     const storageKey = `series/${series.id}/${crypto.randomUUID()}-${safeName}`;
@@ -39041,6 +39083,21 @@ var respondSchema = external_exports.object({
   priceCents: external_exports.number().int().nonnegative().optional(),
   notes: external_exports.string().trim().max(500).nullable().optional()
 });
+var PLAN_DEFINITIONS2 = {
+  "group-buy": [{ label: "\u7B2C\u4E00\u671F\u8A02\u91D1", percentage: 50 }, { label: "\u5C3E\u6578", percentage: 50 }],
+  "grant-80k": [{ label: "\u7B2C\u4E00\u671F\u8A02\u91D1", percentage: 30 }, { label: "\u7B2C\u4E8C\u671F\u8A02\u91D1", percentage: 20 }, { label: "\u5C3E\u6578", percentage: 50 }],
+  "self-pay": [{ label: "\u7B2C\u4E00\u671F\u8A02\u91D1", percentage: 30 }, { label: "\u7B2C\u4E8C\u671F\u8A02\u91D1", percentage: 20 }, { label: "\u5DE5\u7A0B\u4E2D\u671F\u6B3E", percentage: 30 }, { label: "\u5C3E\u6578", percentage: 20 }]
+};
+function buildPlan(categories, totalCents) {
+  const category = categories.includes("grant-80k") ? "grant-80k" : categories.includes("group-buy") ? "group-buy" : "self-pay";
+  const rows = PLAN_DEFINITIONS2[category];
+  let used = 0;
+  return rows.map((row, index) => {
+    const amountCents = index === rows.length - 1 ? totalCents - used : Math.round(totalCents * row.percentage / 100);
+    used += amountCents;
+    return { installment: index + 1, label: row.label, percentage: row.percentage, amountCents, cumulativeCents: used };
+  });
+}
 var customWorkRoute = new Hono3();
 async function resolveRequest(row) {
   let invoiceId = row.invoiceId;
@@ -39062,7 +39119,12 @@ async function resolveRequest(row) {
   };
 }
 customWorkRoute.get("/", requireAuth, requireCapability("workorder.read"), async (c2) => {
-  const rows = await getDb().select().from(customWorkRequests).orderBy(desc(customWorkRequests.requestedAt));
+  let rows = await getDb().select().from(customWorkRequests).orderBy(desc(customWorkRequests.requestedAt));
+  if (c2.get("user").role === "cs") {
+    const owned = await getDb().select({ id: workOrders.id }).from(workOrders).where(eq(workOrders.csOwnerId, c2.get("user").id));
+    const allowed = new Set(owned.map((row) => row.id));
+    rows = rows.filter((row) => row.workOrderId && allowed.has(row.workOrderId));
+  }
   return c2.json(await Promise.all(rows.map(resolveRequest)));
 });
 customWorkRoute.post(
@@ -39078,10 +39140,16 @@ customWorkRoute.post(
     let invoiceId = parsed.data.invoiceId ?? null;
     let invoiceLineId = parsed.data.invoiceLineId ?? null;
     if (parsed.data.workOrderId) {
-      const [order2] = await getDb().select({ id: workOrders.id, invoiceId: workOrders.invoiceId }).from(workOrders).where(eq(workOrders.id, parsed.data.workOrderId)).limit(1);
+      const [order2] = await getDb().select({ id: workOrders.id, invoiceId: workOrders.invoiceId, csOwnerId: workOrders.csOwnerId }).from(workOrders).where(eq(workOrders.id, parsed.data.workOrderId)).limit(1);
       if (!order2) return c2.json({ error: { code: "NOT_FOUND", message: "\u627E\u4E0D\u5230\u5DE5\u7A0B\u55AE\u3002" } }, 404);
+      if (c2.get("user").role === "cs" && order2.csOwnerId !== c2.get("user").id) {
+        return c2.json({ error: { code: "FORBIDDEN", message: "\u4F60\u53EA\u53EF\u70BA\u81EA\u5DF1\u7684\u5DE5\u7A0B\u55AE\u63D0\u4EA4\u81EA\u8A02\u5DE5\u7A0B\u3002" } }, 403);
+      }
       workOrderId = order2.id;
       invoiceId = invoiceId ?? order2.invoiceId;
+    }
+    if (!workOrderId && c2.get("user").role === "cs") {
+      return c2.json({ error: { code: "FORBIDDEN", message: "CS \u53EA\u53EF\u7D93\u5DE5\u7A0B\u55AE\u63D0\u4EA4\u81EA\u8A02\u5DE5\u7A0B\u3002" } }, 403);
     }
     if (invoiceId) {
       const [invoice] = await getDb().select({ id: invoices.id }).from(invoices).where(eq(invoices.id, invoiceId)).limit(1);
@@ -39114,27 +39182,67 @@ customWorkRoute.patch(
     if (!parsed.success) {
       return c2.json({ error: { code: "VALIDATION_ERROR", message: "\u5BE9\u6279\u8CC7\u6599\u4E0D\u6B63\u78BA\u3002" } }, 400);
     }
-    const [request] = await getDb().select().from(customWorkRequests).where(eq(customWorkRequests.id, c2.req.param("id"))).limit(1);
-    if (!request) return c2.json({ error: { code: "NOT_FOUND", message: "\u627E\u4E0D\u5230\u81EA\u8A02\u5DE5\u7A0B\u3002" } }, 404);
-    if (request.status !== "pending") {
-      return c2.json({ error: { code: "ALREADY_RESPONDED", message: "\u6B64\u7533\u8ACB\u5DF2\u8655\u7406\u3002" } }, 409);
-    }
-    const [updated] = await getDb().update(customWorkRequests).set({
-      status: parsed.data.status,
-      priceCents: parsed.data.priceCents,
-      notes: parsed.data.notes,
-      respondedBy: c2.get("user").id,
-      respondedAt: /* @__PURE__ */ new Date()
-    }).where(eq(customWorkRequests.id, request.id)).returning();
-    await getDb().insert(auditLogs).values({
-      actorId: c2.get("user").id,
-      action: "custom_work_responded",
-      entityType: "custom_work_request",
-      entityId: request.id,
-      after: parsed.data,
-      requestId: c2.get("requestId")
+    const outcome = await getDb().transaction(async (tx) => {
+      const [request] = await tx.select().from(customWorkRequests).where(eq(customWorkRequests.id, c2.req.param("id"))).for("update");
+      if (!request) return { status: 404, body: { error: { code: "NOT_FOUND", message: "\u627E\u4E0D\u5230\u81EA\u8A02\u5DE5\u7A0B\u3002" } } };
+      if (request.status !== "pending") {
+        return { status: 409, body: { error: { code: "ALREADY_RESPONDED", message: "\u6B64\u7533\u8ACB\u5DF2\u8655\u7406\u3002" } } };
+      }
+      let addedInvoiceLineId = null;
+      if (parsed.data.status === "approved" && request.invoiceId) {
+        const priceCents = parsed.data.priceCents ?? 0;
+        if (priceCents <= 0) {
+          return { status: 422, body: { error: { code: "PRICE_REQUIRED", message: "\u6279\u6838\u81EA\u8A02\u5DE5\u7A0B\u9700\u8981\u586B\u5BEB\u50F9\u9322\u3002" } } };
+        }
+        const [invoice] = await tx.select().from(invoices).where(eq(invoices.id, request.invoiceId)).for("update");
+        if (!invoice) return { status: 404, body: { error: { code: "NOT_FOUND", message: "\u627E\u4E0D\u5230\u767C\u7968\u3002" } } };
+        if (invoice.status === "refunded" || invoice.status === "voided") {
+          return { status: 409, body: { error: { code: "INVOICE_CLOSED", message: "\u5DF2\u95DC\u9589\u7684\u767C\u7968\u4E0D\u53EF\u52A0\u5165\u81EA\u8A02\u5DE5\u7A0B\u3002" } } };
+        }
+        const [paymentCount] = await tx.select({ count: sql`count(*)::int` }).from(payments).where(and(eq(payments.invoiceId, invoice.id), sql`${payments.status} in ('valid','pending')`));
+        if (Number(paymentCount?.count ?? 0) > 0) {
+          return { status: 409, body: { error: { code: "INVOICE_PAYMENT_STARTED", message: "\u6B64\u767C\u7968\u5DF2\u958B\u59CB\u6536\u6B3E\uFF0C\u8ACB\u53E6\u958B\u5F8C\u52A0\u55AE\u52A0\u5165\u81EA\u8A02\u5DE5\u7A0B\u3002" } } };
+        }
+        const [version3] = await tx.select().from(invoiceVersions).where(and(eq(invoiceVersions.invoiceId, invoice.id), eq(invoiceVersions.versionNo, invoice.currentVersion))).limit(1);
+        if (!version3) return { status: 409, body: { error: { code: "INVOICE_VERSION_NOT_FOUND", message: "\u627E\u4E0D\u5230\u767C\u7968\u7248\u672C\u3002" } } };
+        const quantity = Number(request.quantity);
+        const [line2] = await tx.insert(invoiceLines).values({
+          versionId: version3.id,
+          name: `\u81EA\u8A02\uFF1A${request.description}`,
+          quantity: request.quantity,
+          unit: request.unit,
+          unitPriceCents: Math.round(priceCents / quantity),
+          amountCents: priceCents,
+          metadata: { customWorkRequestId: request.id }
+        }).returning();
+        addedInvoiceLineId = line2.id;
+        const newTotal = invoice.totalCents + priceCents;
+        await tx.update(invoices).set({ totalCents: newTotal, updatedAt: /* @__PURE__ */ new Date() }).where(eq(invoices.id, invoice.id));
+        const plan = await tx.select({ id: invoicePaymentPlan.id }).from(invoicePaymentPlan).where(eq(invoicePaymentPlan.invoiceId, invoice.id)).limit(1);
+        if (plan[0]) {
+          await tx.delete(invoicePaymentPlan).where(eq(invoicePaymentPlan.invoiceId, invoice.id));
+          await tx.insert(invoicePaymentPlan).values(buildPlan(invoice.categories, newTotal).map((row) => ({ invoiceId: invoice.id, ...row })));
+        }
+      }
+      const [updated] = await tx.update(customWorkRequests).set({
+        status: parsed.data.status,
+        priceCents: parsed.data.priceCents,
+        notes: parsed.data.notes,
+        addedInvoiceLineId,
+        respondedBy: c2.get("user").id,
+        respondedAt: /* @__PURE__ */ new Date()
+      }).where(eq(customWorkRequests.id, request.id)).returning();
+      await tx.insert(auditLogs).values({
+        actorId: c2.get("user").id,
+        action: "custom_work_responded",
+        entityType: "custom_work_request",
+        entityId: request.id,
+        after: { ...parsed.data, addedInvoiceLineId },
+        requestId: c2.get("requestId")
+      });
+      return { status: 200, body: updated };
     });
-    return c2.json(updated);
+    return c2.json(outcome.body, outcome.status);
   }
 );
 customWorkRoute.post(

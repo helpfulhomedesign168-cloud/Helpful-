@@ -113,3 +113,17 @@ Concurrent refund+complete: invoice lock + conditional update
 ### Remaining product decision
 
 - F4 aggregate `validPaidCents` remains visible to `admin_staff` on invoice list/detail. If admin_staff must not see any payment totals, invoice API response fields and UI must be reduced; currently only the ledger/proofs are hidden.
+
+## Decisions batch (2026-12-01)
+
+- **1-B** admin_staff sees aggregate paid totals; ledger/proofs/receipts blocked by payment.read.
+- **2-B** cancellation cases can be reopened via `POST /cancellation-cases/:id/reopen`; invoice remains refunded; audit recorded.
+- **3-C** login rate limiting delegated to Supabase Auth dashboard settings; no shared app-level limiter yet.
+- **4-A** reset password remains a one-time temporary password, with audit.
+- **5-A** approved custom work adds an invoice line when no payments exist; if payments have started, approval returns 409 and requires an additional invoice.
+- M2: refund status cannot move backwards; client cannot write commissionReversals.
+- M3: commission reversals store integer `amountCents`.
+- M11: upload limits reduced to 4MB for Vercel compatibility.
+- M12: JWKS is cached per URL instead of rebuilt per request.
+- M15: accounting 6-month trend now queries the full 6-month range.
+- M19: CS custom work list/create restricted to owned work orders.

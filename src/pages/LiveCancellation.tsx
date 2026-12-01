@@ -43,7 +43,7 @@ type CancellationDetail = {
     creditNoteFileId: string | null;
     signedCreditNoteFileId: string | null;
     transferProofFileId: string | null;
-    commissionReversals: Array<{ actorName?: string; amount?: number }>;
+    commissionReversals: Array<{ actorName?: string; amount?: number; amountCents?: number }>;
     createdAt: string;
     updatedAt: string;
   };
@@ -150,6 +150,20 @@ export function LiveCancellationDetail() {
     } catch (e) { setError(e instanceof ApiError ? e.message : "文件上載失敗。"); }
     finally { setUploading(""); }
   }
+  async function reopenRefund() {
+    if (!confirm("重開此退款個案？Invoice 會保持 refunded，完成後可再更新退款資料。")) return;
+    setCompleting(true);
+    setError("");
+    try {
+      await apiRequest(`/cancellation-cases/${id}/reopen`, accessToken, { method: "POST" });
+      await load();
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "未能重開退款個案。");
+    } finally {
+      setCompleting(false);
+    }
+  }
+
   async function completeRefund() {
     setCompleting(true); setError("");
     try {
@@ -188,9 +202,9 @@ export function LiveCancellationDetail() {
           <div className="form-grid three">
             {([["credit_note", "Credit Note", data.creditNote], ["signed_credit_note", "已簽 Credit Note", data.signedCreditNote], ["transfer_proof", "轉帳證明", data.transferProof]] as const).map(([kind, label, file]) => <Field key={kind} label={label}>{file?.url ? <a href={file.url} target="_blank" rel="noreferrer">{file.filename}</a> : <span className="muted">未上載</span>}<input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" disabled={Boolean(uploading) || data.case.status === "completed"} onChange={(e) => { const selected = e.target.files?.[0]; if (selected) void upload(kind, selected); e.target.value = ""; }} /></Field>)}
           </div>
-          {(data.case.commissionReversals ?? []).length > 0 && <><h2 className="section-title">佣金扣回</h2><div className="table-scroll"><table className="invoice-list-table live-work-table"><thead><tr><th>同事</th><th>金額</th></tr></thead><tbody>{data.case.commissionReversals.map((item, index) => <tr key={index}><td>{item.actorName || "—"}</td><td>{money(Number(item.amount) || 0)}</td></tr>)}</tbody></table></div></>}
+          {(data.case.commissionReversals ?? []).length > 0 && <><h2 className="section-title">佣金扣回</h2><div className="table-scroll"><table className="invoice-list-table live-work-table"><thead><tr><th>同事</th><th>金額</th></tr></thead><tbody>{data.case.commissionReversals.map((item, index) => <tr key={index}><td>{item.actorName || "—"}</td><td>{money(item.amountCents !== undefined ? item.amountCents / 100 : Number(item.amount) || 0)}</td></tr>)}</tbody></table></div></>}
           {notice && <p className="muted">{notice}</p>}
-          <div className="dialog-actions live-form-actions"><Button type="submit" variant="primary" disabled={saving || data.case.status === "completed"}>{saving ? "儲存中…" : "儲存退款個案"}</Button>{data.case.status !== "completed" && <Button type="button" variant="danger" disabled={!readyToTransfer || completing} onClick={() => void completeRefund()}>{completing ? "處理中…" : "完成退款"}</Button>}</div>
+          <div className="dialog-actions live-form-actions"><Button type="submit" variant="primary" disabled={saving || data.case.status === "completed"}>{saving ? "儲存中…" : "儲存退款個案"}</Button>{data.case.status !== "completed" ? <Button type="button" variant="danger" disabled={!readyToTransfer || completing} onClick={() => void completeRefund()}>{completing ? "處理中…" : "完成退款"}</Button> : <Button type="button" variant="secondary" disabled={completing} onClick={() => void reopenRefund()}>{completing ? "處理中…" : "重開個案"}</Button>}</div>
         </form>
       </div>
     </>

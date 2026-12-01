@@ -125,8 +125,8 @@ productStylesRoute.post(
     if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
       return c.json({ error: { code: "UNSUPPORTED_FILE", message: "只支援 JPG／PNG／WebP。" } }, 415);
     }
-    if (file.size > 10 * 1024 * 1024) {
-      return c.json({ error: { code: "FILE_TOO_LARGE", message: "圖片上限 10MB。" } }, 413);
+    if (file.size > 4 * 1024 * 1024) {
+      return c.json({ error: { code: "FILE_TOO_LARGE", message: "圖片上限 4MB。" } }, 413);
     }
     const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_").slice(-120);
     const storageKey = `series/${series.id}/${crypto.randomUUID()}-${safeName}`;
