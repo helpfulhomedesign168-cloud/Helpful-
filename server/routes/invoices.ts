@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { and, desc, eq, ilike, or, sql } from "drizzle-orm";
+import { and, desc, eq, ilike, isNotNull, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { getDb } from "../db/client";
@@ -67,6 +67,8 @@ const amendSchema = createSchema.extend({
 const error = (code: string, message: string) => ({
   error: { code, message },
 });
+
+class VersionConflictError extends Error {}
 
 function canOverrideLineAmount(role: string) {
   return role === "admin" || role === "finance_supervisor";
@@ -252,10 +254,12 @@ async function invoiceDetail(id: string) {
   const [refunded] = await db
     .select({ total: sql<number>`coalesce(sum(${cancellationCases.refundAmountCents}), 0)::int` })
     .from(cancellationCases)
-    .where(and(eq(cancellationCases.invoiceId, id), eq(cancellationCases.status, "completed")));
+    .where(and(eq(cancellationCases.invoiceId, id), or(eq(cancellationCases.status, "completed"), isNotNull(cancellationCases.completedAt))));
   const refundedCents = Number(refunded?.total ?? 0);
   return {
     ...rows[0],
+    refundedCents,
+    netPaidCents: Math.max(0, validPaidCents - refundedCents),
     version: {
       id: version.id,
       versionNo: version.versionNo,
@@ -374,6 +378,12 @@ invoicesRoute.post(
       .limit(1);
     const current = currentRows[0];
     if (!current) return c.json(error("NOT_FOUND", "找不到發票。"), 404);
+    if (
+      input.expectedVersion !== undefined &&
+      input.expectedVersion !== current.currentVersion
+    ) {
+      return c.json(error("VERSION_CONFLICT", "此發票已被其他人更新，請重新載入。"), 409);
+    }
     if (input.parentInvoiceId) {
       if (input.parentInvoiceId === invoiceId) {
         return c.json(error("INVALID_PARENT", "發票不可作為自己的原單。"), 422);
@@ -443,7 +453,8 @@ invoicesRoute.post(
     }
     const actorId = c.get("user").id;
     const nextVersion = current.currentVersion + 1;
-    await db.transaction(async (tx) => {
+    try {
+      await db.transaction(async (tx) => {
       await tx
         .update(customers)
         .set({
@@ -454,7 +465,7 @@ invoicesRoute.post(
           updatedAt: new Date(),
         })
         .where(eq(customers.id, current.customerId));
-      await tx
+      const [updatedInvoice] = await tx
         .update(invoices)
         .set({
           categories: input.categories,
@@ -474,7 +485,9 @@ invoicesRoute.post(
           currentVersion: nextVersion,
           updatedAt: new Date(),
         })
-        .where(eq(invoices.id, invoiceId));
+        .where(and(eq(invoices.id, invoiceId), eq(invoices.currentVersion, current.currentVersion)))
+        .returning({ id: invoices.id });
+      if (!updatedInvoice) throw new VersionConflictError();
       const version = await tx
         .insert(invoiceVersions)
         .values({
@@ -506,6 +519,14 @@ invoicesRoute.post(
           unitPriceCents: line.unitPriceCents,
           amountCents: line.amountCents,
           productStyleText: line.productStyleText ?? null,
+          metadata: line.amountOverrideReason
+            ? {
+                amountOverrideReason: line.amountOverrideReason,
+                computedAmountCents: Math.round(line.quantity * line.unitPriceCents),
+                requestedAmountCents: line.amountCents,
+                overriddenBy: actorId,
+              }
+            : null,
         })),
       );
       await tx
@@ -523,10 +544,25 @@ invoicesRoute.post(
         entityType: "invoice",
         entityId: invoiceId,
         before: { version: current.currentVersion, totalCents: current.totalCents },
-        after: { version: nextVersion, totalCents, reason: input.reason },
+        after: {
+          version: nextVersion,
+          totalCents,
+          reason: input.reason,
+          overrides: amounts.filter((line) => line.amountOverrideReason).map((line) => ({
+            reason: line.amountOverrideReason,
+            computedAmountCents: Math.round(line.quantity * line.unitPriceCents),
+            requestedAmountCents: line.amountCents,
+          })),
+        },
         requestId: c.get("requestId"),
       });
-    });
+      });
+    } catch (caught) {
+      if (caught instanceof VersionConflictError) {
+        return c.json(error("VERSION_CONFLICT", "此發票已被其他人更新，請重新載入。"), 409);
+      }
+      throw caught;
+    }
     const detail = await invoiceDetail(invoiceId);
     return c.json(detail, 201);
   },
@@ -699,6 +735,14 @@ invoicesRoute.post(
           unitPriceCents: line.unitPriceCents,
           amountCents: line.amountCents,
           productStyleText: line.productStyleText ?? null,
+          metadata: line.amountOverrideReason
+            ? {
+                amountOverrideReason: line.amountOverrideReason,
+                computedAmountCents: Math.round(line.quantity * line.unitPriceCents),
+                requestedAmountCents: line.amountCents,
+                overriddenBy: actorId,
+              }
+            : null,
         })),
       );
 
@@ -707,7 +751,16 @@ invoicesRoute.post(
         action: "invoice_created",
         entityType: "invoice",
         entityId: invoiceId,
-        after: { number, totalCents, categories: input.categories },
+        after: {
+          number,
+          totalCents,
+          categories: input.categories,
+          overrides: amounts.filter((line) => line.amountOverrideReason).map((line) => ({
+            reason: line.amountOverrideReason,
+            computedAmountCents: Math.round(line.quantity * line.unitPriceCents),
+            requestedAmountCents: line.amountCents,
+          })),
+        },
         requestId: c.get("requestId"),
       });
     });

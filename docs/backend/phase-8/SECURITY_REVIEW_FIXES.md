@@ -139,3 +139,13 @@ Concurrent refund+complete: invoice lock + conditional update
 - M17 user_grants: table intentionally left unused pending decision.
 
 - M7: added indexes for `invoice_lines.version_id`, `payments.invoice_id/status`, `work_orders.invoice_id`, and `work_order_assignments.work_order_id` (migration 0031).
+
+## Fourth re-check (N1-N7)
+
+- **N1** Custom work request forces `invoiceId = workOrder.invoiceId`; approval requires new `custom_work.approve_invoice` capability (admin/CS supervisor); invoice mismatch returns 422; respond re-checks linkage.
+- **N2** Invoice detail returns `refundedCents` and `netPaidCents`; refund values remain visible after a reopened case.
+- **N3** Invoice amendment checks `expectedVersion` and uses a conditional `currentVersion` update inside the transaction; stale concurrent edit → 409 `VERSION_CONFLICT`.
+- **N4** Line override reason is persisted in `invoice_lines.metadata` with computed/requested amounts and actor, and included in create/amend audit.
+- **N5** Custom work `POST /:id/catalog` now requires `catalog.manage`.
+- **N6** Existing keyed payment with null hash returns 409 instead of replaying 200.
+- **N7** Commission reversals store integer `amountCents`.

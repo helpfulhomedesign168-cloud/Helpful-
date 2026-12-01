@@ -16,6 +16,7 @@ export const CAPABILITIES = [
   "workorder.complete",
   "contractor.manage",
   "custom_work.create",
+  "custom_work.approve_invoice",
   "catalog.manage",
   "municipal.read",
   "municipal.write",
@@ -71,6 +72,7 @@ const cs: Capability[] = [
 
 const csSupervisor: Capability[] = [
   ...cs,
+  "custom_work.approve_invoice",
   "workorder.assign",
   "contractor.manage",
   "custom_work.create",

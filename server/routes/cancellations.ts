@@ -333,8 +333,6 @@ cancellationsRoute.post(
         .update(cancellationCases)
         .set({
           status: "awaiting_transfer",
-          completedAt: null,
-          completedBy: null,
           updatedAt: new Date(),
         })
         .where(eq(cancellationCases.id, item.id))

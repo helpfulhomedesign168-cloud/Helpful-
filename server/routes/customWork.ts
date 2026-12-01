@@ -17,6 +17,7 @@ import {
 } from "../db/schema";
 import type { AppEnv } from "../auth";
 import { requireAuth } from "../auth";
+import { hasCapability } from "../permissions";
 import { requireCapability } from "../guards";
 
 const createSchema = z
@@ -188,8 +189,11 @@ customWorkRoute.post(
       if (c.get("user").role === "cs" && order.csOwnerId !== c.get("user").id) {
         return c.json({ error: { code: "FORBIDDEN", message: "你只可為自己的工程單提交自訂工程。" } }, 403);
       }
+      if (invoiceId && invoiceId !== order.invoiceId) {
+        return c.json({ error: { code: "INVOICE_MISMATCH", message: "Invoice 與工程單不一致。" } }, 422);
+      }
       workOrderId = order.id;
-      invoiceId = invoiceId ?? order.invoiceId;
+      invoiceId = order.invoiceId;
     }
     if (!workOrderId && c.get("user").role === "cs") {
       return c.json({ error: { code: "FORBIDDEN", message: "CS 只可經工程單提交自訂工程。" } }, 403);
@@ -238,6 +242,12 @@ customWorkRoute.patch(
     if (!parsed.success) {
       return c.json({ error: { code: "VALIDATION_ERROR", message: "審批資料不正確。" } }, 400);
     }
+    if (
+      parsed.data.status === "approved" &&
+      !hasCapability(c.get("user").role, "custom_work.approve_invoice")
+    ) {
+      return c.json({ error: { code: "FORBIDDEN", message: "你沒有批核自訂工程並寫入 Invoice 的權限。" } }, 403);
+    }
     const outcome = await getDb().transaction(async (tx) => {
       const [request] = await tx
         .select()
@@ -247,6 +257,16 @@ customWorkRoute.patch(
       if (!request) return { status: 404, body: { error: { code: "NOT_FOUND", message: "找不到自訂工程。" } } };
       if (request.status !== "pending") {
         return { status: 409, body: { error: { code: "ALREADY_RESPONDED", message: "此申請已處理。" } } };
+      }
+      if (request.workOrderId) {
+        const [linkedOrder] = await tx
+          .select({ invoiceId: workOrders.invoiceId })
+          .from(workOrders)
+          .where(eq(workOrders.id, request.workOrderId))
+          .limit(1);
+        if (!linkedOrder || linkedOrder.invoiceId !== request.invoiceId) {
+          return { status: 422, body: { error: { code: "INVOICE_MISMATCH", message: "自訂工程與工程單的 Invoice 不一致。" } } };
+        }
       }
       let addedInvoiceLineId: string | null = null;
       let additionalInvoiceId: string | null = null;
@@ -332,7 +352,7 @@ customWorkRoute.patch(
 customWorkRoute.post(
   "/:id/catalog",
   requireAuth,
-  requireCapability("workorder.assign"),
+  requireCapability("catalog.manage"),
   async (c) => {
     const body = await c.req.json().catch(() => null);
     const category = typeof body?.category === "string" ? body.category.trim() : "";

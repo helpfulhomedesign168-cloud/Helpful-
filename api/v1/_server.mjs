@@ -35062,6 +35062,7 @@ var CAPABILITIES = [
   "workorder.complete",
   "contractor.manage",
   "custom_work.create",
+  "custom_work.approve_invoice",
   "catalog.manage",
   "municipal.read",
   "municipal.write",
@@ -35110,6 +35111,7 @@ var cs = [
 ];
 var csSupervisor = [
   ...cs,
+  "custom_work.approve_invoice",
   "workorder.assign",
   "contractor.manage",
   "custom_work.create"
@@ -36201,6 +36203,8 @@ var amendSchema = createSchema3.extend({
 var error63 = (code, message2) => ({
   error: { code, message: message2 }
 });
+var VersionConflictError = class extends Error {
+};
 function canOverrideLineAmount(role) {
   return role === "admin" || role === "finance_supervisor";
 }
@@ -36321,10 +36325,12 @@ async function invoiceDetail(id) {
   });
   const validPaidCents = validPayments.reduce((sum, payment) => sum + payment.amountCents, 0);
   const pendingPaidCents = pendingPayments.reduce((sum, payment) => sum + payment.amountCents, 0);
-  const [refunded] = await db.select({ total: sql`coalesce(sum(${cancellationCases.refundAmountCents}), 0)::int` }).from(cancellationCases).where(and(eq(cancellationCases.invoiceId, id), eq(cancellationCases.status, "completed")));
+  const [refunded] = await db.select({ total: sql`coalesce(sum(${cancellationCases.refundAmountCents}), 0)::int` }).from(cancellationCases).where(and(eq(cancellationCases.invoiceId, id), or(eq(cancellationCases.status, "completed"), isNotNull(cancellationCases.completedAt))));
   const refundedCents = Number(refunded?.total ?? 0);
   return {
     ...rows[0],
+    refundedCents,
+    netPaidCents: Math.max(0, validPaidCents - refundedCents),
     version: {
       id: version3.id,
       versionNo: version3.versionNo,
@@ -36428,6 +36434,9 @@ invoicesRoute.post(
     const currentRows = await db.select().from(invoices).where(eq(invoices.id, invoiceId)).limit(1);
     const current = currentRows[0];
     if (!current) return c2.json(error63("NOT_FOUND", "\u627E\u4E0D\u5230\u767C\u7968\u3002"), 404);
+    if (input2.expectedVersion !== void 0 && input2.expectedVersion !== current.currentVersion) {
+      return c2.json(error63("VERSION_CONFLICT", "\u6B64\u767C\u7968\u5DF2\u88AB\u5176\u4ED6\u4EBA\u66F4\u65B0\uFF0C\u8ACB\u91CD\u65B0\u8F09\u5165\u3002"), 409);
+    }
     if (input2.parentInvoiceId) {
       if (input2.parentInvoiceId === invoiceId) {
         return c2.json(error63("INVALID_PARENT", "\u767C\u7968\u4E0D\u53EF\u4F5C\u70BA\u81EA\u5DF1\u7684\u539F\u55AE\u3002"), 422);
@@ -36478,75 +36487,98 @@ invoicesRoute.post(
     }
     const actorId = c2.get("user").id;
     const nextVersion = current.currentVersion + 1;
-    await db.transaction(async (tx) => {
-      await tx.update(customers).set({
-        name: input2.customer.name,
-        whatsapp: input2.customer.whatsapp ?? currentCustomer[0].whatsapp,
-        address: input2.customer.address ?? currentCustomer[0].address,
-        district: input2.customer.district ?? currentCustomer[0].district,
-        updatedAt: /* @__PURE__ */ new Date()
-      }).where(eq(customers.id, current.customerId));
-      await tx.update(invoices).set({
-        categories: input2.categories,
-        salesName: input2.salesName,
-        supervisorName: input2.supervisorName,
-        discountRate: String(input2.discountRate ?? Number(current.discountRate)),
-        team: input2.team ?? null,
-        isAdditional: input2.isAdditional ?? false,
-        parentInvoiceId: input2.parentInvoiceId ?? null,
-        grantApplicationNumber: hasGrant ? input2.grant?.applicationNumber : null,
-        grantApprovedAmountCents: hasGrant ? input2.grant?.approvedAmountCents : null,
-        totalCents,
-        currentVersion: nextVersion,
-        updatedAt: /* @__PURE__ */ new Date()
-      }).where(eq(invoices.id, invoiceId));
-      const version3 = await tx.insert(invoiceVersions).values({
-        invoiceId,
-        versionNo: nextVersion,
-        reason: input2.reason,
-        createdBy: actorId,
-        snapshot: {
-          date: input2.date,
+    try {
+      await db.transaction(async (tx) => {
+        await tx.update(customers).set({
+          name: input2.customer.name,
+          whatsapp: input2.customer.whatsapp ?? currentCustomer[0].whatsapp,
+          address: input2.customer.address ?? currentCustomer[0].address,
+          district: input2.customer.district ?? currentCustomer[0].district,
+          updatedAt: /* @__PURE__ */ new Date()
+        }).where(eq(customers.id, current.customerId));
+        const [updatedInvoice] = await tx.update(invoices).set({
+          categories: input2.categories,
           salesName: input2.salesName,
           supervisorName: input2.supervisorName,
+          discountRate: String(input2.discountRate ?? Number(current.discountRate)),
           team: input2.team ?? null,
           isAdditional: input2.isAdditional ?? false,
           parentInvoiceId: input2.parentInvoiceId ?? null,
-          categories: input2.categories,
-          grant: input2.grant ?? null,
-          customer: input2.customer
-        }
-      }).returning({ id: invoiceVersions.id });
-      await tx.insert(invoiceLines).values(
-        amounts.map((line2) => ({
-          versionId: version3[0].id,
-          serviceId: line2.serviceId,
-          name: line2.name,
-          position: line2.position,
-          quantity: String(line2.quantity),
-          unit: line2.unit,
-          unitPriceCents: line2.unitPriceCents,
-          amountCents: line2.amountCents,
-          productStyleText: line2.productStyleText ?? null
-        }))
-      );
-      await tx.delete(invoicePaymentPlan).where(eq(invoicePaymentPlan.invoiceId, invoiceId));
-      await tx.insert(invoicePaymentPlan).values(
-        buildPaymentPlan(input2.categories, totalCents).map((row) => ({
+          grantApplicationNumber: hasGrant ? input2.grant?.applicationNumber : null,
+          grantApprovedAmountCents: hasGrant ? input2.grant?.approvedAmountCents : null,
+          totalCents,
+          currentVersion: nextVersion,
+          updatedAt: /* @__PURE__ */ new Date()
+        }).where(and(eq(invoices.id, invoiceId), eq(invoices.currentVersion, current.currentVersion))).returning({ id: invoices.id });
+        if (!updatedInvoice) throw new VersionConflictError();
+        const version3 = await tx.insert(invoiceVersions).values({
           invoiceId,
-          ...row
-        }))
-      );
-      await tx.insert(auditLogs).values({
-        actorId,
-        action: "invoice_amended",
-        entityType: "invoice",
-        entityId: invoiceId,
-        before: { version: current.currentVersion, totalCents: current.totalCents },
-        after: { version: nextVersion, totalCents, reason: input2.reason },
-        requestId: c2.get("requestId")
+          versionNo: nextVersion,
+          reason: input2.reason,
+          createdBy: actorId,
+          snapshot: {
+            date: input2.date,
+            salesName: input2.salesName,
+            supervisorName: input2.supervisorName,
+            team: input2.team ?? null,
+            isAdditional: input2.isAdditional ?? false,
+            parentInvoiceId: input2.parentInvoiceId ?? null,
+            categories: input2.categories,
+            grant: input2.grant ?? null,
+            customer: input2.customer
+          }
+        }).returning({ id: invoiceVersions.id });
+        await tx.insert(invoiceLines).values(
+          amounts.map((line2) => ({
+            versionId: version3[0].id,
+            serviceId: line2.serviceId,
+            name: line2.name,
+            position: line2.position,
+            quantity: String(line2.quantity),
+            unit: line2.unit,
+            unitPriceCents: line2.unitPriceCents,
+            amountCents: line2.amountCents,
+            productStyleText: line2.productStyleText ?? null,
+            metadata: line2.amountOverrideReason ? {
+              amountOverrideReason: line2.amountOverrideReason,
+              computedAmountCents: Math.round(line2.quantity * line2.unitPriceCents),
+              requestedAmountCents: line2.amountCents,
+              overriddenBy: actorId
+            } : null
+          }))
+        );
+        await tx.delete(invoicePaymentPlan).where(eq(invoicePaymentPlan.invoiceId, invoiceId));
+        await tx.insert(invoicePaymentPlan).values(
+          buildPaymentPlan(input2.categories, totalCents).map((row) => ({
+            invoiceId,
+            ...row
+          }))
+        );
+        await tx.insert(auditLogs).values({
+          actorId,
+          action: "invoice_amended",
+          entityType: "invoice",
+          entityId: invoiceId,
+          before: { version: current.currentVersion, totalCents: current.totalCents },
+          after: {
+            version: nextVersion,
+            totalCents,
+            reason: input2.reason,
+            overrides: amounts.filter((line2) => line2.amountOverrideReason).map((line2) => ({
+              reason: line2.amountOverrideReason,
+              computedAmountCents: Math.round(line2.quantity * line2.unitPriceCents),
+              requestedAmountCents: line2.amountCents
+            }))
+          },
+          requestId: c2.get("requestId")
+        });
       });
-    });
+    } catch (caught) {
+      if (caught instanceof VersionConflictError) {
+        return c2.json(error63("VERSION_CONFLICT", "\u6B64\u767C\u7968\u5DF2\u88AB\u5176\u4ED6\u4EBA\u66F4\u65B0\uFF0C\u8ACB\u91CD\u65B0\u8F09\u5165\u3002"), 409);
+      }
+      throw caught;
+    }
     const detail = await invoiceDetail(invoiceId);
     return c2.json(detail, 201);
   }
@@ -36675,7 +36707,13 @@ invoicesRoute.post(
           unit: line2.unit,
           unitPriceCents: line2.unitPriceCents,
           amountCents: line2.amountCents,
-          productStyleText: line2.productStyleText ?? null
+          productStyleText: line2.productStyleText ?? null,
+          metadata: line2.amountOverrideReason ? {
+            amountOverrideReason: line2.amountOverrideReason,
+            computedAmountCents: Math.round(line2.quantity * line2.unitPriceCents),
+            requestedAmountCents: line2.amountCents,
+            overriddenBy: actorId
+          } : null
         }))
       );
       await tx.insert(auditLogs).values({
@@ -36683,7 +36721,16 @@ invoicesRoute.post(
         action: "invoice_created",
         entityType: "invoice",
         entityId: invoiceId,
-        after: { number: number5, totalCents, categories: input2.categories },
+        after: {
+          number: number5,
+          totalCents,
+          categories: input2.categories,
+          overrides: amounts.filter((line2) => line2.amountOverrideReason).map((line2) => ({
+            reason: line2.amountOverrideReason,
+            computedAmountCents: Math.round(line2.quantity * line2.unitPriceCents),
+            requestedAmountCents: line2.amountCents
+          }))
+        },
         requestId: c2.get("requestId")
       });
     });
@@ -36865,7 +36912,10 @@ paymentsRoute.post(
           if (existing.invoiceId !== invoice.id) {
             return { status: 409, body: error64("IDEMPOTENCY_KEY_REUSED", "\u6B64 Idempotency-Key \u5DF2\u7528\u65BC\u5176\u4ED6\u767C\u7968\u3002") };
           }
-          if (existing.idempotencyHash && existing.idempotencyHash !== idempotencyHash) {
+          if (!existing.idempotencyHash) {
+            return { status: 409, body: error64("IDEMPOTENCY_KEY_REUSED", "\u6B64 Idempotency-Key \u70BA\u820A\u8A18\u9304\uFF0C\u8ACB\u4F7F\u7528\u65B0 key\u3002") };
+          }
+          if (existing.idempotencyHash !== idempotencyHash) {
             return { status: 409, body: error64("IDEMPOTENCY_KEY_REUSED", "\u6B64 Idempotency-Key \u5DF2\u7528\u65BC\u4E0D\u540C\u4ED8\u6B3E\u5167\u5BB9\u3002") };
           }
           return { status: 200, body: existing };
@@ -36954,7 +37004,10 @@ paymentsRoute.post(
         if (existing.invoiceId !== invoice.id) {
           return { status: 409, body: error64("IDEMPOTENCY_KEY_REUSED", "\u6B64 Idempotency-Key \u5DF2\u7528\u65BC\u5176\u4ED6\u767C\u7968\u3002") };
         }
-        if (existing.idempotencyHash && existing.idempotencyHash !== idempotencyHash) {
+        if (!existing.idempotencyHash) {
+          return { status: 409, body: error64("IDEMPOTENCY_KEY_REUSED", "\u6B64 Idempotency-Key \u70BA\u820A\u8A18\u9304\uFF0C\u8ACB\u4F7F\u7528\u65B0 key\u3002") };
+        }
+        if (existing.idempotencyHash !== idempotencyHash) {
           return { status: 409, body: error64("IDEMPOTENCY_KEY_REUSED", "\u6B64 Idempotency-Key \u5DF2\u7528\u65BC\u4E0D\u540C\u4ED8\u6B3E\u5167\u5BB9\u3002") };
         }
         return { status: 200, body: existing };
@@ -38944,8 +38997,6 @@ cancellationsRoute.post(
       }
       const [updated] = await tx.update(cancellationCases).set({
         status: "awaiting_transfer",
-        completedAt: null,
-        completedBy: null,
         updatedAt: /* @__PURE__ */ new Date()
       }).where(eq(cancellationCases.id, item.id)).returning();
       await tx.insert(auditLogs).values({
@@ -39287,8 +39338,11 @@ customWorkRoute.post(
       if (c2.get("user").role === "cs" && order2.csOwnerId !== c2.get("user").id) {
         return c2.json({ error: { code: "FORBIDDEN", message: "\u4F60\u53EA\u53EF\u70BA\u81EA\u5DF1\u7684\u5DE5\u7A0B\u55AE\u63D0\u4EA4\u81EA\u8A02\u5DE5\u7A0B\u3002" } }, 403);
       }
+      if (invoiceId && invoiceId !== order2.invoiceId) {
+        return c2.json({ error: { code: "INVOICE_MISMATCH", message: "Invoice \u8207\u5DE5\u7A0B\u55AE\u4E0D\u4E00\u81F4\u3002" } }, 422);
+      }
       workOrderId = order2.id;
-      invoiceId = invoiceId ?? order2.invoiceId;
+      invoiceId = order2.invoiceId;
     }
     if (!workOrderId && c2.get("user").role === "cs") {
       return c2.json({ error: { code: "FORBIDDEN", message: "CS \u53EA\u53EF\u7D93\u5DE5\u7A0B\u55AE\u63D0\u4EA4\u81EA\u8A02\u5DE5\u7A0B\u3002" } }, 403);
@@ -39324,11 +39378,20 @@ customWorkRoute.patch(
     if (!parsed.success) {
       return c2.json({ error: { code: "VALIDATION_ERROR", message: "\u5BE9\u6279\u8CC7\u6599\u4E0D\u6B63\u78BA\u3002" } }, 400);
     }
+    if (parsed.data.status === "approved" && !hasCapability(c2.get("user").role, "custom_work.approve_invoice")) {
+      return c2.json({ error: { code: "FORBIDDEN", message: "\u4F60\u6C92\u6709\u6279\u6838\u81EA\u8A02\u5DE5\u7A0B\u4E26\u5BEB\u5165 Invoice \u7684\u6B0A\u9650\u3002" } }, 403);
+    }
     const outcome = await getDb().transaction(async (tx) => {
       const [request] = await tx.select().from(customWorkRequests).where(eq(customWorkRequests.id, c2.req.param("id"))).for("update");
       if (!request) return { status: 404, body: { error: { code: "NOT_FOUND", message: "\u627E\u4E0D\u5230\u81EA\u8A02\u5DE5\u7A0B\u3002" } } };
       if (request.status !== "pending") {
         return { status: 409, body: { error: { code: "ALREADY_RESPONDED", message: "\u6B64\u7533\u8ACB\u5DF2\u8655\u7406\u3002" } } };
+      }
+      if (request.workOrderId) {
+        const [linkedOrder] = await tx.select({ invoiceId: workOrders.invoiceId }).from(workOrders).where(eq(workOrders.id, request.workOrderId)).limit(1);
+        if (!linkedOrder || linkedOrder.invoiceId !== request.invoiceId) {
+          return { status: 422, body: { error: { code: "INVOICE_MISMATCH", message: "\u81EA\u8A02\u5DE5\u7A0B\u8207\u5DE5\u7A0B\u55AE\u7684 Invoice \u4E0D\u4E00\u81F4\u3002" } } };
+        }
       }
       let addedInvoiceLineId = null;
       let additionalInvoiceId = null;
@@ -39395,7 +39458,7 @@ customWorkRoute.patch(
 customWorkRoute.post(
   "/:id/catalog",
   requireAuth,
-  requireCapability("workorder.assign"),
+  requireCapability("catalog.manage"),
   async (c2) => {
     const body = await c2.req.json().catch(() => null);
     const category = typeof body?.category === "string" ? body.category.trim() : "";

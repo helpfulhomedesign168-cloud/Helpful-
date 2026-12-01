@@ -276,7 +276,10 @@ paymentsRoute.post(
           if (existing.invoiceId !== invoice.id) {
             return { status: 409, body: error("IDEMPOTENCY_KEY_REUSED", "此 Idempotency-Key 已用於其他發票。") };
           }
-          if (existing.idempotencyHash && existing.idempotencyHash !== idempotencyHash) {
+          if (!existing.idempotencyHash) {
+            return { status: 409, body: error("IDEMPOTENCY_KEY_REUSED", "此 Idempotency-Key 為舊記錄，請使用新 key。") };
+          }
+          if (existing.idempotencyHash !== idempotencyHash) {
             return { status: 409, body: error("IDEMPOTENCY_KEY_REUSED", "此 Idempotency-Key 已用於不同付款內容。") };
           }
           return { status: 200, body: existing };
@@ -394,7 +397,10 @@ paymentsRoute.post(
         if (existing.invoiceId !== invoice.id) {
           return { status: 409, body: error("IDEMPOTENCY_KEY_REUSED", "此 Idempotency-Key 已用於其他發票。") };
         }
-        if (existing.idempotencyHash && existing.idempotencyHash !== idempotencyHash) {
+        if (!existing.idempotencyHash) {
+          return { status: 409, body: error("IDEMPOTENCY_KEY_REUSED", "此 Idempotency-Key 為舊記錄，請使用新 key。") };
+        }
+        if (existing.idempotencyHash !== idempotencyHash) {
           return { status: 409, body: error("IDEMPOTENCY_KEY_REUSED", "此 Idempotency-Key 已用於不同付款內容。") };
         }
         return { status: 200, body: existing };
