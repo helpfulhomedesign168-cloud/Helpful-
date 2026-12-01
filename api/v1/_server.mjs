@@ -38416,6 +38416,16 @@ reportsRoute.get(
       const order2 = orderByInvoice.get(invoice.id);
       const expensesCents2 = order2 ? expenseByOrder.get(order2.id) ?? 0 : 0;
       const grossProfitCents = invoice.totalCents - expensesCents2;
+      const rates = commissionRates({
+        totalCents: invoice.totalCents,
+        salesName: invoice.salesName,
+        supervisorName: invoice.supervisorName,
+        team: invoice.team,
+        discountRate: invoice.discountRate
+      });
+      const salesCommissionCents = invoice.salesName ? Math.round(invoice.totalCents * rates.sales) : 0;
+      const supervisorCommissionCents = invoice.supervisorName ? Math.round(invoice.totalCents * rates.supervisor) : 0;
+      const headCommissionCents = rates.head > 0 && head?.name ? Math.round(invoice.totalCents * rates.head) : 0;
       const commissionCents = commissionTotalCents(
         {
           totalCents: invoice.totalCents,
@@ -38441,10 +38451,27 @@ reportsRoute.get(
         grossProfitCents,
         margin: invoice.totalCents ? Number((grossProfitCents / invoice.totalCents * 100).toFixed(1)) : 0,
         commissionCents,
+        salesCommissionCents,
+        supervisorCommissionCents,
+        headCommissionCents,
         completed: order2?.status === "completed"
       };
     });
     const sum = (key2) => jobs.reduce((total, job) => total + Number(job[key2] ?? 0), 0);
+    const salesMap = /* @__PURE__ */ new Map();
+    for (const job of jobs) {
+      const name = job.salesName?.trim() || "\u672A\u6307\u5B9A Sales";
+      const row = salesMap.get(name) ?? { name, jobCount: 0, revenueCents: 0, collectedCents: 0, salesCommissionCents: 0, supervisorCommissionCents: 0, headCommissionCents: 0, commissionCents: 0 };
+      row.jobCount += 1;
+      row.revenueCents += job.revenueCents;
+      row.collectedCents += job.collectedCents;
+      row.salesCommissionCents += job.salesCommissionCents;
+      row.supervisorCommissionCents += job.supervisorCommissionCents;
+      row.headCommissionCents += job.headCommissionCents;
+      row.commissionCents += job.commissionCents;
+      salesMap.set(name, row);
+    }
+    const sales = [...salesMap.values()].sort((a, b) => b.commissionCents - a.commissionCents);
     const turnoverCents = sum("revenueCents");
     const collectedCents = sum("collectedCents");
     const expensesCents = sum("expensesCents");
@@ -38473,6 +38500,7 @@ reportsRoute.get(
       jobCount: jobs.length,
       completedJobs: jobs.filter((job) => job.completed).length,
       jobs,
+      sales,
       months: trend
     });
   }

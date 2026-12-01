@@ -13,3 +13,13 @@
 - Line name is `自訂：<description>`.
 - Line amount is the approved total; quantity/unit are preserved.
 - Existing payment plan is regenerated only when no valid/pending payment exists.
+
+## Sales commission view (A)
+
+Added a live per-Sales accrued commission table to `/accounting`:
+
+- grouped by invoice `salesName`
+- shows job count, revenue, Sales commission, supervisor commission, head commission, total
+- calculation uses the same 8/6, 4/3/2, head 1% rates
+
+Limitation: grouping uses `salesName` text until `salesUserId`/`supervisorUserId` are added.

@@ -9,7 +9,7 @@ import {
   workOrderExtraWorks,
   users,
 } from "../db/schema";
-import { commissionTotalCents } from "../commission";
+import { commissionRates, commissionTotalCents } from "../commission";
 import type { AppEnv } from "../auth";
 import { requireAuth } from "../auth";
 import { requireCapability } from "../guards";
@@ -211,6 +211,16 @@ reportsRoute.get(
         const order = orderByInvoice.get(invoice.id);
         const expensesCents = order ? expenseByOrder.get(order.id) ?? 0 : 0;
         const grossProfitCents = invoice.totalCents - expensesCents;
+        const rates = commissionRates({
+          totalCents: invoice.totalCents,
+          salesName: invoice.salesName,
+          supervisorName: invoice.supervisorName,
+          team: invoice.team,
+          discountRate: invoice.discountRate,
+        });
+        const salesCommissionCents = invoice.salesName ? Math.round(invoice.totalCents * rates.sales) : 0;
+        const supervisorCommissionCents = invoice.supervisorName ? Math.round(invoice.totalCents * rates.supervisor) : 0;
+        const headCommissionCents = rates.head > 0 && head?.name ? Math.round(invoice.totalCents * rates.head) : 0;
         const commissionCents = commissionTotalCents(
           {
             totalCents: invoice.totalCents,
@@ -236,10 +246,27 @@ reportsRoute.get(
           grossProfitCents,
           margin: invoice.totalCents ? Number(((grossProfitCents / invoice.totalCents) * 100).toFixed(1)) : 0,
           commissionCents,
+          salesCommissionCents,
+          supervisorCommissionCents,
+          headCommissionCents,
           completed: order?.status === "completed",
         };
       });
     const sum = (key: keyof (typeof jobs)[number]) => jobs.reduce((total, job) => total + Number(job[key] ?? 0), 0);
+    const salesMap = new Map<string, { name: string; jobCount: number; revenueCents: number; collectedCents: number; salesCommissionCents: number; supervisorCommissionCents: number; headCommissionCents: number; commissionCents: number }>();
+    for (const job of jobs) {
+      const name = job.salesName?.trim() || "未指定 Sales";
+      const row = salesMap.get(name) ?? { name, jobCount: 0, revenueCents: 0, collectedCents: 0, salesCommissionCents: 0, supervisorCommissionCents: 0, headCommissionCents: 0, commissionCents: 0 };
+      row.jobCount += 1;
+      row.revenueCents += job.revenueCents;
+      row.collectedCents += job.collectedCents;
+      row.salesCommissionCents += job.salesCommissionCents;
+      row.supervisorCommissionCents += job.supervisorCommissionCents;
+      row.headCommissionCents += job.headCommissionCents;
+      row.commissionCents += job.commissionCents;
+      salesMap.set(name, row);
+    }
+    const sales = [...salesMap.values()].sort((a, b) => b.commissionCents - a.commissionCents);
     const turnoverCents = sum("revenueCents");
     const collectedCents = sum("collectedCents");
     const expensesCents = sum("expensesCents");
@@ -268,6 +295,7 @@ reportsRoute.get(
       jobCount: jobs.length,
       completedJobs: jobs.filter((job) => job.completed).length,
       jobs,
+      sales,
       months: trend,
     });
   },
