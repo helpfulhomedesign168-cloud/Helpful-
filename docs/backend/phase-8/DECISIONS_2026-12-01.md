@@ -23,3 +23,9 @@ Added a live per-Sales accrued commission table to `/accounting`:
 - calculation uses the same 8/6, 4/3/2, head 1% rates
 
 Limitation: grouping uses `salesName` text until `salesUserId`/`supervisorUserId` are added.
+
+## Team fallback (2-A)
+
+- If `invoices.team` is null/invalid, Sales commission still applies.
+- Supervisor and Team B head commission are **not** calculated.
+- Accounting shows a missing-Team count so the gap is visible.
