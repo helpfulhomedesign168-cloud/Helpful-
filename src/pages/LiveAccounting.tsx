@@ -11,7 +11,7 @@ type AccountingData = {
   expensesCents: number; grossProfitCents: number; commissionsCents: number; netProfitCents: number;
   jobCount: number; completedJobs: number;
   jobs: Array<{ invoiceId: string; invoiceNumber: string; orderNumber: string | null; customerName: string; salesName: string; category: string; revenueCents: number; collectedCents: number; expensesCents: number; grossProfitCents: number; margin: number; completed: boolean }>;
-  sales: Array<{ name: string; jobCount: number; revenueCents: number; collectedCents: number; salesCommissionCents: number; supervisorCommissionCents: number; headCommissionCents: number; commissionCents: number }>;
+  sales: Array<{ name: string; jobCount: number; revenueCents: number; collectedCents: number; salesCommissionCents: number; supervisorCommissionCents: number; headCommissionCents: number; commissionCents: number; missingTeamCount: number }>;
   months: Array<{ month: string; turnoverCents: number; expensesCents: number; grossProfitCents: number }>;
 };
 
@@ -59,7 +59,8 @@ export function LiveAccountingDashboard() {
         {data.sales.length === 0 ? <Empty title="本月未有 Sales 佣金" /> : (
           <div className="table-scroll"><table className="accounting-sales-table"><thead><tr><th>Sales</th><th className="numeric">單數</th><th className="numeric">營業額</th><th className="numeric">Sales 佣金</th><th className="numeric">Supervisor 佣金</th><th className="numeric">Head 佣金</th><th className="numeric">合計</th></tr></thead><tbody>{data.sales.map((row) => <tr key={row.name}><td><strong>{row.name}</strong></td><td className="numeric">{row.jobCount}</td><td className="numeric">{money(row.revenueCents / 100)}</td><td className="numeric">{money(row.salesCommissionCents / 100)}</td><td className="numeric">{money(row.supervisorCommissionCents / 100)}</td><td className="numeric">{money(row.headCommissionCents / 100)}</td><td className="numeric"><strong>{money(row.commissionCents / 100)}</strong></td></tr>)}</tbody><tfoot><tr><td colSpan={3}>佣金合計</td><td className="numeric">{money(data.sales.reduce((sum, row) => sum + row.salesCommissionCents, 0) / 100)}</td><td className="numeric">{money(data.sales.reduce((sum, row) => sum + row.supervisorCommissionCents, 0) / 100)}</td><td className="numeric">{money(data.sales.reduce((sum, row) => sum + row.headCommissionCents, 0) / 100)}</td><td className="numeric">{money(data.commissionsCents / 100)}</td></tr></tfoot></table></div>
         )}
-        <p className="muted">現階段以 Invoice 的 salesName 文字分組；未連結 salesUserId，改名或同名會影響歷史歸屬。</p>
+        <p className="muted">現階段以 Invoice 的 salesName 文字分組；未連結 salesUserId，改名或同名會影響歷史歸屬。未設定 Team 的單會標記為資料缺失，Supervisor／Head 佣金不會計算。</p>
+        {data.sales.some((row) => row.missingTeamCount > 0) && <p className="muted">有 {data.sales.reduce((sum, row) => sum + row.missingTeamCount, 0)} 張單未設定 Team，Supervisor／Head 佣金未計。</p>}
       </section>
     </>
   );

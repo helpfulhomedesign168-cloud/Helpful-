@@ -9,10 +9,12 @@ type InvoiceCommissionInput = {
 export function commissionRates(invoice: InvoiceCommissionInput) {
   const rate = Number(invoice.discountRate ?? 1);
   const low = Number.isFinite(rate) && rate < 0.95;
+  const hasTeam = invoice.team === "A" || invoice.team === "B";
   return {
     low,
+    missingTeam: !hasTeam,
     sales: low ? 0.06 : 0.08,
-    supervisor: invoice.team === "A" ? (low ? 0.03 : 0.04) : (low ? 0.02 : 0.03),
+    supervisor: !hasTeam ? 0 : invoice.team === "A" ? (low ? 0.03 : 0.04) : (low ? 0.02 : 0.03),
     head: invoice.team === "B" ? 0.01 : 0,
   };
 }

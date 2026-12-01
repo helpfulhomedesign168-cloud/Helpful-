@@ -38237,10 +38237,12 @@ suppliersRoute.post(
 function commissionRates(invoice) {
   const rate = Number(invoice.discountRate ?? 1);
   const low = Number.isFinite(rate) && rate < 0.95;
+  const hasTeam = invoice.team === "A" || invoice.team === "B";
   return {
     low,
+    missingTeam: !hasTeam,
     sales: low ? 0.06 : 0.08,
-    supervisor: invoice.team === "A" ? low ? 0.03 : 0.04 : low ? 0.02 : 0.03,
+    supervisor: !hasTeam ? 0 : invoice.team === "A" ? low ? 0.03 : 0.04 : low ? 0.02 : 0.03,
     head: invoice.team === "B" ? 0.01 : 0
   };
 }
@@ -38426,6 +38428,7 @@ reportsRoute.get(
       const salesCommissionCents = invoice.salesName ? Math.round(invoice.totalCents * rates.sales) : 0;
       const supervisorCommissionCents = invoice.supervisorName ? Math.round(invoice.totalCents * rates.supervisor) : 0;
       const headCommissionCents = rates.head > 0 && head?.name ? Math.round(invoice.totalCents * rates.head) : 0;
+      const missingTeam = rates.missingTeam;
       const commissionCents = commissionTotalCents(
         {
           totalCents: invoice.totalCents,
@@ -38454,6 +38457,7 @@ reportsRoute.get(
         salesCommissionCents,
         supervisorCommissionCents,
         headCommissionCents,
+        missingTeam,
         completed: order2?.status === "completed"
       };
     });
@@ -38461,7 +38465,7 @@ reportsRoute.get(
     const salesMap = /* @__PURE__ */ new Map();
     for (const job of jobs) {
       const name = job.salesName?.trim() || "\u672A\u6307\u5B9A Sales";
-      const row = salesMap.get(name) ?? { name, jobCount: 0, revenueCents: 0, collectedCents: 0, salesCommissionCents: 0, supervisorCommissionCents: 0, headCommissionCents: 0, commissionCents: 0 };
+      const row = salesMap.get(name) ?? { name, jobCount: 0, revenueCents: 0, collectedCents: 0, salesCommissionCents: 0, supervisorCommissionCents: 0, headCommissionCents: 0, commissionCents: 0, missingTeamCount: 0 };
       row.jobCount += 1;
       row.revenueCents += job.revenueCents;
       row.collectedCents += job.collectedCents;
@@ -38469,6 +38473,7 @@ reportsRoute.get(
       row.supervisorCommissionCents += job.supervisorCommissionCents;
       row.headCommissionCents += job.headCommissionCents;
       row.commissionCents += job.commissionCents;
+      if (job.missingTeam) row.missingTeamCount += 1;
       salesMap.set(name, row);
     }
     const sales = [...salesMap.values()].sort((a, b) => b.commissionCents - a.commissionCents);
