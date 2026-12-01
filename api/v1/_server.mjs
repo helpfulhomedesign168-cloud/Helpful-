@@ -36195,12 +36195,14 @@ var createSchema3 = external_exports.object({
 });
 var amendSchema = createSchema3.extend({
   reason: external_exports.string().trim().min(3).max(500),
-  expectedVersion: external_exports.number().int().positive().optional()
+  expectedVersion: external_exports.number().int().positive()
 });
 var error63 = (code, message2) => ({
   error: { code, message: message2 }
 });
 var VersionConflictError = class extends Error {
+};
+var InvoiceLockedError = class extends Error {
 };
 function canOverrideLineAmount(role) {
   return role === "admin" || role === "finance_supervisor";
@@ -36212,7 +36214,10 @@ function normalizeLineAmounts(lines, role) {
     const override = requested !== void 0 && requested !== computed && canOverrideLineAmount(role) && Boolean(line2.amountOverrideReason?.trim());
     return {
       ...line2,
-      amountCents: override ? requested : computed
+      amountCents: override ? requested : computed,
+      _overrideApplied: override,
+      _computedAmountCents: computed,
+      _requestedAmountCents: requested ?? null
     };
   });
 }
@@ -36486,6 +36491,19 @@ invoicesRoute.post(
     const nextVersion = current.currentVersion + 1;
     try {
       await db.transaction(async (tx) => {
+        const [lockedInvoice] = await tx.select().from(invoices).where(eq(invoices.id, invoiceId)).for("update");
+        if (!lockedInvoice) throw new VersionConflictError();
+        if (lockedInvoice.status === "voided" || lockedInvoice.status === "refunded" || lockedInvoice.status === "completed") {
+          throw new InvoiceLockedError();
+        }
+        if (lockedInvoice.currentVersion !== input2.expectedVersion) {
+          throw new VersionConflictError();
+        }
+        const [lockedPayment] = await tx.select({ count: sql`count(*)::int` }).from(payments).where(and(eq(payments.invoiceId, invoiceId), sql`${payments.status} in ('valid','pending')`));
+        const [lockedOrder] = await tx.select({ id: workOrders.id }).from(workOrders).where(eq(workOrders.invoiceId, invoiceId)).limit(1);
+        if (Number(lockedPayment?.count ?? 0) > 0 || lockedOrder) {
+          throw new InvoiceLockedError();
+        }
         await tx.update(customers).set({
           name: input2.customer.name,
           whatsapp: input2.customer.whatsapp ?? currentCustomer[0].whatsapp,
@@ -36506,7 +36524,7 @@ invoicesRoute.post(
           totalCents,
           currentVersion: nextVersion,
           updatedAt: /* @__PURE__ */ new Date()
-        }).where(and(eq(invoices.id, invoiceId), eq(invoices.currentVersion, current.currentVersion))).returning({ id: invoices.id });
+        }).where(and(eq(invoices.id, invoiceId), eq(invoices.currentVersion, input2.expectedVersion))).returning({ id: invoices.id });
         if (!updatedInvoice) throw new VersionConflictError();
         const version3 = await tx.insert(invoiceVersions).values({
           invoiceId,
@@ -36536,10 +36554,10 @@ invoicesRoute.post(
             unitPriceCents: line2.unitPriceCents,
             amountCents: line2.amountCents,
             productStyleText: line2.productStyleText ?? null,
-            metadata: line2.amountOverrideReason ? {
+            metadata: line2._overrideApplied ? {
               amountOverrideReason: line2.amountOverrideReason,
-              computedAmountCents: Math.round(line2.quantity * line2.unitPriceCents),
-              requestedAmountCents: line2.amountCents,
+              computedAmountCents: line2._computedAmountCents,
+              requestedAmountCents: line2._requestedAmountCents,
               overriddenBy: actorId
             } : null
           }))
@@ -36561,10 +36579,10 @@ invoicesRoute.post(
             version: nextVersion,
             totalCents,
             reason: input2.reason,
-            overrides: amounts.filter((line2) => line2.amountOverrideReason).map((line2) => ({
+            overrides: amounts.filter((line2) => line2._overrideApplied).map((line2) => ({
               reason: line2.amountOverrideReason,
-              computedAmountCents: Math.round(line2.quantity * line2.unitPriceCents),
-              requestedAmountCents: line2.amountCents
+              computedAmountCents: line2._computedAmountCents,
+              requestedAmountCents: line2._requestedAmountCents
             }))
           },
           requestId: c2.get("requestId")
@@ -36573,6 +36591,9 @@ invoicesRoute.post(
     } catch (caught) {
       if (caught instanceof VersionConflictError) {
         return c2.json(error63("VERSION_CONFLICT", "\u6B64\u767C\u7968\u5DF2\u88AB\u5176\u4ED6\u4EBA\u66F4\u65B0\uFF0C\u8ACB\u91CD\u65B0\u8F09\u5165\u3002"), 409);
+      }
+      if (caught instanceof InvoiceLockedError) {
+        return c2.json(error63("INVOICE_LOCKED", "\u6B64\u767C\u7968\u5DF2\u6709\u4ED8\u6B3E\u3001\u5DE5\u7A0B\u55AE\u6216\u5DF2\u95DC\u9589\uFF0C\u4E0D\u53EF\u4FEE\u6539\u3002"), 409);
       }
       throw caught;
     }
@@ -36705,10 +36726,10 @@ invoicesRoute.post(
           unitPriceCents: line2.unitPriceCents,
           amountCents: line2.amountCents,
           productStyleText: line2.productStyleText ?? null,
-          metadata: line2.amountOverrideReason ? {
+          metadata: line2._overrideApplied ? {
             amountOverrideReason: line2.amountOverrideReason,
-            computedAmountCents: Math.round(line2.quantity * line2.unitPriceCents),
-            requestedAmountCents: line2.amountCents,
+            computedAmountCents: line2._computedAmountCents,
+            requestedAmountCents: line2._requestedAmountCents,
             overriddenBy: actorId
           } : null
         }))
@@ -36722,10 +36743,10 @@ invoicesRoute.post(
           number: number5,
           totalCents,
           categories: input2.categories,
-          overrides: amounts.filter((line2) => line2.amountOverrideReason).map((line2) => ({
+          overrides: amounts.filter((line2) => line2._overrideApplied).map((line2) => ({
             reason: line2.amountOverrideReason,
-            computedAmountCents: Math.round(line2.quantity * line2.unitPriceCents),
-            requestedAmountCents: line2.amountCents
+            computedAmountCents: line2._computedAmountCents,
+            requestedAmountCents: line2._requestedAmountCents
           }))
         },
         requestId: c2.get("requestId")
@@ -39392,6 +39413,7 @@ customWorkRoute.patch(
       }
       let addedInvoiceLineId = null;
       let additionalInvoiceId = null;
+      let approvedVersionNo = null;
       if (parsed.data.status === "approved" && request.invoiceId) {
         const priceCents = parsed.data.priceCents ?? 0;
         if (priceCents <= 0) {
@@ -39408,8 +39430,36 @@ customWorkRoute.patch(
           addedInvoiceLineId = created.invoiceLineId;
           additionalInvoiceId = created.invoiceId;
         } else {
-          const [version3] = await tx.select().from(invoiceVersions).where(and(eq(invoiceVersions.invoiceId, invoice.id), eq(invoiceVersions.versionNo, invoice.currentVersion))).limit(1);
-          if (!version3) return { status: 409, body: { error: { code: "INVOICE_VERSION_NOT_FOUND", message: "\u627E\u4E0D\u5230\u767C\u7968\u7248\u672C\u3002" } } };
+          const [baseVersion] = await tx.select().from(invoiceVersions).where(and(eq(invoiceVersions.invoiceId, invoice.id), eq(invoiceVersions.versionNo, invoice.currentVersion))).limit(1);
+          if (!baseVersion) {
+            return { status: 409, body: { error: { code: "INVOICE_VERSION_NOT_FOUND", message: "\u627E\u4E0D\u5230\u767C\u7968\u7248\u672C\u3002" } } };
+          }
+          const baseLines = await tx.select().from(invoiceLines).where(eq(invoiceLines.versionId, baseVersion.id));
+          const versionNo = invoice.currentVersion + 1;
+          const [version3] = await tx.insert(invoiceVersions).values({
+            invoiceId: invoice.id,
+            versionNo,
+            reason: "\u81EA\u8A02\u5DE5\u7A0B\u6279\u6838",
+            createdBy: c2.get("user").id,
+            snapshot: { customWorkRequestId: request.id, beforeVersion: invoice.currentVersion }
+          }).returning();
+          if (baseLines.length) {
+            await tx.insert(invoiceLines).values(
+              baseLines.map((line3) => ({
+                versionId: version3.id,
+                serviceId: line3.serviceId,
+                name: line3.name,
+                position: line3.position,
+                quantity: line3.quantity,
+                unit: line3.unit,
+                unitPriceCents: line3.unitPriceCents,
+                amountCents: line3.amountCents,
+                productStyleText: line3.productStyleText,
+                costSnapshot: line3.costSnapshot,
+                metadata: line3.metadata
+              }))
+            );
+          }
           const quantity = Number(request.quantity);
           const [line2] = await tx.insert(invoiceLines).values({
             versionId: version3.id,
@@ -39421,8 +39471,9 @@ customWorkRoute.patch(
             metadata: { customWorkRequestId: request.id }
           }).returning();
           addedInvoiceLineId = line2.id;
+          approvedVersionNo = versionNo;
           const newTotal = invoice.totalCents + priceCents;
-          await tx.update(invoices).set({ totalCents: newTotal, updatedAt: /* @__PURE__ */ new Date() }).where(eq(invoices.id, invoice.id));
+          await tx.update(invoices).set({ totalCents: newTotal, currentVersion: versionNo, updatedAt: /* @__PURE__ */ new Date() }).where(eq(invoices.id, invoice.id));
           const plan = await tx.select({ id: invoicePaymentPlan.id }).from(invoicePaymentPlan).where(eq(invoicePaymentPlan.invoiceId, invoice.id)).limit(1);
           if (plan[0]) {
             await tx.delete(invoicePaymentPlan).where(eq(invoicePaymentPlan.invoiceId, invoice.id));
@@ -39444,7 +39495,7 @@ customWorkRoute.patch(
         action: "custom_work_responded",
         entityType: "custom_work_request",
         entityId: request.id,
-        after: { ...parsed.data, addedInvoiceLineId, additionalInvoiceId },
+        after: { ...parsed.data, addedInvoiceLineId, additionalInvoiceId, invoiceVersion: approvedVersionNo },
         requestId: c2.get("requestId")
       });
       return { status: 200, body: updated };

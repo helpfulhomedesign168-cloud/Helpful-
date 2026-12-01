@@ -270,6 +270,7 @@ customWorkRoute.patch(
       }
       let addedInvoiceLineId: string | null = null;
       let additionalInvoiceId: string | null = null;
+      let approvedVersionNo: number | null = null;
       if (parsed.data.status === "approved" && request.invoiceId) {
         const priceCents = parsed.data.priceCents ?? 0;
         if (priceCents <= 0) {
@@ -293,12 +294,46 @@ customWorkRoute.patch(
           addedInvoiceLineId = created.invoiceLineId;
           additionalInvoiceId = created.invoiceId;
         } else {
-          const [version] = await tx
+          const [baseVersion] = await tx
             .select()
             .from(invoiceVersions)
             .where(and(eq(invoiceVersions.invoiceId, invoice.id), eq(invoiceVersions.versionNo, invoice.currentVersion)))
             .limit(1);
-          if (!version) return { status: 409, body: { error: { code: "INVOICE_VERSION_NOT_FOUND", message: "找不到發票版本。" } } };
+          if (!baseVersion) {
+            return { status: 409, body: { error: { code: "INVOICE_VERSION_NOT_FOUND", message: "找不到發票版本。" } } };
+          }
+          const baseLines = await tx
+            .select()
+            .from(invoiceLines)
+            .where(eq(invoiceLines.versionId, baseVersion.id));
+          const versionNo = invoice.currentVersion + 1;
+          const [version] = await tx
+            .insert(invoiceVersions)
+            .values({
+              invoiceId: invoice.id,
+              versionNo,
+              reason: "自訂工程批核",
+              createdBy: c.get("user").id,
+              snapshot: { customWorkRequestId: request.id, beforeVersion: invoice.currentVersion },
+            })
+            .returning();
+          if (baseLines.length) {
+            await tx.insert(invoiceLines).values(
+              baseLines.map((line) => ({
+                versionId: version.id,
+                serviceId: line.serviceId,
+                name: line.name,
+                position: line.position,
+                quantity: line.quantity,
+                unit: line.unit,
+                unitPriceCents: line.unitPriceCents,
+                amountCents: line.amountCents,
+                productStyleText: line.productStyleText,
+                costSnapshot: line.costSnapshot,
+                metadata: line.metadata,
+              })),
+            );
+          }
           const quantity = Number(request.quantity);
           const [line] = await tx
             .insert(invoiceLines)
@@ -313,8 +348,9 @@ customWorkRoute.patch(
             })
             .returning();
           addedInvoiceLineId = line.id;
+          approvedVersionNo = versionNo;
           const newTotal = invoice.totalCents + priceCents;
-          await tx.update(invoices).set({ totalCents: newTotal, updatedAt: new Date() }).where(eq(invoices.id, invoice.id));
+          await tx.update(invoices).set({ totalCents: newTotal, currentVersion: versionNo, updatedAt: new Date() }).where(eq(invoices.id, invoice.id));
           const plan = await tx.select({ id: invoicePaymentPlan.id }).from(invoicePaymentPlan).where(eq(invoicePaymentPlan.invoiceId, invoice.id)).limit(1);
           if (plan[0]) {
             await tx.delete(invoicePaymentPlan).where(eq(invoicePaymentPlan.invoiceId, invoice.id));
@@ -340,7 +376,7 @@ customWorkRoute.patch(
         action: "custom_work_responded",
         entityType: "custom_work_request",
         entityId: request.id,
-        after: { ...parsed.data, addedInvoiceLineId, additionalInvoiceId },
+        after: { ...parsed.data, addedInvoiceLineId, additionalInvoiceId, invoiceVersion: approvedVersionNo },
         requestId: c.get("requestId"),
       });
       return { status: 200, body: updated };

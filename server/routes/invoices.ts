@@ -61,7 +61,7 @@ const createSchema = z.object({
 
 const amendSchema = createSchema.extend({
   reason: z.string().trim().min(3).max(500),
-  expectedVersion: z.number().int().positive().optional(),
+  expectedVersion: z.number().int().positive(),
 });
 
 const error = (code: string, message: string) => ({
@@ -69,6 +69,7 @@ const error = (code: string, message: string) => ({
 });
 
 class VersionConflictError extends Error {}
+class InvoiceLockedError extends Error {}
 
 function canOverrideLineAmount(role: string) {
   return role === "admin" || role === "finance_supervisor";
@@ -89,6 +90,9 @@ function normalizeLineAmounts(
     return {
       ...line,
       amountCents: override ? requested : computed,
+      _overrideApplied: override,
+      _computedAmountCents: computed,
+      _requestedAmountCents: requested ?? null,
     };
   });
 }
@@ -455,6 +459,34 @@ invoicesRoute.post(
     const nextVersion = current.currentVersion + 1;
     try {
       await db.transaction(async (tx) => {
+      const [lockedInvoice] = await tx
+        .select()
+        .from(invoices)
+        .where(eq(invoices.id, invoiceId))
+        .for("update");
+      if (!lockedInvoice) throw new VersionConflictError();
+      if (
+        lockedInvoice.status === "voided" ||
+        lockedInvoice.status === "refunded" ||
+        lockedInvoice.status === "completed"
+      ) {
+        throw new InvoiceLockedError();
+      }
+      if (lockedInvoice.currentVersion !== input.expectedVersion) {
+        throw new VersionConflictError();
+      }
+      const [lockedPayment] = await tx
+        .select({ count: sql<number>`count(*)::int` })
+        .from(payments)
+        .where(and(eq(payments.invoiceId, invoiceId), sql`${payments.status} in ('valid','pending')`));
+      const [lockedOrder] = await tx
+        .select({ id: workOrders.id })
+        .from(workOrders)
+        .where(eq(workOrders.invoiceId, invoiceId))
+        .limit(1);
+      if (Number(lockedPayment?.count ?? 0) > 0 || lockedOrder) {
+        throw new InvoiceLockedError();
+      }
       await tx
         .update(customers)
         .set({
@@ -485,7 +517,7 @@ invoicesRoute.post(
           currentVersion: nextVersion,
           updatedAt: new Date(),
         })
-        .where(and(eq(invoices.id, invoiceId), eq(invoices.currentVersion, current.currentVersion)))
+        .where(and(eq(invoices.id, invoiceId), eq(invoices.currentVersion, input.expectedVersion)))
         .returning({ id: invoices.id });
       if (!updatedInvoice) throw new VersionConflictError();
       const version = await tx
@@ -519,11 +551,11 @@ invoicesRoute.post(
           unitPriceCents: line.unitPriceCents,
           amountCents: line.amountCents,
           productStyleText: line.productStyleText ?? null,
-          metadata: line.amountOverrideReason
+          metadata: line._overrideApplied
             ? {
                 amountOverrideReason: line.amountOverrideReason,
-                computedAmountCents: Math.round(line.quantity * line.unitPriceCents),
-                requestedAmountCents: line.amountCents,
+                computedAmountCents: line._computedAmountCents,
+                requestedAmountCents: line._requestedAmountCents,
                 overriddenBy: actorId,
               }
             : null,
@@ -548,10 +580,10 @@ invoicesRoute.post(
           version: nextVersion,
           totalCents,
           reason: input.reason,
-          overrides: amounts.filter((line) => line.amountOverrideReason).map((line) => ({
+          overrides: amounts.filter((line) => line._overrideApplied).map((line) => ({
             reason: line.amountOverrideReason,
-            computedAmountCents: Math.round(line.quantity * line.unitPriceCents),
-            requestedAmountCents: line.amountCents,
+            computedAmountCents: line._computedAmountCents,
+            requestedAmountCents: line._requestedAmountCents,
           })),
         },
         requestId: c.get("requestId"),
@@ -560,6 +592,9 @@ invoicesRoute.post(
     } catch (caught) {
       if (caught instanceof VersionConflictError) {
         return c.json(error("VERSION_CONFLICT", "此發票已被其他人更新，請重新載入。"), 409);
+      }
+      if (caught instanceof InvoiceLockedError) {
+        return c.json(error("INVOICE_LOCKED", "此發票已有付款、工程單或已關閉，不可修改。"), 409);
       }
       throw caught;
     }
@@ -735,11 +770,11 @@ invoicesRoute.post(
           unitPriceCents: line.unitPriceCents,
           amountCents: line.amountCents,
           productStyleText: line.productStyleText ?? null,
-          metadata: line.amountOverrideReason
+          metadata: line._overrideApplied
             ? {
                 amountOverrideReason: line.amountOverrideReason,
-                computedAmountCents: Math.round(line.quantity * line.unitPriceCents),
-                requestedAmountCents: line.amountCents,
+                computedAmountCents: line._computedAmountCents,
+                requestedAmountCents: line._requestedAmountCents,
                 overriddenBy: actorId,
               }
             : null,
@@ -755,10 +790,10 @@ invoicesRoute.post(
           number,
           totalCents,
           categories: input.categories,
-          overrides: amounts.filter((line) => line.amountOverrideReason).map((line) => ({
+          overrides: amounts.filter((line) => line._overrideApplied).map((line) => ({
             reason: line.amountOverrideReason,
-            computedAmountCents: Math.round(line.quantity * line.unitPriceCents),
-            requestedAmountCents: line.amountCents,
+            computedAmountCents: line._computedAmountCents,
+            requestedAmountCents: line._requestedAmountCents,
           })),
         },
         requestId: c.get("requestId"),

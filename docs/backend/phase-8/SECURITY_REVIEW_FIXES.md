@@ -155,3 +155,12 @@ Concurrent refund+complete: invoice lock + conditional update
 - **R8** User role/active changes now run in a transaction under `pg_advisory_xact_lock('helpful-admin-users')`; last-admin check and update are serialized. Self-disable remains blocked.
 - **M18** `GET /feature-flags` now requires `feature_flags.manage` (admin), closing dormant-role access to flag state.
 - **M17** `user_grants` remains empty and intentionally unused; removing it is a product decision, not a security bug.
+
+## Round 5 (N8/N9/N4-R/N5-R/N7-R)
+
+- **N8** Custom work approval without payments now creates a new invoice version, copies all prior lines, appends the custom line, bumps `currentVersion`, updates total and rebuilds the plan. Stale amendment with the old version returns 409.
+- **N9** Invoice amendment transaction locks the invoice and re-checks status, payments, work orders, and `expectedVersion` before writing. Payment/refund/work-order races now return 409 `INVOICE_LOCKED`.
+- **N4-R** Override metadata/audit is written only when an override is actually applied; non-admin or no-op reasons do not create false audit entries.
+- **N5-R** Custom-work UI separates approval and catalog permissions; only admin/admin_staff see the catalog action.
+- **N7-R** Commission reversals now persist integer `amountCents`.
+- **N3-R** `expectedVersion` is required for invoice amendments.
