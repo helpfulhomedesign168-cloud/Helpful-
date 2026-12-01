@@ -219,7 +219,7 @@ export const invoiceLines = pgTable("invoice_lines", {
   productStyleText: text("product_style_text"),
   costSnapshot: jsonb("cost_snapshot").$type<Record<string, unknown>>(),
   metadata: jsonb("metadata").$type<Record<string, unknown>>(),
-});
+}, (table) => [index("invoice_lines_version_idx").on(table.versionId)]);
 
 export const files = pgTable("files", {
   id: uuid("id").defaultRandom().primaryKey(),
@@ -265,7 +265,10 @@ export const payments = pgTable("payments", {
   createdAt: timestamp("created_at", { withTimezone: true })
     .defaultNow()
     .notNull(),
-});
+}, (table) => [
+  index("payments_invoice_idx").on(table.invoiceId),
+  index("payments_status_idx").on(table.status),
+]);
 
 export const receipts = pgTable("receipts", {
   id: uuid("id").defaultRandom().primaryKey(),
@@ -303,7 +306,7 @@ export const workOrders = pgTable("work_orders", {
   releasedAt: timestamp("released_at", { withTimezone: true }),
   completedAt: timestamp("completed_at", { withTimezone: true }),
   ...timestamps,
-});
+}, (table) => [index("work_orders_invoice_idx").on(table.invoiceId)]);
 
 export const workOrderAssignments = pgTable("work_order_assignments", {
   id: uuid("id").defaultRandom().primaryKey(),
@@ -327,7 +330,7 @@ export const workOrderAssignments = pgTable("work_order_assignments", {
   createdAt: timestamp("created_at", { withTimezone: true })
     .defaultNow()
     .notNull(),
-});
+}, (table) => [index("work_order_assignments_order_idx").on(table.workOrderId)]);
 
 export const workOrderDeductions = pgTable("work_order_deductions", {
   id: uuid("id").defaultRandom().primaryKey(),

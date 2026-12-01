@@ -218,6 +218,13 @@
       "when": 1796111765068,
       "tag": "0030_mushy_proudstar",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1796111818027,
+      "tag": "0031_outgoing_sprite",
+      "breakpoints": true
     }
   ]
 }

@@ -10467,6 +10467,9 @@ var Index = class {
     this.config = { ...config2, table: table2 };
   }
 };
+function index(name) {
+  return new IndexBuilderOn(false, name);
+}
 function uniqueIndex(name) {
   return new IndexBuilderOn(true, name);
 }
@@ -33968,7 +33971,7 @@ var invoiceLines = pgTable("invoice_lines", {
   productStyleText: text("product_style_text"),
   costSnapshot: jsonb("cost_snapshot").$type(),
   metadata: jsonb("metadata").$type()
-});
+}, (table2) => [index("invoice_lines_version_idx").on(table2.versionId)]);
 var files = pgTable("files", {
   id: uuid("id").defaultRandom().primaryKey(),
   ownerType: text("owner_type").notNull(),
@@ -34000,7 +34003,10 @@ var payments = pgTable("payments", {
   idempotencyKey: text("idempotency_key").unique(),
   idempotencyHash: text("idempotency_hash"),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull()
-});
+}, (table2) => [
+  index("payments_invoice_idx").on(table2.invoiceId),
+  index("payments_status_idx").on(table2.status)
+]);
 var receipts = pgTable("receipts", {
   id: uuid("id").defaultRandom().primaryKey(),
   number: text("number").notNull().unique(),
@@ -34024,7 +34030,7 @@ var workOrders = pgTable("work_orders", {
   releasedAt: timestamp("released_at", { withTimezone: true }),
   completedAt: timestamp("completed_at", { withTimezone: true }),
   ...timestamps
-});
+}, (table2) => [index("work_orders_invoice_idx").on(table2.invoiceId)]);
 var workOrderAssignments = pgTable("work_order_assignments", {
   id: uuid("id").defaultRandom().primaryKey(),
   workOrderId: uuid("work_order_id").notNull().references(() => workOrders.id, { onDelete: "cascade" }),
@@ -34041,7 +34047,7 @@ var workOrderAssignments = pgTable("work_order_assignments", {
   notes: text("notes"),
   createdBy: uuid("created_by").notNull().references(() => users.id),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull()
-});
+}, (table2) => [index("work_order_assignments_order_idx").on(table2.workOrderId)]);
 var workOrderDeductions = pgTable("work_order_deductions", {
   id: uuid("id").defaultRandom().primaryKey(),
   workOrderId: uuid("work_order_id").notNull().references(() => workOrders.id, { onDelete: "cascade" }),

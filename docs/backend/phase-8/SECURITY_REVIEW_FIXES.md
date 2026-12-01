@@ -137,3 +137,5 @@ Concurrent refund+complete: invoice lock + conditional update
 - M7 indexes: pending.
 - R8 last-admin race: pending.
 - M17 user_grants: table intentionally left unused pending decision.
+
+- M7: added indexes for `invoice_lines.version_id`, `payments.invoice_id/status`, `work_orders.invoice_id`, and `work_order_assignments.work_order_id` (migration 0031).
