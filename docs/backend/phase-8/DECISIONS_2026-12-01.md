@@ -37,3 +37,10 @@ Limitation: grouping uses `salesName` text until `salesUserId`/`supervisorUserId
 - **4A** If custom work is approved after payments started, an additional invoice is created with `isAdditional=true` and `parentInvoiceId` set; source invoice is unchanged.
 - **5A** Hard delete of services/contractors returns 409 `IN_USE` when referenced; service-category delete rejects categories containing services.
 - **6A** Invoice amend requires `expectedVersion`; mismatch returns 409 `VERSION_CONFLICT`; edit UI sends the current version.
+
+## N1-P dual control
+
+- Requester cannot approve their own custom work request.
+- Backend returns `403 SELF_APPROVAL_FORBIDDEN`.
+- UI disables the approve button for the requester; rejection remains allowed.
+- Another authorized approver (cs_supervisor/admin) can approve.

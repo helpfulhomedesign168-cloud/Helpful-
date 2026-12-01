@@ -39411,6 +39411,9 @@ customWorkRoute.patch(
       if (request.status !== "pending") {
         return { status: 409, body: { error: { code: "ALREADY_RESPONDED", message: "\u6B64\u7533\u8ACB\u5DF2\u8655\u7406\u3002" } } };
       }
+      if (parsed.data.status === "approved" && request.requestedBy === c2.get("user").id) {
+        return { status: 403, body: { error: { code: "SELF_APPROVAL_FORBIDDEN", message: "\u4E0D\u53EF\u4EE5\u6279\u6838\u81EA\u5DF1\u63D0\u4EA4\u7684\u81EA\u8A02\u5DE5\u7A0B\u3002" } } };
+      }
       if (request.workOrderId) {
         const [linkedOrder] = await tx.select({ invoiceId: workOrders.invoiceId }).from(workOrders).where(eq(workOrders.id, request.workOrderId)).limit(1);
         if (!linkedOrder || linkedOrder.invoiceId !== request.invoiceId) {

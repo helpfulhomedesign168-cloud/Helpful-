@@ -258,6 +258,9 @@ customWorkRoute.patch(
       if (request.status !== "pending") {
         return { status: 409, body: { error: { code: "ALREADY_RESPONDED", message: "此申請已處理。" } } };
       }
+      if (parsed.data.status === "approved" && request.requestedBy === c.get("user").id) {
+        return { status: 403, body: { error: { code: "SELF_APPROVAL_FORBIDDEN", message: "不可以批核自己提交的自訂工程。" } } };
+      }
       if (request.workOrderId) {
         const [linkedOrder] = await tx
           .select({ invoiceId: workOrders.invoiceId })
