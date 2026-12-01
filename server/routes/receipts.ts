@@ -11,7 +11,7 @@ export const receiptsRoute = new Hono<AppEnv>();
 receiptsRoute.get(
   "/:id",
   requireAuth,
-  requireCapability("invoice.read"),
+  requireCapability("payment.read"),
   async (c) => {
     const rows = await getDb()
       .select({

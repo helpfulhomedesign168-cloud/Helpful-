@@ -397,7 +397,21 @@ workOrdersRoute.post(
         ),
       );
     const remaining = order.invoice.totalCents - Number(paid?.total ?? 0);
+    let blocked = false;
     await getDb().transaction(async (tx) => {
+      const [lockedInvoice] = await tx
+        .select()
+        .from(invoices)
+        .where(eq(invoices.id, order.invoice.id))
+        .for("update");
+      if (
+        !lockedInvoice ||
+        lockedInvoice.status === "refunded" ||
+        lockedInvoice.status === "voided"
+      ) {
+        blocked = true;
+        return;
+      }
       await tx
         .update(workOrders)
         .set({ status: "completed", completedAt: new Date(), updatedAt: new Date() })
@@ -405,7 +419,12 @@ workOrdersRoute.post(
       await tx
         .update(invoices)
         .set({ status: "completed", updatedAt: new Date() })
-        .where(eq(invoices.id, order.invoice.id));
+        .where(
+          and(
+            eq(invoices.id, order.invoice.id),
+            sql`${invoices.status} not in ('refunded','voided')`,
+          ),
+        );
       await tx.insert(auditLogs).values({
         actorId: c.get("user").id,
         action: "work_order_completed",
@@ -437,6 +456,9 @@ workOrdersRoute.post(
         }
       }
     });
+    if (blocked) {
+      return c.json(error("INVOICE_CLOSED", "退款／退訂的發票不可完成工程。"), 409);
+    }
     return c.json(await orderDetail(order.id));
   },
 );

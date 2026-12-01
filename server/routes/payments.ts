@@ -122,7 +122,7 @@ async function applyValidPayment(
       })
       .returning();
     order = createdOrder;
-    status = "released";
+    status = validPaidCents >= invoice.totalCents ? "paid" : "released";
 
     if (invoice.categories.includes("grant-80k")) {
       const municipalNumber = `${invoice.number.replace(/A$/, "")}B`;
@@ -202,13 +202,16 @@ paymentsRoute.get(
       .orderBy(desc(payments.createdAt));
     return c.json(
       await Promise.all(
-        rows.map(async ({ payment, proof }) => ({
-          ...payment,
+        rows.map(async ({ payment, proof }) => {
+          const { idempotencyKey: _idempotencyKey, idempotencyHash: _idempotencyHash, ...publicPayment } = payment;
+          return {
+          ...publicPayment,
           proofFilename: proof?.filename ?? null,
           proofUrl: proof
             ? await signedPaymentProof(proof.storageKey).catch(() => null)
             : null,
-        })),
+          };
+        }),
       ),
     );
   },
@@ -242,8 +245,14 @@ paymentsRoute.post(
             amountCents: parsed.data.amountCents,
             installment: parsed.data.installment,
             method: parsed.data.method,
+            custody: parsed.data.custody,
+            cleared: parsed.data.confirm || parsed.data.cleared,
+            confirm: parsed.data.confirm,
             paidAt: parsed.data.paidAt,
             reference: parsed.data.reference ?? null,
+            notes: parsed.data.notes ?? null,
+            proofFileId: parsed.data.proofFileId ?? null,
+            actorId: actor.id,
           }))
           .digest("hex")
       : null;
@@ -256,9 +265,6 @@ paymentsRoute.post(
       if (!invoice) return { status: 404, body: error("NOT_FOUND", "找不到發票。") };
       if (invoice.status === "voided" || invoice.status === "refunded") {
         return { status: 409, body: error("INVOICE_CLOSED", "此發票已關閉。") };
-      }
-      if (parsed.data.confirm && parsed.data.method !== "cash" && !parsed.data.cleared) {
-        return { status: 422, body: error("NOT_CLEARED", "請先確認款項已到帳。") };
       }
       if (idempotencyKey) {
         const [existing] = await tx
@@ -275,6 +281,9 @@ paymentsRoute.post(
           }
           return { status: 200, body: existing };
         }
+      }
+      if (parsed.data.confirm && parsed.data.method !== "cash" && !parsed.data.cleared) {
+        return { status: 422, body: error("NOT_CLEARED", "請先確認款項已到帳。") };
       }
       const plan = await tx
         .select()
@@ -365,7 +374,16 @@ paymentsRoute.post(
           .from(payments)
           .where(eq(payments.idempotencyKey, idempotencyKey))
           .limit(1);
-        return { status: 200, body: existing ?? error("IDEMPOTENCY_CONFLICT", "重複付款。") };
+        if (!existing) {
+          return { status: 409, body: error("IDEMPOTENCY_CONFLICT", "重複付款。") };
+        }
+        if (existing.invoiceId !== invoice.id) {
+          return { status: 409, body: error("IDEMPOTENCY_KEY_REUSED", "此 Idempotency-Key 已用於其他發票。") };
+        }
+        if (existing.idempotencyHash && existing.idempotencyHash !== idempotencyHash) {
+          return { status: 409, body: error("IDEMPOTENCY_KEY_REUSED", "此 Idempotency-Key 已用於不同付款內容。") };
+        }
+        return { status: 200, body: existing };
       }
       if (!payment) return { status: 409, body: error("PAYMENT_NOT_CREATED", "未能建立付款。") };
       if (parsed.data.confirm) {

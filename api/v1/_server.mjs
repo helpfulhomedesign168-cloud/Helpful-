@@ -36710,7 +36710,7 @@ async function applyValidPayment(tx, invoiceId, actorId, requestId) {
       releasedAt: now2
     }).returning();
     order2 = createdOrder;
-    status = "released";
+    status = validPaidCents >= invoice.totalCents ? "paid" : "released";
     if (invoice.categories.includes("grant-80k")) {
       const municipalNumber = `${invoice.number.replace(/A$/, "")}B`;
       const existingMunicipal = await tx.select({ id: municipalOrders.id }).from(municipalOrders).where(eq(municipalOrders.invoiceId, invoiceId)).limit(1);
@@ -36760,11 +36760,14 @@ paymentsRoute.get(
     const rows = await getDb().select({ payment: payments, proof: files }).from(payments).leftJoin(files, eq(payments.proofFileId, files.id)).where(eq(payments.invoiceId, c2.req.param("invoiceId"))).orderBy(desc(payments.createdAt));
     return c2.json(
       await Promise.all(
-        rows.map(async ({ payment, proof }) => ({
-          ...payment,
-          proofFilename: proof?.filename ?? null,
-          proofUrl: proof ? await signedPaymentProof(proof.storageKey).catch(() => null) : null
-        }))
+        rows.map(async ({ payment, proof }) => {
+          const { idempotencyKey: _idempotencyKey, idempotencyHash: _idempotencyHash, ...publicPayment } = payment;
+          return {
+            ...publicPayment,
+            proofFilename: proof?.filename ?? null,
+            proofUrl: proof ? await signedPaymentProof(proof.storageKey).catch(() => null) : null
+          };
+        })
       )
     );
   }
@@ -36795,17 +36798,20 @@ paymentsRoute.post(
       amountCents: parsed.data.amountCents,
       installment: parsed.data.installment,
       method: parsed.data.method,
+      custody: parsed.data.custody,
+      cleared: parsed.data.confirm || parsed.data.cleared,
+      confirm: parsed.data.confirm,
       paidAt: parsed.data.paidAt,
-      reference: parsed.data.reference ?? null
+      reference: parsed.data.reference ?? null,
+      notes: parsed.data.notes ?? null,
+      proofFileId: parsed.data.proofFileId ?? null,
+      actorId: actor.id
     })).digest("hex") : null;
     const outcome = await getDb().transaction(async (tx) => {
       const [invoice] = await tx.select().from(invoices).where(eq(invoices.id, invoiceId)).for("update");
       if (!invoice) return { status: 404, body: error64("NOT_FOUND", "\u627E\u4E0D\u5230\u767C\u7968\u3002") };
       if (invoice.status === "voided" || invoice.status === "refunded") {
         return { status: 409, body: error64("INVOICE_CLOSED", "\u6B64\u767C\u7968\u5DF2\u95DC\u9589\u3002") };
-      }
-      if (parsed.data.confirm && parsed.data.method !== "cash" && !parsed.data.cleared) {
-        return { status: 422, body: error64("NOT_CLEARED", "\u8ACB\u5148\u78BA\u8A8D\u6B3E\u9805\u5DF2\u5230\u5E33\u3002") };
       }
       if (idempotencyKey) {
         const [existing] = await tx.select().from(payments).where(eq(payments.idempotencyKey, idempotencyKey)).limit(1);
@@ -36818,6 +36824,9 @@ paymentsRoute.post(
           }
           return { status: 200, body: existing };
         }
+      }
+      if (parsed.data.confirm && parsed.data.method !== "cash" && !parsed.data.cleared) {
+        return { status: 422, body: error64("NOT_CLEARED", "\u8ACB\u5148\u78BA\u8A8D\u6B3E\u9805\u5DF2\u5230\u5E33\u3002") };
       }
       const plan = await tx.select().from(invoicePaymentPlan).where(eq(invoicePaymentPlan.invoiceId, invoice.id)).orderBy(invoicePaymentPlan.installment);
       if (plan.length) {
@@ -36883,7 +36892,16 @@ paymentsRoute.post(
       }).onConflictDoNothing({ target: payments.idempotencyKey }).returning();
       if (!payment && idempotencyKey) {
         const [existing] = await tx.select().from(payments).where(eq(payments.idempotencyKey, idempotencyKey)).limit(1);
-        return { status: 200, body: existing ?? error64("IDEMPOTENCY_CONFLICT", "\u91CD\u8907\u4ED8\u6B3E\u3002") };
+        if (!existing) {
+          return { status: 409, body: error64("IDEMPOTENCY_CONFLICT", "\u91CD\u8907\u4ED8\u6B3E\u3002") };
+        }
+        if (existing.invoiceId !== invoice.id) {
+          return { status: 409, body: error64("IDEMPOTENCY_KEY_REUSED", "\u6B64 Idempotency-Key \u5DF2\u7528\u65BC\u5176\u4ED6\u767C\u7968\u3002") };
+        }
+        if (existing.idempotencyHash && existing.idempotencyHash !== idempotencyHash) {
+          return { status: 409, body: error64("IDEMPOTENCY_KEY_REUSED", "\u6B64 Idempotency-Key \u5DF2\u7528\u65BC\u4E0D\u540C\u4ED8\u6B3E\u5167\u5BB9\u3002") };
+        }
+        return { status: 200, body: existing };
       }
       if (!payment) return { status: 409, body: error64("PAYMENT_NOT_CREATED", "\u672A\u80FD\u5EFA\u7ACB\u4ED8\u6B3E\u3002") };
       if (parsed.data.confirm) {
@@ -37320,9 +37338,20 @@ workOrdersRoute.post(
       )
     );
     const remaining = order2.invoice.totalCents - Number(paid?.total ?? 0);
+    let blocked = false;
     await getDb().transaction(async (tx) => {
+      const [lockedInvoice] = await tx.select().from(invoices).where(eq(invoices.id, order2.invoice.id)).for("update");
+      if (!lockedInvoice || lockedInvoice.status === "refunded" || lockedInvoice.status === "voided") {
+        blocked = true;
+        return;
+      }
       await tx.update(workOrders).set({ status: "completed", completedAt: /* @__PURE__ */ new Date(), updatedAt: /* @__PURE__ */ new Date() }).where(eq(workOrders.id, order2.id));
-      await tx.update(invoices).set({ status: "completed", updatedAt: /* @__PURE__ */ new Date() }).where(eq(invoices.id, order2.invoice.id));
+      await tx.update(invoices).set({ status: "completed", updatedAt: /* @__PURE__ */ new Date() }).where(
+        and(
+          eq(invoices.id, order2.invoice.id),
+          sql`${invoices.status} not in ('refunded','voided')`
+        )
+      );
       await tx.insert(auditLogs).values({
         actorId: c2.get("user").id,
         action: "work_order_completed",
@@ -37351,6 +37380,9 @@ workOrdersRoute.post(
         }
       }
     });
+    if (blocked) {
+      return c2.json(error65("INVOICE_CLOSED", "\u9000\u6B3E\uFF0F\u9000\u8A02\u7684\u767C\u7968\u4E0D\u53EF\u5B8C\u6210\u5DE5\u7A0B\u3002"), 409);
+    }
     return c2.json(await orderDetail(order2.id));
   }
 );
@@ -37642,7 +37674,7 @@ var receiptsRoute = new Hono3();
 receiptsRoute.get(
   "/:id",
   requireAuth,
-  requireCapability("invoice.read"),
+  requireCapability("payment.read"),
   async (c2) => {
     const rows = await getDb().select({
       id: receipts.id,
@@ -38680,8 +38712,11 @@ cancellationsRoute.patch(
       );
     }
     const outcome = await getDb().transaction(async (tx) => {
-      const [current] = await tx.select({ case: cancellationCases, invoice: invoices }).from(cancellationCases).innerJoin(invoices, eq(cancellationCases.invoiceId, invoices.id)).where(eq(cancellationCases.id, c2.req.param("id"))).for("update");
-      if (!current) return { status: 404, body: error67("NOT_FOUND", "\u627E\u4E0D\u5230\u9000\u6B3E\u500B\u6848\u3002") };
+      const [currentCase] = await tx.select().from(cancellationCases).where(eq(cancellationCases.id, c2.req.param("id"))).for("update");
+      if (!currentCase) return { status: 404, body: error67("NOT_FOUND", "\u627E\u4E0D\u5230\u9000\u6B3E\u500B\u6848\u3002") };
+      const [invoice] = await tx.select().from(invoices).where(eq(invoices.id, currentCase.invoiceId)).for("update");
+      if (!invoice) return { status: 404, body: error67("NOT_FOUND", "\u627E\u4E0D\u5230\u767C\u7968\u3002") };
+      const current = { case: currentCase, invoice };
       if (current.case.status === "completed") {
         return { status: 409, body: error67("CASE_COMPLETED", "\u5DF2\u5B8C\u6210\u7684\u9000\u6B3E\u4E0D\u53EF\u4FEE\u6539\u3002") };
       }
@@ -38752,6 +38787,9 @@ cancellationsRoute.post(
       const [invoice] = await tx.select().from(invoices).where(eq(invoices.id, item.invoiceId)).for("update");
       if (!invoice) return { status: 404, body: error67("NOT_FOUND", "\u627E\u4E0D\u5230\u767C\u7968\u3002") };
       if (item.status === "completed") return { status: 409, body: error67("ALREADY_COMPLETED", "\u9000\u6B3E\u5DF2\u5B8C\u6210\u3002") };
+      if (invoice.status === "voided" || invoice.status === "refunded") {
+        return { status: 409, body: error67("INVOICE_CLOSED", "\u6B64\u767C\u7968\u5DF2\u95DC\u9589\uFF0C\u4E0D\u53EF\u518D\u5B8C\u6210\u9000\u6B3E\u3002") };
+      }
       if (item.refundAmountCents <= 0 || !item.bankName || !item.bankAccountName || !item.bankAccountNumber) {
         return { status: 422, body: error67("REFUND_INCOMPLETE", "\u8ACB\u5148\u586B\u5BEB\u9000\u6B3E\u91D1\u984D\u53CA\u9280\u884C\u8CC7\u6599\u3002") };
       }

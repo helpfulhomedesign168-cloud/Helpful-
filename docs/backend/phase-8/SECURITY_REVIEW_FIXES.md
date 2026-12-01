@@ -88,3 +88,28 @@ If duplicates exist, archive them and reconcile multiple completed refunds manua
 - R8 last-admin race (low)
 - R11 cancellation case reopen/archive workflow
 - M1-M19 medium findings
+
+## Third re-check follow-up (F1-F8)
+
+- **F1** Work order completion now locks the invoice inside the transaction, re-checks refunded/voided, and conditionally updates the invoice.
+- **F2** Idempotency conflict fallback re-checks invoice and request hash; cross-invoice/different payload returns 409.
+- **F3** Idempotency hash includes confirm, custody, cleared, notes, proofFileId, and actorId.
+- **F4** `GET /receipts/:id` now requires `payment.read`; admin_staff cannot read receipt/payment details.
+- **F5** Migration 0026/0027 are already applied to the shared DB; do not rewrite history. Deploy order must be `db:migrate` before the new API bundle. 0026 is redundant but retained because it is applied.
+- **F6** Cancellation PATCH uses explicit case → invoice locks, matching complete's lock order.
+- **F7** One-shot full payment now keeps invoice `paid` after work order creation.
+- **F8** Payment list response omits idempotencyKey/idempotencyHash.
+
+### Verification
+
+```text
+Idempotency same key, confirm toggle: 201 / 409 / 200
+Cross-invoice same key: 409
+Admin staff receipt: 403
+One-shot/full payment paid status: verified in prior run
+Concurrent refund+complete: invoice lock + conditional update
+```
+
+### Remaining product decision
+
+- F4 aggregate `validPaidCents` remains visible to `admin_staff` on invoice list/detail. If admin_staff must not see any payment totals, invoice API response fields and UI must be reduced; currently only the ledger/proofs are hidden.

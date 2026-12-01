@@ -171,13 +171,19 @@ cancellationsRoute.patch(
       );
     }
     const outcome = await getDb().transaction(async (tx) => {
-      const [current] = await tx
-        .select({ case: cancellationCases, invoice: invoices })
+      const [currentCase] = await tx
+        .select()
         .from(cancellationCases)
-        .innerJoin(invoices, eq(cancellationCases.invoiceId, invoices.id))
         .where(eq(cancellationCases.id, c.req.param("id")))
         .for("update");
-      if (!current) return { status: 404, body: error("NOT_FOUND", "找不到退款個案。") };
+      if (!currentCase) return { status: 404, body: error("NOT_FOUND", "找不到退款個案。") };
+      const [invoice] = await tx
+        .select()
+        .from(invoices)
+        .where(eq(invoices.id, currentCase.invoiceId))
+        .for("update");
+      if (!invoice) return { status: 404, body: error("NOT_FOUND", "找不到發票。") };
+      const current = { case: currentCase, invoice };
       if (current.case.status === "completed") {
         return { status: 409, body: error("CASE_COMPLETED", "已完成的退款不可修改。") };
       }
@@ -261,6 +267,9 @@ cancellationsRoute.post(
         .for("update");
       if (!invoice) return { status: 404, body: error("NOT_FOUND", "找不到發票。") };
       if (item.status === "completed") return { status: 409, body: error("ALREADY_COMPLETED", "退款已完成。") };
+      if (invoice.status === "voided" || invoice.status === "refunded") {
+        return { status: 409, body: error("INVOICE_CLOSED", "此發票已關閉，不可再完成退款。") };
+      }
       if (item.refundAmountCents <= 0 || !item.bankName || !item.bankAccountName || !item.bankAccountNumber) {
         return { status: 422, body: error("REFUND_INCOMPLETE", "請先填寫退款金額及銀行資料。") };
       }
