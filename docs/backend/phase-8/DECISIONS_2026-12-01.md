@@ -29,3 +29,11 @@ Limitation: grouping uses `salesName` text until `salesUserId`/`supervisorUserId
 - If `invoices.team` is null/invalid, Sales commission still applies.
 - Supervisor and Team B head commission are **not** calculated.
 - Accounting shows a missing-Team count so the gap is visible.
+
+## Implementation batch 2
+
+- **1C** Invoice line amount is server-authoritative (`quantity × unitPrice`). Admin/finance_supervisor may override only when `amountOverrideReason` is supplied.
+- **3A** Invoice detail returns `refundedCents` and `netPaidCents`; UI shows gross paid plus refunded/net.
+- **4A** If custom work is approved after payments started, an additional invoice is created with `isAdditional=true` and `parentInvoiceId` set; source invoice is unchanged.
+- **5A** Hard delete of services/contractors returns 409 `IN_USE` when referenced; service-category delete rejects categories containing services.
+- **6A** Invoice amend accepts `expectedVersion`; mismatch returns 409 `VERSION_CONFLICT`; edit UI sends current version.

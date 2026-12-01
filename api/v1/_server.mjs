@@ -34167,6 +34167,7 @@ var customWorkRequests = pgTable("custom_work_requests", {
   priceCents: integer("price_cents"),
   catalogServiceId: uuid("catalog_service_id").references(() => services.id),
   addedInvoiceLineId: uuid("added_invoice_line_id").references(() => invoiceLines.id, { onDelete: "set null" }),
+  additionalInvoiceId: uuid("additional_invoice_id").references(() => invoices.id, { onDelete: "set null" }),
   notes: text("notes"),
   requestedBy: uuid("requested_by").notNull().references(() => users.id),
   requestedAt: timestamp("requested_at", { withTimezone: true }).defaultNow().notNull(),
@@ -35349,11 +35350,18 @@ servicesRoute.delete(
   requireAuth,
   requireCapability("catalog.manage"),
   async (c2) => {
-    const [deleted] = await getDb().delete(services).where(eq(services.id, c2.req.param("id"))).returning({ id: services.id });
-    if (!deleted) {
-      return c2.json({ error: { code: "NOT_FOUND", message: "\u627E\u4E0D\u5230\u5DE5\u7A0B\u9805\u76EE\u3002" } }, 404);
+    try {
+      const [deleted] = await getDb().delete(services).where(eq(services.id, c2.req.param("id"))).returning({ id: services.id });
+      if (!deleted) {
+        return c2.json({ error: { code: "NOT_FOUND", message: "\u627E\u4E0D\u5230\u5DE5\u7A0B\u9805\u76EE\u3002" } }, 404);
+      }
+      return c2.json({ ok: true });
+    } catch (error68) {
+      if (error68.code === "23503") {
+        return c2.json({ error: { code: "IN_USE", message: "\u6B64\u5DE5\u7A0B\u9805\u76EE\u5DF2\u88AB\u4F7F\u7528\uFF0C\u4E0D\u53EF\u522A\u9664\u3002" } }, 409);
+      }
+      throw error68;
     }
-    return c2.json({ ok: true });
   }
 );
 var categorySchema = external_exports.object({
@@ -35392,6 +35400,13 @@ serviceCategoriesRoute.post(
     const parsed = deleteCategoriesSchema.safeParse(await c2.req.json().catch(() => null));
     if (!parsed.success) {
       return c2.json({ error: { code: "VALIDATION_ERROR", message: "\u5206\u985E\u8CC7\u6599\u4E0D\u6B63\u78BA\u3002" } }, 400);
+    }
+    const [used] = await getDb().select({ count: sql`count(*)::int` }).from(services).where(inArray(services.category, parsed.data.names));
+    if (Number(used?.count ?? 0) > 0) {
+      return c2.json(
+        { error: { code: "CATEGORY_IN_USE", message: "\u5206\u985E\u5167\u4ECD\u6709\u5DE5\u7A0B\u9805\u76EE\uFF0C\u4E0D\u53EF\u522A\u9664\u3002" } },
+        409
+      );
     }
     await getDb().transaction(async (tx) => {
       const deleted = await tx.delete(services).where(inArray(services.category, parsed.data.names)).returning({ id: services.id });
@@ -36141,6 +36156,7 @@ var lineSchema = external_exports.object({
   unit: external_exports.string().trim().min(1).max(40),
   unitPriceCents: external_exports.number().int().nonnegative(),
   amountCents: external_exports.number().int().nonnegative().optional(),
+  amountOverrideReason: external_exports.string().trim().max(300).optional(),
   productStyleText: external_exports.string().trim().max(500).optional()
 });
 var createSchema3 = external_exports.object({
@@ -36166,11 +36182,26 @@ var createSchema3 = external_exports.object({
   lines: external_exports.array(lineSchema).min(1).max(300)
 });
 var amendSchema = createSchema3.extend({
-  reason: external_exports.string().trim().min(3).max(500)
+  reason: external_exports.string().trim().min(3).max(500),
+  expectedVersion: external_exports.number().int().positive().optional()
 });
 var error63 = (code, message2) => ({
   error: { code, message: message2 }
 });
+function canOverrideLineAmount(role) {
+  return role === "admin" || role === "finance_supervisor";
+}
+function normalizeLineAmounts(lines, role) {
+  return lines.map((line2) => {
+    const computed = Math.round(line2.quantity * line2.unitPriceCents);
+    const requested = line2.amountCents;
+    const override = requested !== void 0 && requested !== computed && canOverrideLineAmount(role) && Boolean(line2.amountOverrideReason?.trim());
+    return {
+      ...line2,
+      amountCents: override ? requested : computed
+    };
+  });
+}
 var PLAN_DEFINITIONS = {
   "group-buy": [
     { label: "\u7B2C\u4E00\u671F\u8A02\u91D1", percentage: 50 },
@@ -36277,6 +36308,8 @@ async function invoiceDetail(id) {
   });
   const validPaidCents = validPayments.reduce((sum, payment) => sum + payment.amountCents, 0);
   const pendingPaidCents = pendingPayments.reduce((sum, payment) => sum + payment.amountCents, 0);
+  const [refunded] = await db.select({ total: sql`coalesce(sum(${cancellationCases.refundAmountCents}), 0)::int` }).from(cancellationCases).where(and(eq(cancellationCases.invoiceId, id), eq(cancellationCases.status, "completed")));
+  const refundedCents = Number(refunded?.total ?? 0);
   return {
     ...rows[0],
     version: {
@@ -36425,10 +36458,7 @@ invoicesRoute.post(
         422
       );
     }
-    const amounts = input2.lines.map((line2) => ({
-      ...line2,
-      amountCents: line2.amountCents ?? Math.round(line2.quantity * line2.unitPriceCents)
-    }));
+    const amounts = normalizeLineAmounts(input2.lines, c2.get("user").role);
     const totalCents = amounts.reduce((sum, line2) => sum + line2.amountCents, 0);
     if (totalCents <= 0) {
       return c2.json(error63("INVALID_TOTAL", "\u767C\u7968\u91D1\u984D\u5FC5\u9808\u5927\u65BC 0\u3002"), 422);
@@ -36538,10 +36568,7 @@ invoicesRoute.post(
         422
       );
     }
-    const amounts = input2.lines.map((line2) => ({
-      ...line2,
-      amountCents: line2.amountCents ?? Math.round(line2.quantity * line2.unitPriceCents)
-    }));
+    const amounts = normalizeLineAmounts(input2.lines, c2.get("user").role);
     const totalCents = amounts.reduce((sum, line2) => sum + line2.amountCents, 0);
     if (totalCents <= 0) {
       return c2.json(error63("INVALID_TOTAL", "\u767C\u7968\u91D1\u984D\u5FC5\u9808\u5927\u65BC 0\u3002"), 422);
@@ -38562,9 +38589,16 @@ contractorsRoute.delete(
   requireAuth,
   requireCapability("contractor.manage"),
   async (c2) => {
-    const [deleted] = await getDb().delete(contractors).where(eq(contractors.id, c2.req.param("id"))).returning({ id: contractors.id });
-    if (!deleted) return c2.json({ error: { code: "NOT_FOUND", message: "\u627E\u4E0D\u5230\u5E2B\u5085\u3002" } }, 404);
-    return c2.json({ ok: true });
+    try {
+      const [deleted] = await getDb().delete(contractors).where(eq(contractors.id, c2.req.param("id"))).returning({ id: contractors.id });
+      if (!deleted) return c2.json({ error: { code: "NOT_FOUND", message: "\u627E\u4E0D\u5230\u5E2B\u5085\u3002" } }, 404);
+      return c2.json({ ok: true });
+    } catch (error68) {
+      if (error68.code === "23503") {
+        return c2.json({ error: { code: "IN_USE", message: "\u6B64\u5E2B\u5085\u5DF2\u88AB\u5DE5\u7A0B\u5B89\u6392\u4F7F\u7528\uFF0C\u4E0D\u53EF\u522A\u9664\u3002" } }, 409);
+      }
+      throw error68;
+    }
   }
 );
 
@@ -39131,6 +39165,51 @@ function buildPlan(categories, totalCents) {
     return { installment: index + 1, label: row.label, percentage: row.percentage, amountCents, cumulativeCents: used };
   });
 }
+async function addAdditionalInvoice(tx, source, request, priceCents, actorId) {
+  const now2 = /* @__PURE__ */ new Date();
+  const period = `${String(now2.getFullYear()).slice(2)}${String(now2.getMonth() + 1).padStart(2, "0")}`;
+  const [sequence] = await tx.insert(numberSequences).values({ key: "invoice", period, nextValue: 2 }).onConflictDoUpdate({
+    target: [numberSequences.key, numberSequences.period],
+    set: { nextValue: sql`${numberSequences.nextValue} + 1` }
+  }).returning({ nextValue: numberSequences.nextValue });
+  const number5 = `DINV${period}${String(sequence.nextValue - 1).padStart(4, "0")}`;
+  const [invoice] = await tx.insert(invoices).values({
+    number: number5,
+    customerId: source.customerId,
+    status: "issued",
+    currentVersion: 1,
+    categories: source.categories,
+    salesName: source.salesName,
+    supervisorName: source.supervisorName,
+    discountRate: source.discountRate,
+    team: source.team,
+    isAdditional: true,
+    parentInvoiceId: source.id,
+    totalCents: priceCents,
+    validPaidCents: 0,
+    createdBy: actorId
+  }).returning();
+  const [version3] = await tx.insert(invoiceVersions).values({
+    invoiceId: invoice.id,
+    versionNo: 1,
+    reason: "\u81EA\u8A02\u5DE5\u7A0B\u5F8C\u52A0\u55AE",
+    createdBy: actorId,
+    snapshot: { parentInvoiceId: source.id, customWorkRequestId: request.id }
+  }).returning();
+  const [line2] = await tx.insert(invoiceLines).values({
+    versionId: version3.id,
+    name: `\u81EA\u8A02\uFF1A${request.description}`,
+    quantity: request.quantity,
+    unit: request.unit,
+    unitPriceCents: Math.round(priceCents / Number(request.quantity)),
+    amountCents: priceCents,
+    metadata: { customWorkRequestId: request.id }
+  }).returning();
+  await tx.insert(invoicePaymentPlan).values(
+    buildPlan(source.categories, priceCents).map((row) => ({ invoiceId: invoice.id, ...row }))
+  );
+  return { invoiceId: invoice.id, invoiceLineId: line2.id };
+}
 var customWorkRoute = new Hono3();
 async function resolveRequest(row) {
   let invoiceId = row.invoiceId;
@@ -39222,6 +39301,7 @@ customWorkRoute.patch(
         return { status: 409, body: { error: { code: "ALREADY_RESPONDED", message: "\u6B64\u7533\u8ACB\u5DF2\u8655\u7406\u3002" } } };
       }
       let addedInvoiceLineId = null;
+      let additionalInvoiceId = null;
       if (parsed.data.status === "approved" && request.invoiceId) {
         const priceCents = parsed.data.priceCents ?? 0;
         if (priceCents <= 0) {
@@ -39234,27 +39314,30 @@ customWorkRoute.patch(
         }
         const [paymentCount] = await tx.select({ count: sql`count(*)::int` }).from(payments).where(and(eq(payments.invoiceId, invoice.id), sql`${payments.status} in ('valid','pending')`));
         if (Number(paymentCount?.count ?? 0) > 0) {
-          return { status: 409, body: { error: { code: "INVOICE_PAYMENT_STARTED", message: "\u6B64\u767C\u7968\u5DF2\u958B\u59CB\u6536\u6B3E\uFF0C\u8ACB\u53E6\u958B\u5F8C\u52A0\u55AE\u52A0\u5165\u81EA\u8A02\u5DE5\u7A0B\u3002" } } };
-        }
-        const [version3] = await tx.select().from(invoiceVersions).where(and(eq(invoiceVersions.invoiceId, invoice.id), eq(invoiceVersions.versionNo, invoice.currentVersion))).limit(1);
-        if (!version3) return { status: 409, body: { error: { code: "INVOICE_VERSION_NOT_FOUND", message: "\u627E\u4E0D\u5230\u767C\u7968\u7248\u672C\u3002" } } };
-        const quantity = Number(request.quantity);
-        const [line2] = await tx.insert(invoiceLines).values({
-          versionId: version3.id,
-          name: `\u81EA\u8A02\uFF1A${request.description}`,
-          quantity: request.quantity,
-          unit: request.unit,
-          unitPriceCents: Math.round(priceCents / quantity),
-          amountCents: priceCents,
-          metadata: { customWorkRequestId: request.id }
-        }).returning();
-        addedInvoiceLineId = line2.id;
-        const newTotal = invoice.totalCents + priceCents;
-        await tx.update(invoices).set({ totalCents: newTotal, updatedAt: /* @__PURE__ */ new Date() }).where(eq(invoices.id, invoice.id));
-        const plan = await tx.select({ id: invoicePaymentPlan.id }).from(invoicePaymentPlan).where(eq(invoicePaymentPlan.invoiceId, invoice.id)).limit(1);
-        if (plan[0]) {
-          await tx.delete(invoicePaymentPlan).where(eq(invoicePaymentPlan.invoiceId, invoice.id));
-          await tx.insert(invoicePaymentPlan).values(buildPlan(invoice.categories, newTotal).map((row) => ({ invoiceId: invoice.id, ...row })));
+          const created = await addAdditionalInvoice(tx, invoice, request, priceCents, c2.get("user").id);
+          addedInvoiceLineId = created.invoiceLineId;
+          additionalInvoiceId = created.invoiceId;
+        } else {
+          const [version3] = await tx.select().from(invoiceVersions).where(and(eq(invoiceVersions.invoiceId, invoice.id), eq(invoiceVersions.versionNo, invoice.currentVersion))).limit(1);
+          if (!version3) return { status: 409, body: { error: { code: "INVOICE_VERSION_NOT_FOUND", message: "\u627E\u4E0D\u5230\u767C\u7968\u7248\u672C\u3002" } } };
+          const quantity = Number(request.quantity);
+          const [line2] = await tx.insert(invoiceLines).values({
+            versionId: version3.id,
+            name: `\u81EA\u8A02\uFF1A${request.description}`,
+            quantity: request.quantity,
+            unit: request.unit,
+            unitPriceCents: Math.round(priceCents / quantity),
+            amountCents: priceCents,
+            metadata: { customWorkRequestId: request.id }
+          }).returning();
+          addedInvoiceLineId = line2.id;
+          const newTotal = invoice.totalCents + priceCents;
+          await tx.update(invoices).set({ totalCents: newTotal, updatedAt: /* @__PURE__ */ new Date() }).where(eq(invoices.id, invoice.id));
+          const plan = await tx.select({ id: invoicePaymentPlan.id }).from(invoicePaymentPlan).where(eq(invoicePaymentPlan.invoiceId, invoice.id)).limit(1);
+          if (plan[0]) {
+            await tx.delete(invoicePaymentPlan).where(eq(invoicePaymentPlan.invoiceId, invoice.id));
+            await tx.insert(invoicePaymentPlan).values(buildPlan(invoice.categories, newTotal).map((row) => ({ invoiceId: invoice.id, ...row })));
+          }
         }
       }
       const [updated] = await tx.update(customWorkRequests).set({
@@ -39262,6 +39345,7 @@ customWorkRoute.patch(
         priceCents: parsed.data.priceCents,
         notes: parsed.data.notes,
         addedInvoiceLineId,
+        additionalInvoiceId,
         respondedBy: c2.get("user").id,
         respondedAt: /* @__PURE__ */ new Date()
       }).where(eq(customWorkRequests.id, request.id)).returning();
@@ -39270,7 +39354,7 @@ customWorkRoute.patch(
         action: "custom_work_responded",
         entityType: "custom_work_request",
         entityId: request.id,
-        after: { ...parsed.data, addedInvoiceLineId },
+        after: { ...parsed.data, addedInvoiceLineId, additionalInvoiceId },
         requestId: c2.get("requestId")
       });
       return { status: 200, body: updated };

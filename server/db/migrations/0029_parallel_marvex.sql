@@ -1,0 +1,2 @@
+ALTER TABLE "custom_work_requests" ADD COLUMN "additional_invoice_id" uuid;--> statement-breakpoint
+ALTER TABLE "custom_work_requests" ADD CONSTRAINT "custom_work_requests_additional_invoice_id_invoices_id_fk" FOREIGN KEY ("additional_invoice_id") REFERENCES "public"."invoices"("id") ON DELETE set null ON UPDATE no action;

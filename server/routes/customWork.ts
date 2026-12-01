@@ -10,6 +10,7 @@ import {
   invoicePaymentPlan,
   invoiceVersions,
   invoices,
+  numberSequences,
   payments,
   services,
   workOrders,
@@ -51,6 +52,71 @@ function buildPlan(categories: string[], totalCents: number) {
     used += amountCents;
     return { installment: index + 1, label: row.label, percentage: row.percentage, amountCents, cumulativeCents: used };
   });
+}
+
+async function addAdditionalInvoice(
+  tx: Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0],
+  source: typeof invoices.$inferSelect,
+  request: typeof customWorkRequests.$inferSelect,
+  priceCents: number,
+  actorId: string,
+) {
+  const now = new Date();
+  const period = `${String(now.getFullYear()).slice(2)}${String(now.getMonth() + 1).padStart(2, "0")}`;
+  const [sequence] = await tx
+    .insert(numberSequences)
+    .values({ key: "invoice", period, nextValue: 2 })
+    .onConflictDoUpdate({
+      target: [numberSequences.key, numberSequences.period],
+      set: { nextValue: sql`${numberSequences.nextValue} + 1` },
+    })
+    .returning({ nextValue: numberSequences.nextValue });
+  const number = `DINV${period}${String(sequence.nextValue - 1).padStart(4, "0")}`;
+  const [invoice] = await tx
+    .insert(invoices)
+    .values({
+      number,
+      customerId: source.customerId,
+      status: "issued",
+      currentVersion: 1,
+      categories: source.categories,
+      salesName: source.salesName,
+      supervisorName: source.supervisorName,
+      discountRate: source.discountRate,
+      team: source.team,
+      isAdditional: true,
+      parentInvoiceId: source.id,
+      totalCents: priceCents,
+      validPaidCents: 0,
+      createdBy: actorId,
+    })
+    .returning();
+  const [version] = await tx
+    .insert(invoiceVersions)
+    .values({
+      invoiceId: invoice.id,
+      versionNo: 1,
+      reason: "自訂工程後加單",
+      createdBy: actorId,
+      snapshot: { parentInvoiceId: source.id, customWorkRequestId: request.id },
+    })
+    .returning();
+  const [line] = await tx
+    .insert(invoiceLines)
+    .values({
+      versionId: version.id,
+      name: `自訂：${request.description}`,
+      quantity: request.quantity,
+      unit: request.unit,
+      unitPriceCents: Math.round(priceCents / Number(request.quantity)),
+      amountCents: priceCents,
+      metadata: { customWorkRequestId: request.id },
+    })
+    .returning();
+  await tx.insert(invoicePaymentPlan).values(
+    buildPlan(source.categories, priceCents).map((row) => ({ invoiceId: invoice.id, ...row })),
+  );
+  return { invoiceId: invoice.id, invoiceLineId: line.id };
 }
 
 export const customWorkRoute = new Hono<AppEnv>();
@@ -183,6 +249,7 @@ customWorkRoute.patch(
         return { status: 409, body: { error: { code: "ALREADY_RESPONDED", message: "此申請已處理。" } } };
       }
       let addedInvoiceLineId: string | null = null;
+      let additionalInvoiceId: string | null = null;
       if (parsed.data.status === "approved" && request.invoiceId) {
         const priceCents = parsed.data.priceCents ?? 0;
         if (priceCents <= 0) {
@@ -202,34 +269,37 @@ customWorkRoute.patch(
           .from(payments)
           .where(and(eq(payments.invoiceId, invoice.id), sql`${payments.status} in ('valid','pending')`));
         if (Number(paymentCount?.count ?? 0) > 0) {
-          return { status: 409, body: { error: { code: "INVOICE_PAYMENT_STARTED", message: "此發票已開始收款，請另開後加單加入自訂工程。" } } };
-        }
-        const [version] = await tx
-          .select()
-          .from(invoiceVersions)
-          .where(and(eq(invoiceVersions.invoiceId, invoice.id), eq(invoiceVersions.versionNo, invoice.currentVersion)))
-          .limit(1);
-        if (!version) return { status: 409, body: { error: { code: "INVOICE_VERSION_NOT_FOUND", message: "找不到發票版本。" } } };
-        const quantity = Number(request.quantity);
-        const [line] = await tx
-          .insert(invoiceLines)
-          .values({
-            versionId: version.id,
-            name: `自訂：${request.description}`,
-            quantity: request.quantity,
-            unit: request.unit,
-            unitPriceCents: Math.round(priceCents / quantity),
-            amountCents: priceCents,
-            metadata: { customWorkRequestId: request.id },
-          })
-          .returning();
-        addedInvoiceLineId = line.id;
-        const newTotal = invoice.totalCents + priceCents;
-        await tx.update(invoices).set({ totalCents: newTotal, updatedAt: new Date() }).where(eq(invoices.id, invoice.id));
-        const plan = await tx.select({ id: invoicePaymentPlan.id }).from(invoicePaymentPlan).where(eq(invoicePaymentPlan.invoiceId, invoice.id)).limit(1);
-        if (plan[0]) {
-          await tx.delete(invoicePaymentPlan).where(eq(invoicePaymentPlan.invoiceId, invoice.id));
-          await tx.insert(invoicePaymentPlan).values(buildPlan(invoice.categories, newTotal).map((row) => ({ invoiceId: invoice.id, ...row })));
+          const created = await addAdditionalInvoice(tx, invoice, request, priceCents, c.get("user").id);
+          addedInvoiceLineId = created.invoiceLineId;
+          additionalInvoiceId = created.invoiceId;
+        } else {
+          const [version] = await tx
+            .select()
+            .from(invoiceVersions)
+            .where(and(eq(invoiceVersions.invoiceId, invoice.id), eq(invoiceVersions.versionNo, invoice.currentVersion)))
+            .limit(1);
+          if (!version) return { status: 409, body: { error: { code: "INVOICE_VERSION_NOT_FOUND", message: "找不到發票版本。" } } };
+          const quantity = Number(request.quantity);
+          const [line] = await tx
+            .insert(invoiceLines)
+            .values({
+              versionId: version.id,
+              name: `自訂：${request.description}`,
+              quantity: request.quantity,
+              unit: request.unit,
+              unitPriceCents: Math.round(priceCents / quantity),
+              amountCents: priceCents,
+              metadata: { customWorkRequestId: request.id },
+            })
+            .returning();
+          addedInvoiceLineId = line.id;
+          const newTotal = invoice.totalCents + priceCents;
+          await tx.update(invoices).set({ totalCents: newTotal, updatedAt: new Date() }).where(eq(invoices.id, invoice.id));
+          const plan = await tx.select({ id: invoicePaymentPlan.id }).from(invoicePaymentPlan).where(eq(invoicePaymentPlan.invoiceId, invoice.id)).limit(1);
+          if (plan[0]) {
+            await tx.delete(invoicePaymentPlan).where(eq(invoicePaymentPlan.invoiceId, invoice.id));
+            await tx.insert(invoicePaymentPlan).values(buildPlan(invoice.categories, newTotal).map((row) => ({ invoiceId: invoice.id, ...row })));
+          }
         }
       }
       const [updated] = await tx
@@ -239,6 +309,7 @@ customWorkRoute.patch(
           priceCents: parsed.data.priceCents,
           notes: parsed.data.notes,
           addedInvoiceLineId,
+          additionalInvoiceId,
           respondedBy: c.get("user").id,
           respondedAt: new Date(),
         })
@@ -249,7 +320,7 @@ customWorkRoute.patch(
         action: "custom_work_responded",
         entityType: "custom_work_request",
         entityId: request.id,
-        after: { ...parsed.data, addedInvoiceLineId },
+        after: { ...parsed.data, addedInvoiceLineId, additionalInvoiceId },
         requestId: c.get("requestId"),
       });
       return { status: 200, body: updated };

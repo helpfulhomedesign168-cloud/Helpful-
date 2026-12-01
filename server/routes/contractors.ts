@@ -66,11 +66,18 @@ contractorsRoute.delete(
   requireAuth,
   requireCapability("contractor.manage"),
   async (c) => {
-    const [deleted] = await getDb()
-      .delete(contractors)
-      .where(eq(contractors.id, c.req.param("id")))
-      .returning({ id: contractors.id });
-    if (!deleted) return c.json({ error: { code: "NOT_FOUND", message: "找不到師傅。" } }, 404);
-    return c.json({ ok: true });
+    try {
+      const [deleted] = await getDb()
+        .delete(contractors)
+        .where(eq(contractors.id, c.req.param("id")))
+        .returning({ id: contractors.id });
+      if (!deleted) return c.json({ error: { code: "NOT_FOUND", message: "找不到師傅。" } }, 404);
+      return c.json({ ok: true });
+    } catch (error) {
+      if ((error as { code?: string }).code === "23503") {
+        return c.json({ error: { code: "IN_USE", message: "此師傅已被工程安排使用，不可刪除。" } }, 409);
+      }
+      throw error;
+    }
   },
 );

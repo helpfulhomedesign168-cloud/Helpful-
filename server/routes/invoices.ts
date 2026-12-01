@@ -5,6 +5,7 @@ import { z } from "zod";
 import { getDb } from "../db/client";
 import {
   auditLogs,
+  cancellationCases,
   customers,
   invoiceLines,
   invoicePaymentPlan,
@@ -29,6 +30,7 @@ const lineSchema = z.object({
   unit: z.string().trim().min(1).max(40),
   unitPriceCents: z.number().int().nonnegative(),
   amountCents: z.number().int().nonnegative().optional(),
+  amountOverrideReason: z.string().trim().max(300).optional(),
   productStyleText: z.string().trim().max(500).optional(),
 });
 
@@ -59,11 +61,35 @@ const createSchema = z.object({
 
 const amendSchema = createSchema.extend({
   reason: z.string().trim().min(3).max(500),
+  expectedVersion: z.number().int().positive().optional(),
 });
 
 const error = (code: string, message: string) => ({
   error: { code, message },
 });
+
+function canOverrideLineAmount(role: string) {
+  return role === "admin" || role === "finance_supervisor";
+}
+
+function normalizeLineAmounts(
+  lines: z.infer<typeof lineSchema>[],
+  role: string,
+) {
+  return lines.map((line) => {
+    const computed = Math.round(line.quantity * line.unitPriceCents);
+    const requested = line.amountCents;
+    const override =
+      requested !== undefined &&
+      requested !== computed &&
+      canOverrideLineAmount(role) &&
+      Boolean(line.amountOverrideReason?.trim());
+    return {
+      ...line,
+      amountCents: override ? requested : computed,
+    };
+  });
+}
 
 type Category = "self-pay" | "grant-80k" | "group-buy";
 const PLAN_DEFINITIONS: Record<Category, Array<{ label: string; percentage: number }>> = {
@@ -223,6 +249,11 @@ async function invoiceDetail(id: string) {
   });
   const validPaidCents = validPayments.reduce((sum, payment) => sum + payment.amountCents, 0);
   const pendingPaidCents = pendingPayments.reduce((sum, payment) => sum + payment.amountCents, 0);
+  const [refunded] = await db
+    .select({ total: sql<number>`coalesce(sum(${cancellationCases.refundAmountCents}), 0)::int` })
+    .from(cancellationCases)
+    .where(and(eq(cancellationCases.invoiceId, id), eq(cancellationCases.status, "completed")));
+  const refundedCents = Number(refunded?.total ?? 0);
   return {
     ...rows[0],
     version: {
@@ -405,11 +436,7 @@ invoicesRoute.post(
         422,
       );
     }
-    const amounts = input.lines.map((line) => ({
-      ...line,
-      amountCents:
-        line.amountCents ?? Math.round(line.quantity * line.unitPriceCents),
-    }));
+    const amounts = normalizeLineAmounts(input.lines, c.get("user").role);
     const totalCents = amounts.reduce((sum, line) => sum + line.amountCents, 0);
     if (totalCents <= 0) {
       return c.json(error("INVALID_TOTAL", "發票金額必須大於 0。"), 422);
@@ -542,11 +569,7 @@ invoicesRoute.post(
         422,
       );
     }
-    const amounts = input.lines.map((line) => ({
-      ...line,
-      amountCents:
-        line.amountCents ?? Math.round(line.quantity * line.unitPriceCents),
-    }));
+    const amounts = normalizeLineAmounts(input.lines, c.get("user").role);
     const totalCents = amounts.reduce((sum, line) => sum + line.amountCents, 0);
     if (totalCents <= 0) {
       return c.json(error("INVALID_TOTAL", "發票金額必須大於 0。"), 422);

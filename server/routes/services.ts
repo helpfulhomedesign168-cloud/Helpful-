@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { asc, eq, inArray } from "drizzle-orm";
+import { asc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "../db/client";
 import { auditLogs, serviceCategories, services } from "../db/schema";
@@ -69,14 +69,21 @@ servicesRoute.delete(
   requireAuth,
   requireCapability("catalog.manage"),
   async (c) => {
-    const [deleted] = await getDb()
-      .delete(services)
-      .where(eq(services.id, c.req.param("id")))
-      .returning({ id: services.id });
-    if (!deleted) {
-      return c.json({ error: { code: "NOT_FOUND", message: "找不到工程項目。" } }, 404);
+    try {
+      const [deleted] = await getDb()
+        .delete(services)
+        .where(eq(services.id, c.req.param("id")))
+        .returning({ id: services.id });
+      if (!deleted) {
+        return c.json({ error: { code: "NOT_FOUND", message: "找不到工程項目。" } }, 404);
+      }
+      return c.json({ ok: true });
+    } catch (error) {
+      if ((error as { code?: string }).code === "23503") {
+        return c.json({ error: { code: "IN_USE", message: "此工程項目已被使用，不可刪除。" } }, 409);
+      }
+      throw error;
     }
-    return c.json({ ok: true });
   },
 );
 
@@ -127,6 +134,16 @@ serviceCategoriesRoute.post(
     const parsed = deleteCategoriesSchema.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) {
       return c.json({ error: { code: "VALIDATION_ERROR", message: "分類資料不正確。" } }, 400);
+    }
+    const [used] = await getDb()
+      .select({ count: sql<number>`count(*)::int` })
+      .from(services)
+      .where(inArray(services.category, parsed.data.names));
+    if (Number(used?.count ?? 0) > 0) {
+      return c.json(
+        { error: { code: "CATEGORY_IN_USE", message: "分類內仍有工程項目，不可刪除。" } },
+        409,
+      );
     }
     await getDb().transaction(async (tx) => {
       const deleted = await tx

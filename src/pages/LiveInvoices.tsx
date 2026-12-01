@@ -344,7 +344,7 @@ export function LiveInvoiceDetail() {
       <div className="list-panel">
         <div className="invoice-summary-grid">
           <div><span>成交總額</span><strong>{money(invoice.totalCents / 100)}</strong></div>
-          <div><span>已核有效收款</span><strong>{money(invoice.validPaidCents / 100)} · {percent}%</strong></div>
+          <div><span>已核有效收款</span><strong>{money(invoice.validPaidCents / 100)} · {percent}%</strong>{(invoice.refundedCents ?? 0) > 0 && <small>已退款 {money((invoice.refundedCents ?? 0) / 100)} · 淨收 {money((invoice.netPaidCents ?? invoice.validPaidCents) / 100)}</small>}</div>
           <div><span>客戶</span><strong>{invoice.customer.name}</strong><small>{invoice.customer.phone}</small></div>
         </div>
         {invoice.paymentStatus && !invoice.paymentStatus.completed && <p className="release-gate-note">尚未收足：累計有效收款需達 {money(invoice.paymentStatus.csReleaseDueCents / 100)}（成交額50%）。核對付款後會自動建立工程單及通知CS。</p>}
