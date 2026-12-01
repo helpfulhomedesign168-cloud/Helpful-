@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "../db/client";
 import { auditLogs, files, users } from "../db/schema";
@@ -215,59 +215,52 @@ usersRoute.patch(
         400,
       );
     }
-    if (c.req.param("id") === c.get("user").id && parsed.data.active === false) {
-      return c.json(errorBody("SELF_DISABLE", "不可以停用自己的帳戶。"), 422);
-    }
-    const target = await getDb()
-      .select({ role: users.role, active: users.active })
-      .from(users)
-      .where(eq(users.id, c.req.param("id")))
-      .limit(1);
-    if (!target[0]) return c.json(errorBody("NOT_FOUND", "找不到用戶。"), 404);
-    const removesAdmin =
-      target[0].role === "admin" &&
-      (parsed.data.active === false || (parsed.data.role && parsed.data.role !== "admin"));
-    if (removesAdmin) {
-      const admins = await getDb()
-        .select({ id: users.id })
-        .from(users)
-        .where(and(eq(users.role, "admin"), eq(users.active, true)));
-      if (admins.length <= 1) {
-        return c.json(errorBody("LAST_ADMIN", "不可以停用或降級最後一個 admin。"), 422);
+    const outcome = await getDb().transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext('helpful-admin-users'))`);
+      if (c.req.param("id") === c.get("user").id && parsed.data.active === false) {
+        return { status: 422, body: errorBody("SELF_DISABLE", "不可以停用自己的帳戶。") };
       }
-    }
-    const current = await getDb()
-      .select()
-      .from(users)
-      .where(eq(users.id, c.req.param("id")))
-      .limit(1);
-    if (!current[0]) {
-      return c.json(
-        { error: { code: "NOT_FOUND", message: "找不到用戶。" } },
-        404,
-      );
-    }
-    const updated = await getDb()
-      .update(users)
-      .set({ ...parsed.data, updatedAt: new Date() })
-      .where(eq(users.id, c.req.param("id")))
-      .returning({
-        id: users.id,
-        email: users.email,
-        name: users.name,
-        role: users.role,
-        active: users.active,
+      const [target] = await tx
+        .select()
+        .from(users)
+        .where(eq(users.id, c.req.param("id")))
+        .for("update");
+      if (!target) return { status: 404, body: errorBody("NOT_FOUND", "找不到用戶。") };
+      const removesAdmin =
+        target.role === "admin" &&
+        (parsed.data.active === false || (parsed.data.role && parsed.data.role !== "admin"));
+      if (removesAdmin) {
+        const admins = await tx
+          .select({ id: users.id })
+          .from(users)
+          .where(and(eq(users.role, "admin"), eq(users.active, true)));
+        if (admins.length <= 1) {
+          return { status: 422, body: errorBody("LAST_ADMIN", "不可以停用或降級最後一個 admin。") };
+        }
+      }
+      const [updated] = await tx
+        .update(users)
+        .set({ ...parsed.data, updatedAt: new Date() })
+        .where(eq(users.id, c.req.param("id")))
+        .returning({
+          id: users.id,
+          email: users.email,
+          name: users.name,
+          role: users.role,
+          active: users.active,
+        });
+      await tx.insert(auditLogs).values({
+        actorId: c.get("user").id,
+        action: "user_updated",
+        entityType: "user",
+        entityId: c.req.param("id"),
+        before: { role: target.role, active: target.active },
+        after: parsed.data,
+        requestId: c.get("requestId"),
       });
-    await getDb().insert(auditLogs).values({
-      actorId: c.get("user").id,
-      action: "user_updated",
-      entityType: "user",
-      entityId: c.req.param("id"),
-      before: { role: current[0].role, active: current[0].active },
-      after: parsed.data,
-      requestId: c.get("requestId"),
+      return { status: 200, body: updated };
     });
-    return c.json(updated[0]);
+    return c.json(outcome.body as never, outcome.status as never);
   },
 );
 

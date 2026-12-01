@@ -14,7 +14,7 @@ const patchSchema = z.object({
 
 export const featureFlagsRoute = new Hono<AppEnv>();
 
-featureFlagsRoute.get("/", requireAuth, async (c) => {
+featureFlagsRoute.get("/", requireAuth, requireCapability("feature_flags.manage"), async (c) => {
   const rows = await getDb()
     .select()
     .from(featureFlags)

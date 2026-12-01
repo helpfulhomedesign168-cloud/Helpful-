@@ -35879,42 +35879,39 @@ usersRoute.patch(
         400
       );
     }
-    if (c2.req.param("id") === c2.get("user").id && parsed.data.active === false) {
-      return c2.json(errorBody2("SELF_DISABLE", "\u4E0D\u53EF\u4EE5\u505C\u7528\u81EA\u5DF1\u7684\u5E33\u6236\u3002"), 422);
-    }
-    const target = await getDb().select({ role: users.role, active: users.active }).from(users).where(eq(users.id, c2.req.param("id"))).limit(1);
-    if (!target[0]) return c2.json(errorBody2("NOT_FOUND", "\u627E\u4E0D\u5230\u7528\u6236\u3002"), 404);
-    const removesAdmin = target[0].role === "admin" && (parsed.data.active === false || parsed.data.role && parsed.data.role !== "admin");
-    if (removesAdmin) {
-      const admins = await getDb().select({ id: users.id }).from(users).where(and(eq(users.role, "admin"), eq(users.active, true)));
-      if (admins.length <= 1) {
-        return c2.json(errorBody2("LAST_ADMIN", "\u4E0D\u53EF\u4EE5\u505C\u7528\u6216\u964D\u7D1A\u6700\u5F8C\u4E00\u500B admin\u3002"), 422);
+    const outcome = await getDb().transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext('helpful-admin-users'))`);
+      if (c2.req.param("id") === c2.get("user").id && parsed.data.active === false) {
+        return { status: 422, body: errorBody2("SELF_DISABLE", "\u4E0D\u53EF\u4EE5\u505C\u7528\u81EA\u5DF1\u7684\u5E33\u6236\u3002") };
       }
-    }
-    const current = await getDb().select().from(users).where(eq(users.id, c2.req.param("id"))).limit(1);
-    if (!current[0]) {
-      return c2.json(
-        { error: { code: "NOT_FOUND", message: "\u627E\u4E0D\u5230\u7528\u6236\u3002" } },
-        404
-      );
-    }
-    const updated = await getDb().update(users).set({ ...parsed.data, updatedAt: /* @__PURE__ */ new Date() }).where(eq(users.id, c2.req.param("id"))).returning({
-      id: users.id,
-      email: users.email,
-      name: users.name,
-      role: users.role,
-      active: users.active
+      const [target] = await tx.select().from(users).where(eq(users.id, c2.req.param("id"))).for("update");
+      if (!target) return { status: 404, body: errorBody2("NOT_FOUND", "\u627E\u4E0D\u5230\u7528\u6236\u3002") };
+      const removesAdmin = target.role === "admin" && (parsed.data.active === false || parsed.data.role && parsed.data.role !== "admin");
+      if (removesAdmin) {
+        const admins = await tx.select({ id: users.id }).from(users).where(and(eq(users.role, "admin"), eq(users.active, true)));
+        if (admins.length <= 1) {
+          return { status: 422, body: errorBody2("LAST_ADMIN", "\u4E0D\u53EF\u4EE5\u505C\u7528\u6216\u964D\u7D1A\u6700\u5F8C\u4E00\u500B admin\u3002") };
+        }
+      }
+      const [updated] = await tx.update(users).set({ ...parsed.data, updatedAt: /* @__PURE__ */ new Date() }).where(eq(users.id, c2.req.param("id"))).returning({
+        id: users.id,
+        email: users.email,
+        name: users.name,
+        role: users.role,
+        active: users.active
+      });
+      await tx.insert(auditLogs).values({
+        actorId: c2.get("user").id,
+        action: "user_updated",
+        entityType: "user",
+        entityId: c2.req.param("id"),
+        before: { role: target.role, active: target.active },
+        after: parsed.data,
+        requestId: c2.get("requestId")
+      });
+      return { status: 200, body: updated };
     });
-    await getDb().insert(auditLogs).values({
-      actorId: c2.get("user").id,
-      action: "user_updated",
-      entityType: "user",
-      entityId: c2.req.param("id"),
-      before: { role: current[0].role, active: current[0].active },
-      after: parsed.data,
-      requestId: c2.get("requestId")
-    });
-    return c2.json(updated[0]);
+    return c2.json(outcome.body, outcome.status);
   }
 );
 usersRoute.post(
@@ -36025,7 +36022,7 @@ var patchSchema2 = external_exports.object({
   enabled: external_exports.boolean()
 });
 var featureFlagsRoute = new Hono3();
-featureFlagsRoute.get("/", requireAuth, async (c2) => {
+featureFlagsRoute.get("/", requireAuth, requireCapability("feature_flags.manage"), async (c2) => {
   const rows = await getDb().select().from(featureFlags).orderBy(asc(featureFlags.key));
   return c2.json(rows);
 });

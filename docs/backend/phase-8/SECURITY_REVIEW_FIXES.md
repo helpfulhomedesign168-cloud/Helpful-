@@ -149,3 +149,9 @@ Concurrent refund+complete: invoice lock + conditional update
 - **N5** Custom work `POST /:id/catalog` now requires `catalog.manage`.
 - **N6** Existing keyed payment with null hash returns 409 instead of replaying 200.
 - **N7** Commission reversals store integer `amountCents`.
+
+## Final hardening (R8/M18)
+
+- **R8** User role/active changes now run in a transaction under `pg_advisory_xact_lock('helpful-admin-users')`; last-admin check and update are serialized. Self-disable remains blocked.
+- **M18** `GET /feature-flags` now requires `feature_flags.manage` (admin), closing dormant-role access to flag state.
+- **M17** `user_grants` remains empty and intentionally unused; removing it is a product decision, not a security bug.
