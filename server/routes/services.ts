@@ -77,6 +77,13 @@ servicesRoute.delete(
       if (!deleted) {
         return c.json({ error: { code: "NOT_FOUND", message: "找不到工程項目。" } }, 404);
       }
+      await getDb().insert(auditLogs).values({
+        actorId: c.get("user").id,
+        action: "service_deleted",
+        entityType: "service",
+        entityId: deleted.id,
+        requestId: c.get("requestId"),
+      });
       return c.json({ ok: true });
     } catch (error) {
       if ((error as { code?: string }).code === "23503") {

@@ -1,6 +1,7 @@
 import {
   boolean,
   date,
+  index,
   integer,
   jsonb,
   numeric,
@@ -11,6 +12,7 @@ import {
   timestamp,
   uniqueIndex,
   uuid,
+  type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 import { ROLES } from "../roles";
 
@@ -87,7 +89,7 @@ export const users = pgTable("users", {
   emergencyPhone: text("emergency_phone"),
   bio: text("bio"),
   team: text("team"),
-  avatarFileId: uuid("avatar_file_id"),
+  avatarFileId: uuid("avatar_file_id").references((): AnyPgColumn => files.id, { onDelete: "set null" }),
   ...timestamps,
 });
 
@@ -148,7 +150,7 @@ export const invoices = pgTable("invoices", {
   discountRate: numeric("discount_rate", { precision: 5, scale: 4 }).default("1").notNull(),
   team: text("team"),
   isAdditional: boolean("is_additional").default(false).notNull(),
-  parentInvoiceId: uuid("parent_invoice_id"),
+  parentInvoiceId: uuid("parent_invoice_id").references((): AnyPgColumn => invoices.id, { onDelete: "set null" }),
   supervisorName: text("supervisor_name"),
   idempotencyKey: text("idempotency_key").unique(),
   grantApplicationNumber: text("grant_application_number"),

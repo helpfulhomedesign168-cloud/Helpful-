@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { asc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "../db/client";
-import { contractors } from "../db/schema";
+import { auditLogs, contractors } from "../db/schema";
 import type { AppEnv } from "../auth";
 import { requireAuth } from "../auth";
 import { requireCapability } from "../guards";
@@ -72,6 +72,13 @@ contractorsRoute.delete(
         .where(eq(contractors.id, c.req.param("id")))
         .returning({ id: contractors.id });
       if (!deleted) return c.json({ error: { code: "NOT_FOUND", message: "找不到師傅。" } }, 404);
+      await getDb().insert(auditLogs).values({
+        actorId: c.get("user").id,
+        action: "contractor_deleted",
+        entityType: "contractor",
+        entityId: deleted.id,
+        requestId: c.get("requestId"),
+      });
       return c.json({ ok: true });
     } catch (error) {
       if ((error as { code?: string }).code === "23503") {

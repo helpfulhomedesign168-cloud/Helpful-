@@ -334,6 +334,20 @@ paymentsRoute.post(
       if (Number(occupied?.total ?? 0) + parsed.data.amountCents > invoice.totalCents) {
         return { status: 422, body: error("PAYMENT_EXCEEDS_TOTAL", "付款金額超過發票總額。") };
       }
+      if (parsed.data.proofFileId) {
+        const [proof] = await tx
+          .select({ id: files.id })
+          .from(files)
+          .where(and(
+            eq(files.id, parsed.data.proofFileId),
+            eq(files.ownerType, "invoice"),
+            eq(files.ownerId, invoice.id),
+          ))
+          .limit(1);
+        if (!proof) {
+          return { status: 422, body: error("INVALID_PROOF", "付款證明不屬於此發票。") };
+        }
+      }
       const [version] = await tx
         .select()
         .from(invoiceVersions)

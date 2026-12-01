@@ -89,8 +89,8 @@ var handleParsingNestedValues = (form, key2, value2, state) => {
   let nestedForm = form;
   const keys = key2.split(".", 34);
   if (keys.length > 33) throwNestingLimitExceeded();
-  keys.forEach((key3, index) => {
-    if (index === keys.length - 1) nestedForm[key3] = value2;
+  keys.forEach((key3, index2) => {
+    if (index2 === keys.length - 1) nestedForm[key3] = value2;
     else {
       if (!nestedForm[key3] || typeof nestedForm[key3] !== "object" || Array.isArray(nestedForm[key3]) || nestedForm[key3] instanceof File) {
         if (state.count++ >= MAX_NESTED_OBJECTS) throwNestingLimitExceeded();
@@ -117,8 +117,8 @@ var splitRoutingPath = (routePath2) => {
 };
 var extractGroupsFromPath = (path) => {
   const groups = [];
-  path = path.replace(/\{[^}]+\}/g, (match2, index) => {
-    const mark = `@${index}`;
+  path = path.replace(/\{[^}]+\}/g, (match2, index2) => {
+    const mark = `@${index2}`;
     groups.push([mark, match2]);
     return mark;
   });
@@ -967,11 +967,11 @@ var Context = class {
 // node_modules/.pnpm/hono@4.13.21/node_modules/hono/dist/compose.js
 var compose = (middleware, onError, onNotFound) => {
   return (context4, next) => {
-    let index = -1;
+    let index2 = -1;
     return dispatch(0);
     async function dispatch(i) {
-      if (i <= index) throw new Error("next() called multiple times");
-      index = i;
+      if (i <= index2) throw new Error("next() called multiple times");
+      index2 = i;
       let res;
       let isError = false;
       let handler;
@@ -997,7 +997,7 @@ var compose = (middleware, onError, onNotFound) => {
 
 // node_modules/.pnpm/hono@4.13.21/node_modules/hono/dist/helper/route/index.js
 var matchedRoutes = (c2) => c2.req[GET_MATCH_RESULT][0].map(([[, route]]) => route);
-var routePath = (c2, index) => matchedRoutes(c2).at(index ?? c2.req.routeIndex)?.path ?? "";
+var routePath = (c2, index2) => matchedRoutes(c2).at(index2 ?? c2.req.routeIndex)?.path ?? "";
 
 // node_modules/.pnpm/hono@4.13.21/node_modules/hono/dist/router.js
 var METHODS = [
@@ -1018,9 +1018,9 @@ var COMPOSED_HANDLER = "__COMPOSED_HANDLER";
 
 // node_modules/.pnpm/hono@4.13.21/node_modules/hono/dist/utils/mount.js
 var countTrailingSlashes = (path) => {
-  let index = path.length;
-  while (index > 0 && path.charCodeAt(index - 1) === 47) index--;
-  return path.length - index;
+  let index2 = path.length;
+  while (index2 > 0 && path.charCodeAt(index2 - 1) === 47) index2--;
+  return path.length - index2;
 };
 var getPathPrefixLength = (c2, pathPrefix, routePath2) => {
   if (!/[:*]/.test(pathPrefix)) return pathPrefix.length;
@@ -1414,8 +1414,8 @@ function match(method, path) {
     if (staticMatch) return staticMatch;
     const match3 = path2.match(matcher[0]);
     if (!match3) return [[], emptyParam];
-    const index = match3.indexOf("", 1);
-    return [matcher[1][index], match3];
+    const index2 = match3.indexOf("", 1);
+    return [matcher[1][index2], match3];
   });
   this.match = match2;
   return match2(method, path);
@@ -1440,7 +1440,7 @@ var Node = class Node2 {
   #index;
   #varIndex;
   #children = createNullObject();
-  insert(tokens, index, paramMap, context4, keys) {
+  insert(tokens, index2, paramMap, context4, keys) {
     let node3 = this;
     for (let i = 0, len = tokens.length; i < len; i++) {
       const token = tokens[i];
@@ -1490,7 +1490,7 @@ var Node = class Node2 {
       node3 = nextNode;
     }
     if (node3.#index !== void 0) throw PATH_ERROR;
-    node3.#index = index;
+    node3.#index = index2;
   }
   buildRegExpStr() {
     const strList = Object.keys(this.#children).sort(compareKey).map((k) => {
@@ -1645,14 +1645,14 @@ var RegExpRouter = class {
     });
     const wildcards = Object.keys(own4).filter((p2) => endsWithWildcard(trie.paths[p2][2]));
     for (const path in trie.paths) {
-      const [index, , keys] = trie.paths[path];
+      const [index2, , keys] = trie.paths[path];
       const indexes = [...own4[path]];
       for (const p2 of wildcards) if (p2 !== path && covers(trie.paths[p2][2], keys)) indexes.push(...own4[p2]);
       const data = indexes.sort((a, b) => a - b).map((i) => entries[i]);
-      if (index === -1) {
+      if (index2 === -1) {
         const last = Math.max(-1, ...data.flatMap(([, map2]) => Object.values(map2)));
         staticMap[path] = [data, last === -1 ? emptyParam : path.match(regexp).slice(0, last + 1)];
-      } else handlerData[index] = data;
+      } else handlerData[index2] = data;
     }
     return [
       regexp,
@@ -3323,8 +3323,8 @@ function haveSameKeys(left, right) {
   if (leftKeys.length !== rightKeys.length) {
     return false;
   }
-  for (const [index, key2] of leftKeys.entries()) {
-    if (key2 !== rightKeys[index]) {
+  for (const [index2, key2] of leftKeys.entries()) {
+    if (key2 !== rightKeys[index2]) {
       return false;
     }
   }
@@ -7574,9 +7574,9 @@ function Connection(ready, options, events) {
     parts2.forEach((part3, j) => Query.prototype.resolve.call(part3, results[j]));
     query2.resolve(results);
   }
-  function skipped(error68, index) {
+  function skipped(error68, index2) {
     const x = copy(error68);
-    x.index = index;
+    x.index = index2;
     x.skipped = true;
     return x;
   }
@@ -10688,8 +10688,8 @@ var PgDialect = class {
       return void 0;
     }
     const joinsArray = [];
-    for (const [index, joinMeta] of joins.entries()) {
-      if (index === 0) {
+    for (const [index2, joinMeta] of joins.entries()) {
+      if (index2 === 0) {
         joinsArray.push(sql` `);
       }
       const table2 = joinMeta.table;
@@ -10716,7 +10716,7 @@ var PgDialect = class {
           sql`${sql.raw(joinMeta.joinType)} join${lateralSql} ${table2}${onSql}`
         );
       }
-      if (index < joins.length - 1) {
+      if (index2 < joins.length - 1) {
         joinsArray.push(sql` `);
       }
     }
@@ -17376,11 +17376,11 @@ function capSize(inst, size) {
 var arraySize = (input2) => Array.isArray(input2) ? input2.length : -1;
 var mapSize = (input2) => input2 instanceof Map ? input2.size : -1;
 var setSize = (input2) => input2 instanceof Set ? input2.size : -1;
-function handleArrayResult(result, final, index) {
+function handleArrayResult(result, final, index2) {
   if (result.issues.length) {
-    final.issues.push(...prefixIssues(index, result.issues));
+    final.issues.push(...prefixIssues(index2, result.issues));
   }
-  final.value[index] = result.value;
+  final.value[index2] = result.value;
 }
 var $ZodArray = /* @__PURE__ */ $constructor("$ZodArray", (inst, def) => {
   $ZodType.init(inst, def);
@@ -17992,14 +17992,14 @@ function mergeValues(a, b) {
       return { valid: false, mergeErrorPath: [] };
     }
     const newArray = [];
-    for (let index = 0; index < a.length; index++) {
-      const itemA = a[index];
-      const itemB = b[index];
+    for (let index2 = 0; index2 < a.length; index2++) {
+      const itemA = a[index2];
+      const itemB = b[index2];
       const sharedValue = mergeValues(itemA, itemB);
       if (!sharedValue.valid) {
         return {
           valid: false,
-          mergeErrorPath: [index, ...sharedValue.mergeErrorPath]
+          mergeErrorPath: [index2, ...sharedValue.mergeErrorPath]
         };
       }
       newArray.push(sharedValue.data);
@@ -18150,11 +18150,11 @@ function getTupleOptStart(items, key2) {
   }
   return 0;
 }
-function handleTupleResult(result, final, index) {
+function handleTupleResult(result, final, index2) {
   if (result.issues.length) {
-    final.issues.push(...prefixIssues(index, result.issues));
+    final.issues.push(...prefixIssues(index2, result.issues));
   }
-  final.value[index] = result.value;
+  final.value[index2] = result.value;
 }
 function handleTupleResults(itemResults, final, items, input2, optoutStart) {
   for (let i = 0; i < items.length; i++) {
@@ -32845,7 +32845,7 @@ function detectVersion(schema, defaultTarget) {
   return defaultTarget ?? "draft-2020-12";
 }
 function applyMinItems(items, minItems) {
-  return items.map((item, index) => index < minItems ? item : item.optional());
+  return items.map((item, index2) => index2 < minItems ? item : item.optional());
 }
 function decodeJSONPointerSegment(segment) {
   return segment.replace(/~1/g, "/").replace(/~0/g, "~");
@@ -33862,7 +33862,7 @@ var users = pgTable("users", {
   emergencyPhone: text("emergency_phone"),
   bio: text("bio"),
   team: text("team"),
-  avatarFileId: uuid("avatar_file_id"),
+  avatarFileId: uuid("avatar_file_id").references(() => files.id, { onDelete: "set null" }),
   ...timestamps
 });
 var userGrants = pgTable(
@@ -33914,7 +33914,7 @@ var invoices = pgTable("invoices", {
   discountRate: numeric("discount_rate", { precision: 5, scale: 4 }).default("1").notNull(),
   team: text("team"),
   isAdditional: boolean("is_additional").default(false).notNull(),
-  parentInvoiceId: uuid("parent_invoice_id"),
+  parentInvoiceId: uuid("parent_invoice_id").references(() => invoices.id, { onDelete: "set null" }),
   supervisorName: text("supervisor_name"),
   idempotencyKey: text("idempotency_key").unique(),
   grantApplicationNumber: text("grant_application_number"),
@@ -34842,7 +34842,7 @@ async function jwtVerify(jwt2, key2, options) {
 // node_modules/.pnpm/jose@6.2.18/node_modules/jose/dist/webapi/jwks/local.js
 function isUsableJWK(jwk, entry, alg, kid) {
   const { kty, key_ops: keyOps, ext, kid: jwkKid, alg: jwkAlg, use, crv } = jwk;
-  return (ext === void 0 || typeof ext == "boolean") && (keyOps === void 0 || Array.isArray(keyOps) && keyOps.every((operation, index) => typeof operation == "string" && keyOps.indexOf(operation) === index) && keyOps.includes("verify")) && entry.kty.includes(kty) && (kid === void 0 || typeof kid == "string" && kid === jwkKid) && (jwkAlg === void 0 ? kty !== "AKP" : alg === jwkAlg) && (use === void 0 || use === "sig") && (!entry.crv || crv === entry.crv);
+  return (ext === void 0 || typeof ext == "boolean") && (keyOps === void 0 || Array.isArray(keyOps) && keyOps.every((operation, index2) => typeof operation == "string" && keyOps.indexOf(operation) === index2) && keyOps.includes("verify")) && entry.kty.includes(kty) && (kid === void 0 || typeof kid == "string" && kid === jwkKid) && (jwkAlg === void 0 ? kty !== "AKP" : alg === jwkAlg) && (use === void 0 || use === "sig") && (!entry.crv || crv === entry.crv);
 }
 async function importWithAlgCache(cache2, jwk, entry) {
   const cached3 = cache2.get(jwk) || cache2.set(jwk, {}).get(jwk), { alg } = entry;
@@ -34875,7 +34875,7 @@ function createLocalJWKSet(jwks) {
     const { alg, kid } = { ...protectedHeader, ...token?.header }, entry = typeof alg == "string" ? JWS[alg] : void 0;
     if (!entry || entry.secret)
       throw new JOSENotSupported('Unsupported "alg" value for a JSON Web Key Set');
-    const candidates = snapshot.keys.filter((_, index) => isUsableJWK(metadata[index], entry, alg, kid)), { 0: jwk, length } = candidates;
+    const candidates = snapshot.keys.filter((_, index2) => isUsableJWK(metadata[index2], entry, alg, kid)), { 0: jwk, length } = candidates;
     if (!length)
       throw new JWKSNoMatchingKey();
     if (length !== 1) {
@@ -35355,6 +35355,13 @@ servicesRoute.delete(
       if (!deleted) {
         return c2.json({ error: { code: "NOT_FOUND", message: "\u627E\u4E0D\u5230\u5DE5\u7A0B\u9805\u76EE\u3002" } }, 404);
       }
+      await getDb().insert(auditLogs).values({
+        actorId: c2.get("user").id,
+        action: "service_deleted",
+        entityType: "service",
+        entityId: deleted.id,
+        requestId: c2.get("requestId")
+      });
       return c2.json({ ok: true });
     } catch (error68) {
       if (error68.code === "23503") {
@@ -36228,11 +36235,11 @@ function buildPaymentPlan(categories, totalCents) {
   const category = primaryInvoiceCategory(categories);
   const rows = PLAN_DEFINITIONS[category];
   let used = 0;
-  return rows.map((row, index) => {
-    const amountCents = index === rows.length - 1 ? totalCents - used : Math.round(totalCents * row.percentage / 100);
+  return rows.map((row, index2) => {
+    const amountCents = index2 === rows.length - 1 ? totalCents - used : Math.round(totalCents * row.percentage / 100);
     used += amountCents;
     return {
-      installment: index + 1,
+      installment: index2 + 1,
       label: row.label,
       percentage: row.percentage,
       amountCents,
@@ -36285,8 +36292,8 @@ async function invoiceDetail(id) {
   const invoiceReceipts = await db.select({ id: receipts.id, paymentId: receipts.paymentId }).from(receipts).innerJoin(payments, eq(receipts.paymentId, payments.id)).where(eq(payments.invoiceId, id));
   const validPayments = invoicePayments.filter((payment) => payment.status === "valid");
   const pendingPayments = invoicePayments.filter((payment) => payment.status === "pending");
-  const installments = plan.map((stage, index) => {
-    const priorPaid = plan.slice(0, index).every(
+  const installments = plan.map((stage, index2) => {
+    const priorPaid = plan.slice(0, index2).every(
       (prior) => validPayments.filter((payment) => payment.installment === prior.installment).reduce((sum, payment) => sum + payment.amountCents, 0) >= prior.amountCents
     );
     const received = validPayments.filter((payment) => payment.installment === stage.installment).reduce((sum, payment) => sum + payment.amountCents, 0);
@@ -36896,6 +36903,16 @@ paymentsRoute.post(
       );
       if (Number(occupied?.total ?? 0) + parsed.data.amountCents > invoice.totalCents) {
         return { status: 422, body: error64("PAYMENT_EXCEEDS_TOTAL", "\u4ED8\u6B3E\u91D1\u984D\u8D85\u904E\u767C\u7968\u7E3D\u984D\u3002") };
+      }
+      if (parsed.data.proofFileId) {
+        const [proof] = await tx.select({ id: files.id }).from(files).where(and(
+          eq(files.id, parsed.data.proofFileId),
+          eq(files.ownerType, "invoice"),
+          eq(files.ownerId, invoice.id)
+        )).limit(1);
+        if (!proof) {
+          return { status: 422, body: error64("INVALID_PROOF", "\u4ED8\u6B3E\u8B49\u660E\u4E0D\u5C6C\u65BC\u6B64\u767C\u7968\u3002") };
+        }
       }
       const [version3] = await tx.select().from(invoiceVersions).where(
         and(
@@ -38508,9 +38525,9 @@ reportsRoute.get(
     const collectedCents = sum("collectedCents");
     const expensesCents = sum("expensesCents");
     const commissionsCents = sum("commissionCents");
-    const trend = Array.from({ length: 6 }, (_, index) => {
+    const trend = Array.from({ length: 6 }, (_, index2) => {
       const [year, value2] = month.split("-").map(Number);
-      const date6 = new Date(Date.UTC(year, value2 - 1 - (5 - index), 1));
+      const date6 = new Date(Date.UTC(year, value2 - 1 - (5 - index2), 1));
       const key2 = `${date6.getUTCFullYear()}-${String(date6.getUTCMonth() + 1).padStart(2, "0")}`;
       const rows = monthInvoices.filter((invoice) => invoice.createdAt.toISOString().slice(0, 7) === key2);
       const revenue = rows.reduce((total, invoice) => total + invoice.totalCents, 0);
@@ -38592,6 +38609,13 @@ contractorsRoute.delete(
     try {
       const [deleted] = await getDb().delete(contractors).where(eq(contractors.id, c2.req.param("id"))).returning({ id: contractors.id });
       if (!deleted) return c2.json({ error: { code: "NOT_FOUND", message: "\u627E\u4E0D\u5230\u5E2B\u5085\u3002" } }, 404);
+      await getDb().insert(auditLogs).values({
+        actorId: c2.get("user").id,
+        action: "contractor_deleted",
+        entityType: "contractor",
+        entityId: deleted.id,
+        requestId: c2.get("requestId")
+      });
       return c2.json({ ok: true });
     } catch (error68) {
       if (error68.code === "23503") {
@@ -39159,10 +39183,10 @@ function buildPlan(categories, totalCents) {
   const category = categories.includes("grant-80k") ? "grant-80k" : categories.includes("group-buy") ? "group-buy" : "self-pay";
   const rows = PLAN_DEFINITIONS2[category];
   let used = 0;
-  return rows.map((row, index) => {
-    const amountCents = index === rows.length - 1 ? totalCents - used : Math.round(totalCents * row.percentage / 100);
+  return rows.map((row, index2) => {
+    const amountCents = index2 === rows.length - 1 ? totalCents - used : Math.round(totalCents * row.percentage / 100);
     used += amountCents;
-    return { installment: index + 1, label: row.label, percentage: row.percentage, amountCents, cumulativeCents: used };
+    return { installment: index2 + 1, label: row.label, percentage: row.percentage, amountCents, cumulativeCents: used };
   });
 }
 async function addAdditionalInvoice(tx, source, request, priceCents, actorId) {
@@ -39462,6 +39486,25 @@ app.notFound(
   )
 );
 app.onError((error68, c2) => {
+  const code = error68.code;
+  if (code === "22P02") {
+    return c2.json(
+      { error: { code: "INVALID_ID", message: "ID \u683C\u5F0F\u4E0D\u6B63\u78BA\u3002" }, request_id: c2.get("requestId") },
+      400
+    );
+  }
+  if (code === "23503") {
+    return c2.json(
+      { error: { code: "IN_USE", message: "\u6B64\u8CC7\u6599\u4ECD\u88AB\u5176\u4ED6\u8A18\u9304\u4F7F\u7528\uFF0C\u4E0D\u53EF\u522A\u9664\u3002" }, request_id: c2.get("requestId") },
+      409
+    );
+  }
+  if (code === "23505") {
+    return c2.json(
+      { error: { code: "CONFLICT", message: "\u8CC7\u6599\u5DF2\u5B58\u5728\u6216\u91CD\u8907\u3002" }, request_id: c2.get("requestId") },
+      409
+    );
+  }
   console.error(error68);
   return c2.json(
     {

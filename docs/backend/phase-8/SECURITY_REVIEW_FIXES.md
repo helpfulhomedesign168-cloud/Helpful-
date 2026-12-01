@@ -127,3 +127,13 @@ Concurrent refund+complete: invoice lock + conditional update
 - M12: JWKS is cached per URL instead of rebuilt per request.
 - M15: accounting 6-month trend now queries the full 6-month range.
 - M19: CS custom work list/create restricted to owned work orders.
+
+## Hardening batch (2026-12-01)
+
+- M13: global Postgres error mapping for invalid UUID (`22P02` → 400), FK conflict (`23503` → 409), unique conflict (`23505` → 409).
+- M14: payment `proofFileId` must belong to the same invoice (`files.ownerType='invoice'`, `ownerId=invoice.id`).
+- M10/M9: service/contractor deletes write audit; service-category deletion rejects non-empty categories.
+- M6: added self-FK `invoices.parent_invoice_id` and `users.avatar_file_id → files.id` after verifying zero orphans.
+- M7 indexes: pending.
+- R8 last-admin race: pending.
+- M17 user_grants: table intentionally left unused pending decision.

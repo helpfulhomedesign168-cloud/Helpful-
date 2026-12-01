@@ -75,6 +75,25 @@ app.notFound((c) =>
 );
 
 app.onError((error, c) => {
+  const code = (error as { code?: string }).code;
+  if (code === "22P02") {
+    return c.json(
+      { error: { code: "INVALID_ID", message: "ID 格式不正確。" }, request_id: c.get("requestId") },
+      400,
+    );
+  }
+  if (code === "23503") {
+    return c.json(
+      { error: { code: "IN_USE", message: "此資料仍被其他記錄使用，不可刪除。" }, request_id: c.get("requestId") },
+      409,
+    );
+  }
+  if (code === "23505") {
+    return c.json(
+      { error: { code: "CONFLICT", message: "資料已存在或重複。" }, request_id: c.get("requestId") },
+      409,
+    );
+  }
   console.error(error);
   return c.json(
     {
