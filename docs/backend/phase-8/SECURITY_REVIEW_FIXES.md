@@ -182,3 +182,12 @@ Concurrent refund+complete: invoice lock + conditional update
 - Added `invoice_lines.sort_order` with migration 0032 and backfill; new versions copy order and append custom work last.
 - Migration 0033 backfills legacy `commissionReversals.amount` (dollars) to `amountCents` (integer) while retaining `amount` for compatibility.
 - Reopened cancellation displays prior commission reversals with a historical label.
+
+## Round 7 decisions/tests
+
+- N1-P (B): invoice-only custom work limited to invoice_clerk/admin_staff/admin; cs_supervisor uses work orders; self-approval blocked.
+- N8-P (A): completed invoices are immutable; custom work creates an additional invoice.
+- Legacy commission reversals are normalised at read time and backfilled by migration 0033.
+- `invoice_lines.sort_order` (migration 0032) preserves order across custom-work versions.
+- Added `tests/security-regression.test.ts` covering line authority, additional-invoice decision, and legacy commission normalisation.
+- Existing manual integration checks: custom-work version bump + base lines, stale amendment 409, self-approval 403, admin approval 200.

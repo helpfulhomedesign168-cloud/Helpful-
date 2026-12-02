@@ -17,6 +17,7 @@ import {
 } from "../db/schema";
 import type { AppEnv } from "../auth";
 import { requireAuth } from "../auth";
+import { needsAdditionalInvoice } from "../customWorkDecision";
 import { hasCapability } from "../permissions";
 import { requireCapability } from "../guards";
 
@@ -196,8 +197,14 @@ customWorkRoute.post(
       workOrderId = order.id;
       invoiceId = order.invoiceId;
     }
-    if (!workOrderId && c.get("user").role === "cs") {
-      return c.json({ error: { code: "FORBIDDEN", message: "CS 只可經工程單提交自訂工程。" } }, 403);
+    if (
+      !workOrderId &&
+      !["invoice_clerk", "admin_staff", "admin"].includes(c.get("user").role)
+    ) {
+      return c.json(
+        { error: { code: "FORBIDDEN", message: "只有開單／行政角色可以直接用 Invoice 提交自訂工程。" } },
+        403,
+      );
     }
     if (invoiceId) {
       const [invoice] = await getDb()
@@ -293,7 +300,7 @@ customWorkRoute.patch(
           .select({ count: sql<number>`count(*)::int` })
           .from(payments)
           .where(and(eq(payments.invoiceId, invoice.id), sql`${payments.status} in ('valid','pending')`));
-        if (Number(paymentCount?.count ?? 0) > 0) {
+        if (needsAdditionalInvoice(invoice.status, Number(paymentCount?.count ?? 0) > 0)) {
           const created = await addAdditionalInvoice(tx, invoice, request, priceCents, c.get("user").id);
           addedInvoiceLineId = created.invoiceLineId;
           additionalInvoiceId = created.invoiceId;

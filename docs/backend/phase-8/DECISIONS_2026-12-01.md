@@ -44,3 +44,12 @@ Limitation: grouping uses `salesName` text until `salesUserId`/`supervisorUserId
 - Backend returns `403 SELF_APPROVAL_FORBIDDEN`.
 - UI disables the approve button for the requester; rejection remains allowed.
 - Another authorized approver (cs_supervisor/admin) can approve.
+
+## N1-P decision (B)
+
+Invoice-only custom work is restricted to `invoice_clerk`, `admin_staff`, and `admin`.
+`cs_supervisor` must use a work-order-linked request. Self-approval remains blocked for all roles.
+
+## N8-P decision (A)
+
+A `completed` invoice is immutable for custom-work mutations. Even with no valid/pending payments, approval creates a separate additional invoice linked by `parentInvoiceId`; the completed source invoice is unchanged.

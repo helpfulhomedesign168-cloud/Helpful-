@@ -47,3 +47,21 @@ export function commissionTotalCents(
     0,
   );
 }
+
+export type CommissionReversalLike = {
+  amount?: number;
+  amountCents?: number;
+  [key: string]: unknown;
+};
+
+export function normalizeCommissionReversals(
+  reversals: CommissionReversalLike[] | null | undefined,
+) {
+  return (reversals ?? []).map((item) => {
+    if (typeof item.amountCents === "number") return item;
+    if (typeof item.amount === "number") {
+      return { ...item, amountCents: Math.round(item.amount * 100) };
+    }
+    return item;
+  });
+}

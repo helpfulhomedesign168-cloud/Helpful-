@@ -36159,6 +36159,25 @@ authRoute.post("/refresh", async (c2) => {
   return c2.json(session);
 });
 
+// server/invoiceAmounts.ts
+function canOverrideLineAmount(role) {
+  return role === "admin" || role === "finance_supervisor";
+}
+function normalizeLineAmounts(lines, role) {
+  return lines.map((line2) => {
+    const computed = Math.round(line2.quantity * line2.unitPriceCents);
+    const requested = line2.amountCents;
+    const override = requested !== void 0 && requested !== computed && canOverrideLineAmount(role) && Boolean(line2.amountOverrideReason?.trim());
+    return {
+      ...line2,
+      amountCents: override ? requested : computed,
+      _overrideApplied: override,
+      _computedAmountCents: computed,
+      _requestedAmountCents: requested ?? null
+    };
+  });
+}
+
 // server/routes/invoices.ts
 var categorySchema2 = external_exports.enum(["self-pay", "grant-80k", "group-buy"]);
 var lineSchema = external_exports.object({
@@ -36205,23 +36224,6 @@ var VersionConflictError = class extends Error {
 };
 var InvoiceLockedError = class extends Error {
 };
-function canOverrideLineAmount(role) {
-  return role === "admin" || role === "finance_supervisor";
-}
-function normalizeLineAmounts(lines, role) {
-  return lines.map((line2) => {
-    const computed = Math.round(line2.quantity * line2.unitPriceCents);
-    const requested = line2.amountCents;
-    const override = requested !== void 0 && requested !== computed && canOverrideLineAmount(role) && Boolean(line2.amountOverrideReason?.trim());
-    return {
-      ...line2,
-      amountCents: override ? requested : computed,
-      _overrideApplied: override,
-      _computedAmountCents: computed,
-      _requestedAmountCents: requested ?? null
-    };
-  });
-}
 var PLAN_DEFINITIONS = {
   "group-buy": [
     { label: "\u7B2C\u4E00\u671F\u8A02\u91D1", percentage: 50 },
@@ -38397,6 +38399,15 @@ function commissionTotalCents(invoice, headName) {
     0
   );
 }
+function normalizeCommissionReversals(reversals) {
+  return (reversals ?? []).map((item) => {
+    if (typeof item.amountCents === "number") return item;
+    if (typeof item.amount === "number") {
+      return { ...item, amountCents: Math.round(item.amount * 100) };
+    }
+    return item;
+  });
+}
 
 // server/routes/reports.ts
 var reportsRoute = new Hono3();
@@ -38836,6 +38847,10 @@ cancellationsRoute.get(
     };
     return c2.json({
       ...rows[0],
+      case: {
+        ...rows[0].case,
+        commissionReversals: normalizeCommissionReversals(rows[0].case.commissionReversals)
+      },
       creditNote: await filesById(rows[0].case.creditNoteFileId),
       signedCreditNote: await filesById(rows[0].case.signedCreditNoteFileId),
       transferProof: await filesById(rows[0].case.transferProofFileId)
@@ -39242,6 +39257,11 @@ productStylesRoute.post(
   }
 );
 
+// server/customWorkDecision.ts
+function needsAdditionalInvoice(invoiceStatus, hasPayments) {
+  return hasPayments || invoiceStatus === "completed";
+}
+
 // server/routes/customWork.ts
 var createSchema5 = external_exports.object({
   workOrderId: external_exports.string().uuid().optional(),
@@ -39372,8 +39392,11 @@ customWorkRoute.post(
       workOrderId = order2.id;
       invoiceId = order2.invoiceId;
     }
-    if (!workOrderId && c2.get("user").role === "cs") {
-      return c2.json({ error: { code: "FORBIDDEN", message: "CS \u53EA\u53EF\u7D93\u5DE5\u7A0B\u55AE\u63D0\u4EA4\u81EA\u8A02\u5DE5\u7A0B\u3002" } }, 403);
+    if (!workOrderId && !["invoice_clerk", "admin_staff", "admin"].includes(c2.get("user").role)) {
+      return c2.json(
+        { error: { code: "FORBIDDEN", message: "\u53EA\u6709\u958B\u55AE\uFF0F\u884C\u653F\u89D2\u8272\u53EF\u4EE5\u76F4\u63A5\u7528 Invoice \u63D0\u4EA4\u81EA\u8A02\u5DE5\u7A0B\u3002" } },
+        403
+      );
     }
     if (invoiceId) {
       const [invoice] = await getDb().select({ id: invoices.id }).from(invoices).where(eq(invoices.id, invoiceId)).limit(1);
@@ -39438,7 +39461,7 @@ customWorkRoute.patch(
           return { status: 409, body: { error: { code: "INVOICE_CLOSED", message: "\u5DF2\u95DC\u9589\u7684\u767C\u7968\u4E0D\u53EF\u52A0\u5165\u81EA\u8A02\u5DE5\u7A0B\u3002" } } };
         }
         const [paymentCount] = await tx.select({ count: sql`count(*)::int` }).from(payments).where(and(eq(payments.invoiceId, invoice.id), sql`${payments.status} in ('valid','pending')`));
-        if (Number(paymentCount?.count ?? 0) > 0) {
+        if (needsAdditionalInvoice(invoice.status, Number(paymentCount?.count ?? 0) > 0)) {
           const created = await addAdditionalInvoice(tx, invoice, request, priceCents, c2.get("user").id);
           addedInvoiceLineId = created.invoiceLineId;
           additionalInvoiceId = created.invoiceId;

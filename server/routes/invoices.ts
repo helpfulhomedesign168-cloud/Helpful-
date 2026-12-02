@@ -16,6 +16,7 @@ import {
   receipts,
   workOrders,
 } from "../db/schema";
+import { normalizeLineAmounts } from "../invoiceAmounts";
 import type { AppEnv } from "../auth";
 import { requireAuth } from "../auth";
 import { requireCapability } from "../guards";
@@ -70,32 +71,6 @@ const error = (code: string, message: string) => ({
 
 class VersionConflictError extends Error {}
 class InvoiceLockedError extends Error {}
-
-function canOverrideLineAmount(role: string) {
-  return role === "admin" || role === "finance_supervisor";
-}
-
-function normalizeLineAmounts(
-  lines: z.infer<typeof lineSchema>[],
-  role: string,
-) {
-  return lines.map((line) => {
-    const computed = Math.round(line.quantity * line.unitPriceCents);
-    const requested = line.amountCents;
-    const override =
-      requested !== undefined &&
-      requested !== computed &&
-      canOverrideLineAmount(role) &&
-      Boolean(line.amountOverrideReason?.trim());
-    return {
-      ...line,
-      amountCents: override ? requested : computed,
-      _overrideApplied: override,
-      _computedAmountCents: computed,
-      _requestedAmountCents: requested ?? null,
-    };
-  });
-}
 
 type Category = "self-pay" | "grant-80k" | "group-buy";
 const PLAN_DEFINITIONS: Record<Category, Array<{ label: string; percentage: number }>> = {

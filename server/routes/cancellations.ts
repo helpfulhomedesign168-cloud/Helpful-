@@ -4,7 +4,7 @@ import { z } from "zod";
 import { getDb } from "../db/client";
 import { auditLogs, cancellationCases, customers, files, invoices, users } from "../db/schema";
 import { signedCancellationProof, uploadCancellationProof } from "../storage";
-import { commissionShares } from "../commission";
+import { commissionShares, normalizeCommissionReversals } from "../commission";
 import type { AppEnv } from "../auth";
 import { requireAuth } from "../auth";
 import { requireCapability } from "../guards";
@@ -96,6 +96,10 @@ cancellationsRoute.get(
     };
     return c.json({
       ...rows[0],
+      case: {
+        ...rows[0].case,
+        commissionReversals: normalizeCommissionReversals(rows[0].case.commissionReversals),
+      },
       creditNote: await filesById(rows[0].case.creditNoteFileId),
       signedCreditNote: await filesById(rows[0].case.signedCreditNoteFileId),
       transferProof: await filesById(rows[0].case.transferProofFileId),
