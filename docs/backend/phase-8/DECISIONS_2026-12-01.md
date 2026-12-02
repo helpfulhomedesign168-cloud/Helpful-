@@ -53,3 +53,9 @@ Invoice-only custom work is restricted to `invoice_clerk`, `admin_staff`, and `a
 ## N8-P decision (A)
 
 A `completed` invoice is immutable for custom-work mutations. Even with no valid/pending payments, approval creates a separate additional invoice linked by `parentInvoiceId`; the completed source invoice is unchanged.
+
+## Cutover decisions (2026-12-02)
+
+- **1A**: disposable test DB will be provided before automated concurrency integration tests.
+- **2C**: Supabase Auth rate limits are not configured for now; accepted risk documented in `CUTOVER_2026-12-02.md`.
+- **3A**: production cutover approved; migrations, deployment, and read-only smoke test completed.
