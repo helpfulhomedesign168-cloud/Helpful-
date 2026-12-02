@@ -33968,6 +33968,7 @@ var invoiceLines = pgTable("invoice_lines", {
   unit: text("unit").notNull(),
   unitPriceCents: integer("unit_price_cents").notNull(),
   amountCents: integer("amount_cents").notNull(),
+  sortOrder: integer("sort_order").default(0).notNull(),
   productStyleText: text("product_style_text"),
   costSnapshot: jsonb("cost_snapshot").$type(),
   metadata: jsonb("metadata").$type()
@@ -36298,7 +36299,7 @@ async function invoiceDetail(id) {
   ).limit(1);
   const version3 = versionRows[0];
   if (!version3) return null;
-  const lines = await db.select().from(invoiceLines).where(eq(invoiceLines.versionId, version3.id)).orderBy(invoiceLines.id);
+  const lines = await db.select().from(invoiceLines).where(eq(invoiceLines.versionId, version3.id)).orderBy(invoiceLines.sortOrder, invoiceLines.id);
   const plan = await db.select().from(invoicePaymentPlan).where(eq(invoicePaymentPlan.invoiceId, id)).orderBy(invoicePaymentPlan.installment);
   const invoicePayments = await db.select().from(payments).where(eq(payments.invoiceId, id)).orderBy(payments.installment);
   const invoiceReceipts = await db.select({ id: receipts.id, paymentId: receipts.paymentId }).from(receipts).innerJoin(payments, eq(receipts.paymentId, payments.id)).where(eq(payments.invoiceId, id));
@@ -36544,7 +36545,7 @@ invoicesRoute.post(
           }
         }).returning({ id: invoiceVersions.id });
         await tx.insert(invoiceLines).values(
-          amounts.map((line2) => ({
+          amounts.map((line2, index2) => ({
             versionId: version3[0].id,
             serviceId: line2.serviceId,
             name: line2.name,
@@ -36553,6 +36554,7 @@ invoicesRoute.post(
             unit: line2.unit,
             unitPriceCents: line2.unitPriceCents,
             amountCents: line2.amountCents,
+            sortOrder: index2,
             productStyleText: line2.productStyleText ?? null,
             metadata: line2._overrideApplied ? {
               amountOverrideReason: line2.amountOverrideReason,
@@ -36716,7 +36718,7 @@ invoicesRoute.post(
         }
       }).returning({ id: invoiceVersions.id });
       await tx.insert(invoiceLines).values(
-        amounts.map((line2) => ({
+        amounts.map((line2, index2) => ({
           versionId: version3[0].id,
           serviceId: line2.serviceId,
           name: line2.name,
@@ -36725,6 +36727,7 @@ invoicesRoute.post(
           unit: line2.unit,
           unitPriceCents: line2.unitPriceCents,
           amountCents: line2.amountCents,
+          sortOrder: index2,
           productStyleText: line2.productStyleText ?? null,
           metadata: line2._overrideApplied ? {
             amountOverrideReason: line2.amountOverrideReason,
@@ -39308,6 +39311,7 @@ async function addAdditionalInvoice(tx, source, request, priceCents, actorId) {
     unit: request.unit,
     unitPriceCents: Math.round(priceCents / Number(request.quantity)),
     amountCents: priceCents,
+    sortOrder: 0,
     metadata: { customWorkRequestId: request.id }
   }).returning();
   await tx.insert(invoicePaymentPlan).values(
@@ -39443,7 +39447,7 @@ customWorkRoute.patch(
           if (!baseVersion) {
             return { status: 409, body: { error: { code: "INVOICE_VERSION_NOT_FOUND", message: "\u627E\u4E0D\u5230\u767C\u7968\u7248\u672C\u3002" } } };
           }
-          const baseLines = await tx.select().from(invoiceLines).where(eq(invoiceLines.versionId, baseVersion.id)).orderBy(invoiceLines.id);
+          const baseLines = await tx.select().from(invoiceLines).where(eq(invoiceLines.versionId, baseVersion.id)).orderBy(invoiceLines.sortOrder, invoiceLines.id);
           const versionNo = invoice.currentVersion + 1;
           const [version3] = await tx.insert(invoiceVersions).values({
             invoiceId: invoice.id,
@@ -39458,7 +39462,7 @@ customWorkRoute.patch(
           }).returning();
           if (baseLines.length) {
             await tx.insert(invoiceLines).values(
-              baseLines.map((line3) => ({
+              baseLines.map((line3, index2) => ({
                 versionId: version3.id,
                 serviceId: line3.serviceId,
                 name: line3.name,
@@ -39467,6 +39471,7 @@ customWorkRoute.patch(
                 unit: line3.unit,
                 unitPriceCents: line3.unitPriceCents,
                 amountCents: line3.amountCents,
+                sortOrder: index2,
                 productStyleText: line3.productStyleText,
                 costSnapshot: line3.costSnapshot,
                 metadata: line3.metadata
@@ -39481,6 +39486,7 @@ customWorkRoute.patch(
             unit: request.unit,
             unitPriceCents: Math.round(priceCents / quantity),
             amountCents: priceCents,
+            sortOrder: baseLines.length,
             metadata: { customWorkRequestId: request.id }
           }).returning();
           addedInvoiceLineId = line2.id;

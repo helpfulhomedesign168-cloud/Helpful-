@@ -195,7 +195,7 @@ async function invoiceDetail(id: string) {
     .select()
     .from(invoiceLines)
     .where(eq(invoiceLines.versionId, version.id))
-    .orderBy(invoiceLines.id);
+    .orderBy(invoiceLines.sortOrder, invoiceLines.id);
   const plan = await db
     .select()
     .from(invoicePaymentPlan)
@@ -542,7 +542,7 @@ invoicesRoute.post(
         })
         .returning({ id: invoiceVersions.id });
       await tx.insert(invoiceLines).values(
-        amounts.map((line) => ({
+        amounts.map((line, index) => ({
           versionId: version[0].id,
           serviceId: line.serviceId,
           name: line.name,
@@ -551,6 +551,7 @@ invoicesRoute.post(
           unit: line.unit,
           unitPriceCents: line.unitPriceCents,
           amountCents: line.amountCents,
+          sortOrder: index,
           productStyleText: line.productStyleText ?? null,
           metadata: line._overrideApplied
             ? {
@@ -761,7 +762,7 @@ invoicesRoute.post(
         .returning({ id: invoiceVersions.id });
 
       await tx.insert(invoiceLines).values(
-        amounts.map((line) => ({
+        amounts.map((line, index) => ({
           versionId: version[0].id,
           serviceId: line.serviceId,
           name: line.name,
@@ -770,6 +771,7 @@ invoicesRoute.post(
           unit: line.unit,
           unitPriceCents: line.unitPriceCents,
           amountCents: line.amountCents,
+          sortOrder: index,
           productStyleText: line.productStyleText ?? null,
           metadata: line._overrideApplied
             ? {

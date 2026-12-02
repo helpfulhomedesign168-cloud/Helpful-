@@ -111,6 +111,7 @@ async function addAdditionalInvoice(
       unit: request.unit,
       unitPriceCents: Math.round(priceCents / Number(request.quantity)),
       amountCents: priceCents,
+      sortOrder: 0,
       metadata: { customWorkRequestId: request.id },
     })
     .returning();
@@ -309,7 +310,7 @@ customWorkRoute.patch(
             .select()
             .from(invoiceLines)
             .where(eq(invoiceLines.versionId, baseVersion.id))
-            .orderBy(invoiceLines.id);
+            .orderBy(invoiceLines.sortOrder, invoiceLines.id);
           const versionNo = invoice.currentVersion + 1;
           const [version] = await tx
             .insert(invoiceVersions)
@@ -327,7 +328,7 @@ customWorkRoute.patch(
             .returning();
           if (baseLines.length) {
             await tx.insert(invoiceLines).values(
-              baseLines.map((line) => ({
+              baseLines.map((line, index) => ({
                 versionId: version.id,
                 serviceId: line.serviceId,
                 name: line.name,
@@ -336,6 +337,7 @@ customWorkRoute.patch(
                 unit: line.unit,
                 unitPriceCents: line.unitPriceCents,
                 amountCents: line.amountCents,
+                sortOrder: index,
                 productStyleText: line.productStyleText,
                 costSnapshot: line.costSnapshot,
                 metadata: line.metadata,
@@ -352,6 +354,7 @@ customWorkRoute.patch(
               unit: request.unit,
               unitPriceCents: Math.round(priceCents / quantity),
               amountCents: priceCents,
+              sortOrder: baseLines.length,
               metadata: { customWorkRequestId: request.id },
             })
             .returning();

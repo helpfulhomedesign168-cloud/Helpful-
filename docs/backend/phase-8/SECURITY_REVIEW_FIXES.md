@@ -120,7 +120,7 @@ Concurrent refund+complete: invoice lock + conditional update
 - **2-B** cancellation cases can be reopened via `POST /cancellation-cases/:id/reopen`; invoice remains refunded; audit recorded.
 - **3-C** login rate limiting delegated to Supabase Auth dashboard settings; no shared app-level limiter yet.
 - **4-A** reset password remains a one-time temporary password, with audit.
-- **5-A** approved custom work adds an invoice line when no payments exist; if payments have started, approval returns 409 and requires an additional invoice.
+- **5-A** approved custom work adds an invoice line when no payments exist; if payments have started, approval creates a separate additional invoice linked by `parentInvoiceId`.
 - M2: refund status cannot move backwards; client cannot write commissionReversals.
 - M3: commission reversals store integer `amountCents`.
 - M11: upload limits reduced to 4MB for Vercel compatibility.
@@ -162,16 +162,23 @@ Concurrent refund+complete: invoice lock + conditional update
 - **N9** Invoice amendment transaction locks the invoice and re-checks status, payments, work orders, and `expectedVersion` before writing. Payment/refund/work-order races now return 409 `INVOICE_LOCKED`.
 - **N4-R** Override metadata/audit is written only when an override is actually applied; non-admin or no-op reasons do not create false audit entries.
 - **N5-R** Custom-work UI separates approval and catalog permissions; only admin/admin_staff see the catalog action.
-- **N7-R** Commission reversals now persist integer `amountCents`.
+- **N7-R** New commission reversals persist integer `amountCents`; migration 0033 backfills historical `amount` values.
 - **N3-R** `expectedVersion` is required for invoice amendments.
 
 ## Round 6 corrections
 
 - N7 is now actually fixed in code and bundle: cancellation commission reversals store integer `amountCents`.
-- N8-R: the custom-work version copies the base version snapshot and uses stable line ordering; invoice detail also orders lines.
+- N8-R: the custom-work version copies the base version snapshot; `invoice_lines.sort_order` (migration 0032) preserves copy order and puts the custom line last.
 - F1-R: work-order complete uses a conditional `status <> 'completed'` update and skips duplicate audit/notification.
 - N2-R documented: `completedAt` means "ever completed" for a reopened case, while `status` is the current state.
 - 5-A/4A docs corrected: source invoice with payments creates an additional invoice instead of returning 409.
 - 6A docs corrected: `expectedVersion` is now required for invoice amendments.
 - F4-R remains Low: UI uses role gate instead of `/me` capabilities; current role matrix is equivalent.
-- N1-P remains a product decision: cs_supervisor can create and approve their own custom work.
+- N1-P: self-approval is blocked (`403 SELF_APPROVAL_FORBIDDEN`); the broader cs_supervisor invoice-only scope remains a product decision.
+
+
+## Round 7 (N8-R2/N7-H/N2-R2)
+
+- Added `invoice_lines.sort_order` with migration 0032 and backfill; new versions copy order and append custom work last.
+- Migration 0033 backfills legacy `commissionReversals.amount` (dollars) to `amountCents` (integer) while retaining `amount` for compatibility.
+- Reopened cancellation displays prior commission reversals with a historical label.
