@@ -174,7 +174,7 @@ Concurrent refund+complete: invoice lock + conditional update
 - 5-A/4A docs corrected: source invoice with payments creates an additional invoice instead of returning 409.
 - 6A docs corrected: `expectedVersion` is now required for invoice amendments.
 - F4-R remains Low: UI uses role gate instead of `/me` capabilities; current role matrix is equivalent.
-- N1-P: self-approval is blocked (`403 SELF_APPROVAL_FORBIDDEN`); the broader cs_supervisor invoice-only scope remains a product decision.
+- N1-P: self-approval is blocked; invoice-only custom work is restricted to invoice_clerk/admin_staff/admin (Round 7 B).
 
 
 ## Round 7 (N8-R2/N7-H/N2-R2)
@@ -191,3 +191,14 @@ Concurrent refund+complete: invoice lock + conditional update
 - `invoice_lines.sort_order` (migration 0032) preserves order across custom-work versions.
 - Added `tests/security-regression.test.ts` covering line authority, additional-invoice decision, and legacy commission normalisation.
 - Existing manual integration checks: custom-work version bump + base lines, stale amendment 409, self-approval 403, admin approval 200.
+
+
+## Round 8 (M1/L1-L5)
+
+- M1: work-order detail and municipal principal/fallback lines now order by `sort_order, id`; municipal edited lines have `sort_order` and the update route assigns it from array order.
+- L1: migration 0032's legacy backfill uses UUID order because original insertion order was never stored; new writes use explicit sort_order.
+- L2: migration 0033 guards non-array JSON and orders `jsonb_agg` by ordinality.
+- L3: `normalizeCommissionReversals` returns [] for non-array/malformed input and filters null elements.
+- L4: docs updated.
+- L5: unique indexes enforce `(version_id, sort_order)` and `(municipal_order_id, sort_order)`.
+- M1/L5 migrations: `0034_blushing_stardust.sql`.

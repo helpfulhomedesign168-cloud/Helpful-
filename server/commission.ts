@@ -54,10 +54,9 @@ export type CommissionReversalLike = {
   [key: string]: unknown;
 };
 
-export function normalizeCommissionReversals(
-  reversals: CommissionReversalLike[] | null | undefined,
-) {
-  return (reversals ?? []).map((item) => {
+export function normalizeCommissionReversals(reversals: unknown) {
+  if (!Array.isArray(reversals)) return [];
+  return reversals.filter((item): item is CommissionReversalLike => Boolean(item) && typeof item === "object").map((item) => {
     if (typeof item.amountCents === "number") return item;
     if (typeof item.amount === "number") {
       return { ...item, amountCents: Math.round(item.amount * 100) };

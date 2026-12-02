@@ -118,7 +118,8 @@ municipalRoute.get(
     const currentMunicipalLines = await getDb()
       .select()
       .from(municipalOrderLines)
-      .where(eq(municipalOrderLines.municipalOrderId, order.id));
+      .where(eq(municipalOrderLines.municipalOrderId, order.id))
+      .orderBy(municipalOrderLines.sortOrder, municipalOrderLines.id);
     let lines: {
       id: string;
       sourceLineId?: string | null;
@@ -153,6 +154,7 @@ municipalRoute.get(
             .select()
             .from(invoiceLines)
             .where(eq(invoiceLines.versionId, version[0].id))
+            .orderBy(invoiceLines.sortOrder, invoiceLines.id)
         : [];
     }
     const principalVersion = await getDb()
@@ -170,6 +172,7 @@ municipalRoute.get(
           .select()
           .from(invoiceLines)
           .where(eq(invoiceLines.versionId, principalVersion[0].id))
+          .orderBy(invoiceLines.sortOrder, invoiceLines.id)
       : [];
     return c.json({
       ...order,
@@ -234,8 +237,9 @@ municipalRoute.patch(
         .delete(municipalOrderLines)
         .where(eq(municipalOrderLines.municipalOrderId, order.id));
       await tx.insert(municipalOrderLines).values(
-        parsed.data.lines.map((line) => ({
+        parsed.data.lines.map((line, index) => ({
           municipalOrderId: order.id,
+          sortOrder: index,
           sourceLineId: line.sourceLineId,
           name: line.name,
           description: line.description,

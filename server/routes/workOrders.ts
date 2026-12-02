@@ -143,6 +143,7 @@ async function orderDetail(id: string) {
         .select()
         .from(invoiceLines)
         .where(eq(invoiceLines.versionId, version[0].id))
+        .orderBy(invoiceLines.sortOrder, invoiceLines.id)
     : [];
   return {
     ...order,

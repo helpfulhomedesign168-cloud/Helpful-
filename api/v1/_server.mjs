@@ -33972,7 +33972,10 @@ var invoiceLines = pgTable("invoice_lines", {
   productStyleText: text("product_style_text"),
   costSnapshot: jsonb("cost_snapshot").$type(),
   metadata: jsonb("metadata").$type()
-}, (table2) => [index("invoice_lines_version_idx").on(table2.versionId)]);
+}, (table2) => [
+  index("invoice_lines_version_idx").on(table2.versionId),
+  uniqueIndex("invoice_lines_version_sort_unique").on(table2.versionId, table2.sortOrder)
+]);
 var files = pgTable("files", {
   id: uuid("id").defaultRandom().primaryKey(),
   ownerType: text("owner_type").notNull(),
@@ -34097,8 +34100,11 @@ var municipalOrderLines = pgTable("municipal_order_lines", {
   unit: text("unit").notNull(),
   unitPriceCents: integer("unit_price_cents").notNull(),
   amountCents: integer("amount_cents").notNull(),
+  sortOrder: integer("sort_order").default(0).notNull(),
   productStyleText: text("product_style_text")
-});
+}, (table2) => [
+  uniqueIndex("municipal_order_lines_order_sort_unique").on(table2.municipalOrderId, table2.sortOrder)
+]);
 var cancellationCases = pgTable(
   "cancellation_cases",
   {
@@ -37249,7 +37255,7 @@ async function orderDetail(id) {
       eq(invoiceVersions.versionNo, order2.invoice.currentVersion)
     )
   ).limit(1);
-  const lines = version3[0] ? await db.select().from(invoiceLines).where(eq(invoiceLines.versionId, version3[0].id)) : [];
+  const lines = version3[0] ? await db.select().from(invoiceLines).where(eq(invoiceLines.versionId, version3[0].id)).orderBy(invoiceLines.sortOrder, invoiceLines.id) : [];
   return {
     ...order2,
     lines: lines.map((line2) => ({
@@ -38130,7 +38136,7 @@ municipalRoute.get(
     if (!order2) {
       return c2.json({ error: { code: "NOT_FOUND", message: "\u627E\u4E0D\u5230\u5E02\u653F\u55AE\u3002" } }, 404);
     }
-    const currentMunicipalLines = await getDb().select().from(municipalOrderLines).where(eq(municipalOrderLines.municipalOrderId, order2.id));
+    const currentMunicipalLines = await getDb().select().from(municipalOrderLines).where(eq(municipalOrderLines.municipalOrderId, order2.id)).orderBy(municipalOrderLines.sortOrder, municipalOrderLines.id);
     let lines;
     if (currentMunicipalLines.length) {
       lines = currentMunicipalLines;
@@ -38141,7 +38147,7 @@ municipalRoute.get(
           eq(invoiceVersions.versionNo, order2.invoice.currentVersion)
         )
       ).limit(1);
-      lines = version3[0] ? await getDb().select().from(invoiceLines).where(eq(invoiceLines.versionId, version3[0].id)) : [];
+      lines = version3[0] ? await getDb().select().from(invoiceLines).where(eq(invoiceLines.versionId, version3[0].id)).orderBy(invoiceLines.sortOrder, invoiceLines.id) : [];
     }
     const principalVersion = await getDb().select().from(invoiceVersions).where(
       and(
@@ -38149,7 +38155,7 @@ municipalRoute.get(
         eq(invoiceVersions.versionNo, order2.invoice.currentVersion)
       )
     ).limit(1);
-    const principalLines = principalVersion[0] ? await getDb().select().from(invoiceLines).where(eq(invoiceLines.versionId, principalVersion[0].id)) : [];
+    const principalLines = principalVersion[0] ? await getDb().select().from(invoiceLines).where(eq(invoiceLines.versionId, principalVersion[0].id)).orderBy(invoiceLines.sortOrder, invoiceLines.id) : [];
     return c2.json({
       ...order2,
       principalLines: principalLines.map((line2) => ({
@@ -38206,8 +38212,9 @@ municipalRoute.patch(
     await getDb().transaction(async (tx) => {
       await tx.delete(municipalOrderLines).where(eq(municipalOrderLines.municipalOrderId, order2.id));
       await tx.insert(municipalOrderLines).values(
-        parsed.data.lines.map((line2) => ({
+        parsed.data.lines.map((line2, index2) => ({
           municipalOrderId: order2.id,
+          sortOrder: index2,
           sourceLineId: line2.sourceLineId,
           name: line2.name,
           description: line2.description,
@@ -38400,7 +38407,8 @@ function commissionTotalCents(invoice, headName) {
   );
 }
 function normalizeCommissionReversals(reversals) {
-  return (reversals ?? []).map((item) => {
+  if (!Array.isArray(reversals)) return [];
+  return reversals.filter((item) => Boolean(item) && typeof item === "object").map((item) => {
     if (typeof item.amountCents === "number") return item;
     if (typeof item.amount === "number") {
       return { ...item, amountCents: Math.round(item.amount * 100) };

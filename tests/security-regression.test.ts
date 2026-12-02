@@ -49,6 +49,11 @@ describe("legacy commission reversal normalizer", () => {
     ]);
   });
 
+  it("returns an empty list for malformed legacy JSON", () => {
+    expect(normalizeCommissionReversals({ amount: 1 })).toEqual([]);
+    expect(normalizeCommissionReversals([null, { amountCents: 5 }])).toEqual([{ amountCents: 5 }]);
+  });
+
   it("keeps integer cents unchanged", () => {
     expect(normalizeCommissionReversals([{ actorName: "Sales", amountCents: 12345 }])).toEqual([
       { actorName: "Sales", amountCents: 12345 },

@@ -220,7 +220,10 @@ export const invoiceLines = pgTable("invoice_lines", {
   productStyleText: text("product_style_text"),
   costSnapshot: jsonb("cost_snapshot").$type<Record<string, unknown>>(),
   metadata: jsonb("metadata").$type<Record<string, unknown>>(),
-}, (table) => [index("invoice_lines_version_idx").on(table.versionId)]);
+}, (table) => [
+  index("invoice_lines_version_idx").on(table.versionId),
+  uniqueIndex("invoice_lines_version_sort_unique").on(table.versionId, table.sortOrder),
+]);
 
 export const files = pgTable("files", {
   id: uuid("id").defaultRandom().primaryKey(),
@@ -404,8 +407,11 @@ export const municipalOrderLines = pgTable("municipal_order_lines", {
   unit: text("unit").notNull(),
   unitPriceCents: integer("unit_price_cents").notNull(),
   amountCents: integer("amount_cents").notNull(),
+  sortOrder: integer("sort_order").default(0).notNull(),
   productStyleText: text("product_style_text"),
-});
+}, (table) => [
+  uniqueIndex("municipal_order_lines_order_sort_unique").on(table.municipalOrderId, table.sortOrder),
+]);
 
 export const cancellationCases = pgTable(
   "cancellation_cases",
