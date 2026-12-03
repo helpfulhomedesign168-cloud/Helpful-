@@ -43,7 +43,12 @@ for (const row of rows) {
   }
 }
 
-const sql = postgres(process.env.DATABASE_URL!, { max: 1, prepare: false });
+const connectionString = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;
+if (!connectionString) throw new Error("TEST_DATABASE_URL or DATABASE_URL is required");
+if (!process.env.TEST_DATABASE_URL && execute) {
+  throw new Error("refusing --execute against DATABASE_URL; set TEST_DATABASE_URL");
+}
+const sql = postgres(connectionString, { max: 1, prepare: false });
 try {
   await sql.begin(async (tx) => {
     if (replace) {
