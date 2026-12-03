@@ -16,6 +16,8 @@ const CATEGORY_OPTIONS = [
   ["group-buy", "團購"],
 ] as const;
 
+type StaffOption = { id: string; name: string; role: string };
+
 type EditLine = {
   productStyleText?: string | null;
   key: string;
@@ -38,6 +40,7 @@ export function LiveInvoiceEdit() {
   const [invoice, setInvoice] = useState<InvoiceDetailData | null>(null);
   const [salesName, setSalesName] = useState("");
   const [supervisorName, setSupervisorName] = useState("");
+  const [staffOptions, setStaffOptions] = useState<StaffOption[]>([]);
   const [team, setTeam] = useState<"" | "A" | "B">("");
   const [isAdditional, setIsAdditional] = useState(false);
   const [categories, setCategories] = useState<string[]>([]);
@@ -140,6 +143,13 @@ export function LiveInvoiceEdit() {
     ]);
   }
 
+  useEffect(() => {
+    if (!accessToken) return;
+    apiRequest<StaffOption[]>("/staff?roles=sales,supervisor,head", accessToken)
+      .then(setStaffOptions)
+      .catch(() => setStaffOptions([]));
+  }, [accessToken]);
+
   async function save(event: React.FormEvent) {
     event.preventDefault();
     if (!invoice || !accessToken) return;
@@ -226,10 +236,18 @@ export function LiveInvoiceEdit() {
       <form className="list-panel live-invoice-edit" onSubmit={save}>
         <div className="form-grid three">
           <Field label="Sales">
-            <input value={salesName} onChange={(e) => setSalesName(e.target.value)} />
+            <select value={salesName} onChange={(e) => setSalesName(e.target.value)}>
+              <option value="">請選擇 Sales</option>
+              {salesName && !staffOptions.some((staff) => staff.role === "sales" && staff.name === salesName) && <option value={salesName}>{salesName}（現有）</option>}
+              {staffOptions.filter((staff) => staff.role === "sales").map((staff) => <option key={staff.id} value={staff.name}>{staff.name}</option>)}
+            </select>
           </Field>
           <Field label="Sales主管">
-            <input value={supervisorName} onChange={(e) => setSupervisorName(e.target.value)} />
+            <select value={supervisorName} onChange={(e) => setSupervisorName(e.target.value)}>
+              <option value="">請選擇 Sales主管</option>
+              {supervisorName && !staffOptions.some((staff) => ["supervisor", "head"].includes(staff.role) && staff.name === supervisorName) && <option value={supervisorName}>{supervisorName}（現有）</option>}
+              {staffOptions.filter((staff) => ["supervisor", "head"].includes(staff.role)).map((staff) => <option key={staff.id} value={staff.name}>{staff.name}</option>)}
+            </select>
           </Field>
           <Field label="Team"><select value={team} onChange={(e) => setTeam(e.target.value as "" | "A" | "B")}><option value="">未指定</option><option value="A">Team A</option><option value="B">Team B</option></select></Field>
           <Field label="單類"><label className="checkbox-label"><input type="checkbox" checked={isAdditional} onChange={(e) => setIsAdditional(e.target.checked)} /> 後加單</label></Field>

@@ -12,7 +12,7 @@ staffRoute.get("/", requireAuth, async (c) => {
     .split(",")
     .map((role) => role.trim())
     .filter(Boolean);
-  const allowed = ["cs", "cs_supervisor", "admin"] as const;
+  const allowed = ["cs", "cs_supervisor", "sales", "supervisor", "head", "admin"] as const;
   const roles = requested.filter((role): role is (typeof allowed)[number] =>
     (allowed as readonly string[]).includes(role),
   );

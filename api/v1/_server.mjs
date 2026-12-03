@@ -37855,7 +37855,7 @@ receiptsRoute.get(
 var staffRoute = new Hono3();
 staffRoute.get("/", requireAuth, async (c2) => {
   const requested = (c2.req.query("roles") ?? "cs,cs_supervisor").split(",").map((role) => role.trim()).filter(Boolean);
-  const allowed = ["cs", "cs_supervisor", "admin"];
+  const allowed = ["cs", "cs_supervisor", "sales", "supervisor", "head", "admin"];
   const roles = requested.filter(
     (role) => allowed.includes(role)
   );

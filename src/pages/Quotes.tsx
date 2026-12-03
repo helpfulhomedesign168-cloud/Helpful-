@@ -50,6 +50,8 @@ import {
   INVOICE_CATEGORY_NAMES,
 } from "../domain/types";
 import { canSelectService } from "../domain/serviceAvailability";
+
+type LiveStaff = { id: string; name: string; role: string };
 import {
   Badge,
   Button,
@@ -782,6 +784,7 @@ export function QuoteEditor() {
   );
   const [liveSalesName, setLiveSalesName] = useState("");
   const [liveSupervisorName, setLiveSupervisorName] = useState("");
+  const [liveStaff, setLiveStaff] = useState<LiveStaff[]>([]);
   const [invoiceTeam, setInvoiceTeam] = useState<"" | "A" | "B">("");
   const [isAdditional, setIsAdditional] = useState(false);
   const [parentInvoiceId, setParentInvoiceId] = useState("");
@@ -947,6 +950,13 @@ export function QuoteEditor() {
   const directPaymentPlan = directInvoice
     ? engine.previewInstallmentPlan(directCategory, pricing.total)
     : [];
+  useEffect(() => {
+    if (!live || !accessToken) return;
+    apiRequest<LiveStaff[]>("/staff?roles=sales,supervisor,head", accessToken)
+      .then(setLiveStaff)
+      .catch(() => setLiveStaff([]));
+  }, [live, accessToken]);
+
   const displaySalesName = live
     ? liveSalesName
     : salesOptions.find((item) => item.id === salesId)?.name || "—";
@@ -1485,12 +1495,15 @@ export function QuoteEditor() {
                 </Field>
                 <Field label="銷售員" required={!live}>
                   {live ? (
-                    <input
+                    <select
                       aria-label="銷售員"
                       value={liveSalesName}
                       onChange={(event) => setLiveSalesName(event.target.value)}
-                      placeholder="輸入 Sales 姓名"
-                    />
+                    >
+                      <option value="">請選擇 Sales</option>
+                      {liveSalesName && !liveStaff.some((staff) => staff.role === "sales" && staff.name === liveSalesName) && <option value={liveSalesName}>{liveSalesName}（現有）</option>}
+                      {liveStaff.filter((staff) => staff.role === "sales").map((staff) => <option key={staff.id} value={staff.name}>{staff.name}</option>)}
+                    </select>
                   ) : (
                     <select
                       aria-label="銷售員"
@@ -1507,14 +1520,15 @@ export function QuoteEditor() {
                 </Field>
                 <Field label="Sales主管" required={!live}>
                   {live ? (
-                    <input
+                    <select
                       aria-label="Sales主管"
                       value={liveSupervisorName}
-                      onChange={(event) =>
-                        setLiveSupervisorName(event.target.value)
-                      }
-                      placeholder="輸入 Sales主管姓名"
-                    />
+                      onChange={(event) => setLiveSupervisorName(event.target.value)}
+                    >
+                      <option value="">請選擇 Sales主管</option>
+                      {liveSupervisorName && !liveStaff.some((staff) => ["supervisor", "head"].includes(staff.role) && staff.name === liveSupervisorName) && <option value={liveSupervisorName}>{liveSupervisorName}（現有）</option>}
+                      {liveStaff.filter((staff) => ["supervisor", "head"].includes(staff.role)).map((staff) => <option key={staff.id} value={staff.name}>{staff.name}</option>)}
+                    </select>
                   ) : (
                     <select
                       aria-label="Sales主管"
