@@ -65,18 +65,21 @@ try {
       await tx`delete from service_categories`;
     }
 
-    for (const category of [...new Set(rows.map((row) => row.category))]) {
-      await tx`insert into service_categories (name) values (${category}) on conflict (name) do nothing`;
+    const categories = [...new Set(rows.map((row) => row.category))];
+    for (const [index, category] of categories.entries()) {
+      await tx`insert into service_categories (name, sort_order) values (${category}, ${index + 1})
+        on conflict (name) do update set sort_order = excluded.sort_order`;
     }
+    const categoryCounts = new Map<string, number>();
 
     const idByCode = new Map<string, string>();
     for (const row of rows) {
       const minQty = Number(row.min_qty) || 0;
       const minAmount = Number(row.min_amount) || 0;
       const [inserted] = await tx`
-        insert into services (code, name, category, unit, price_cents, measure, cost_mode, published, metadata)
+        insert into services (code, name, category, unit, price_cents, sort_order, measure, cost_mode, published, metadata)
         values (
-          ${row.code}, ${row.name}, ${row.category}, ${row.unit}, ${Number(row.price_cents)}, ${row.measure},
+          ${row.code}, ${row.name}, ${row.category}, ${row.unit}, ${Number(row.price_cents)}, ${(categoryCounts.get(row.category) ?? 0) + 1}, ${row.measure},
           'ratio', true,
           ${tx.json({
             id: row.code,
@@ -86,6 +89,7 @@ try {
             unit: row.unit,
             price: Number(row.price_cents) / 100,
             measure: row.measure,
+            details: row.notes,
             notes: row.notes,
             condition: row.condition,
             calculation: row.calculation,
@@ -107,6 +111,7 @@ try {
         )
         returning id
       `;
+      categoryCounts.set(row.category, (categoryCounts.get(row.category) ?? 0) + 1);
       idByCode.set(row.code, inserted.id);
     }
 

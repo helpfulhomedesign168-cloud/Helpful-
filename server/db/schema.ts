@@ -120,6 +120,7 @@ export const customers = pgTable("customers", {
 export const serviceCategories = pgTable("service_categories", {
   id: uuid("id").defaultRandom().primaryKey(),
   name: text("name").notNull().unique(),
+  sortOrder: integer("sort_order").default(0).notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });
 
@@ -130,6 +131,7 @@ export const services = pgTable("services", {
   category: text("category").notNull(),
   unit: text("unit").notNull(),
   priceCents: integer("price_cents").notNull(),
+  sortOrder: integer("sort_order").default(0).notNull(),
   measure: text("measure").notNull(),
   costMode: text("cost_mode").default("ratio").notNull(),
   published: boolean("published").default(false).notNull(),

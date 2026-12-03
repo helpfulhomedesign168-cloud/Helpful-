@@ -33891,6 +33891,7 @@ var customers = pgTable("customers", {
 var serviceCategories = pgTable("service_categories", {
   id: uuid("id").defaultRandom().primaryKey(),
   name: text("name").notNull().unique(),
+  sortOrder: integer("sort_order").default(0).notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull()
 });
 var services = pgTable("services", {
@@ -33900,6 +33901,7 @@ var services = pgTable("services", {
   category: text("category").notNull(),
   unit: text("unit").notNull(),
   priceCents: integer("price_cents").notNull(),
+  sortOrder: integer("sort_order").default(0).notNull(),
   measure: text("measure").notNull(),
   costMode: text("cost_mode").default("ratio").notNull(),
   published: boolean("published").default(false).notNull(),
@@ -35330,8 +35332,8 @@ var serviceSchema = external_exports.object({
 });
 var servicesRoute = new Hono3();
 servicesRoute.get("/", requireAuth, async (c2) => {
-  const rows = await getDb().select().from(services).where(eq(services.published, true)).orderBy(asc(services.category), asc(services.name));
-  return c2.json(rows);
+  const rows = await getDb().select({ service: services }).from(services).leftJoin(serviceCategories, eq(serviceCategories.name, services.category)).where(eq(services.published, true)).orderBy(asc(serviceCategories.sortOrder), asc(services.sortOrder), asc(services.name));
+  return c2.json(rows.map((row) => row.service));
 });
 servicesRoute.post(
   "/",
@@ -35395,7 +35397,7 @@ var deleteCategoriesSchema = external_exports.object({
 var serviceCategoriesRoute = new Hono3();
 serviceCategoriesRoute.get("/", requireAuth, async (c2) => {
   return c2.json(
-    await getDb().select().from(serviceCategories).orderBy(asc(serviceCategories.name))
+    await getDb().select().from(serviceCategories).orderBy(asc(serviceCategories.sortOrder), asc(serviceCategories.name))
   );
 });
 serviceCategoriesRoute.post(

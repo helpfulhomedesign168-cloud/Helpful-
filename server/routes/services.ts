@@ -23,11 +23,12 @@ export const servicesRoute = new Hono<AppEnv>();
 
 servicesRoute.get("/", requireAuth, async (c) => {
   const rows = await getDb()
-    .select()
+    .select({ service: services })
     .from(services)
+    .leftJoin(serviceCategories, eq(serviceCategories.name, services.category))
     .where(eq(services.published, true))
-    .orderBy(asc(services.category), asc(services.name));
-  return c.json(rows);
+    .orderBy(asc(serviceCategories.sortOrder), asc(services.sortOrder), asc(services.name));
+  return c.json(rows.map((row) => row.service));
 });
 
 servicesRoute.post(
@@ -108,7 +109,7 @@ serviceCategoriesRoute.get("/", requireAuth, async (c) => {
     await getDb()
       .select()
       .from(serviceCategories)
-      .orderBy(asc(serviceCategories.name)),
+      .orderBy(asc(serviceCategories.sortOrder), asc(serviceCategories.name)),
   );
 });
 
