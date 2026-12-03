@@ -24,6 +24,7 @@ const file = process.argv.find((arg) => arg.startsWith("--file="))?.slice(7)
   ?? "docs/工程天書_import_mapping_2026-12-03.json";
 const execute = process.argv.includes("--execute");
 const replace = process.argv.includes("--replace");
+const allowProduction = process.argv.includes("--allow-production");
 const rows = JSON.parse(readFileSync(file, "utf8")) as Row[];
 const measures = new Set(["area", "length", "quantity", "fixed"]);
 
@@ -45,8 +46,8 @@ for (const row of rows) {
 
 const connectionString = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;
 if (!connectionString) throw new Error("TEST_DATABASE_URL or DATABASE_URL is required");
-if (!process.env.TEST_DATABASE_URL && execute) {
-  throw new Error("refusing --execute against DATABASE_URL; set TEST_DATABASE_URL");
+if (!process.env.TEST_DATABASE_URL && execute && !allowProduction) {
+  throw new Error("refusing --execute against DATABASE_URL; set TEST_DATABASE_URL or --allow-production");
 }
 const sql = postgres(connectionString, { max: 1, prepare: false });
 try {
