@@ -49,6 +49,7 @@ import {
   InvoiceCategory,
   INVOICE_CATEGORY_NAMES,
 } from "../domain/types";
+import { canSelectService } from "../domain/serviceAvailability";
 import {
   Badge,
   Button,
@@ -842,6 +843,8 @@ export function QuoteEditor() {
             price: row.priceCents / 100,
             measure: row.measure as ServiceItem["measure"],
             published: row.published,
+            requiresAnyServiceIds: (row.metadata?.requiresAnyServiceIds as string[] | undefined) ?? [],
+            requiresLabel: (row.metadata?.requiresLabel as string | undefined) ?? "",
             minQty: row.metadata?.minQty ?? 1,
             minAmount: row.metadata?.minAmount ?? 0,
             increment: row.metadata?.increment ?? 0,
@@ -2642,24 +2645,31 @@ export function QuoteEditor() {
                   (cat === "全部" || s.category === cat) &&
                   `${s.name}${s.code}`.includes(itemSearch),
               )
-              .map((s) => (
-                <button
-                  key={s.id}
-                  className="service-option"
-                  onClick={() => add(s)}
-                >
-                  <span className="service-option-main">
-                    <strong>{s.name}</strong>
-                    <small>
-                      {s.category} · {s.details || s.notes}
-                    </small>
-                  </span>
-                  <span className="numeric">
-                    {money(s.price)}
-                    <small>／{s.unit}</small>
-                  </span>
-                </button>
-              ))}
+              .map((s) => {
+                const selectedIds = new Set(lines.map((line) => line.itemId));
+                const locked = !canSelectService(s, selectedIds);
+                return (
+                  <button
+                    key={s.id}
+                    className="service-option"
+                    disabled={locked}
+                    title={locked ? "需要先加入相關項目" : undefined}
+                    onClick={() => add(s)}
+                  >
+                    <span className="service-option-main">
+                      <strong>{s.name}</strong>
+                      <small>
+                        {s.category} · {s.details || s.notes}
+                        {locked && s.requiresLabel ? ` · 需要先加：${s.requiresLabel}` : ""}
+                      </small>
+                    </span>
+                    <span className="numeric">
+                      {money(s.price)}
+                      <small>／{s.unit}</small>
+                    </span>
+                  </button>
+                );
+              })}
           </div>
           <p className="muted">初階原型示例價，未當作公司正式天書價目。</p>
         </Dialog>

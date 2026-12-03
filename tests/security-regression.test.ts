@@ -60,3 +60,18 @@ describe("legacy commission reversal normalizer", () => {
     ]);
   });
 });
+
+import { canSelectService } from "../src/domain/serviceAvailability";
+
+describe("service prerequisite gating", () => {
+  it("locks a linked item until one prerequisite is selected", () => {
+    const item = { requiresAnyServiceIds: ["cabinet-a", "cabinet-b"] };
+    expect(canSelectService(item, [])).toBe(false);
+    expect(canSelectService(item, ["cabinet-b"])).toBe(true);
+    expect(canSelectService(item, ["unrelated"])).toBe(false);
+  });
+
+  it("allows items without prerequisites", () => {
+    expect(canSelectService({}, [])).toBe(true);
+  });
+});

@@ -119,6 +119,10 @@ export interface ServiceItem {
   details?: string;
   /** 可選的連貫工程（引用同一個價目表的項目）。 */
   linkedServiceIds?: string[];
+  /** 必須先加入其中任一項目，才可以選此項；用於「需要連廚櫃一齊做」等條件。 */
+  requiresAnyServiceIds?: string[];
+  /** 顯示給用戶的 prerequisite 名稱。 */
+  requiresLabel?: string;
   unit: string;
   price: number;
   measure: "area" | "length" | "quantity" | "fixed";
