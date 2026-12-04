@@ -33925,6 +33925,10 @@ var invoices = pgTable("invoices", {
   grantApplicationNumber: text("grant_application_number"),
   grantApprovedAmountCents: integer("grant_approved_amount_cents"),
   totalCents: integer("total_cents").notNull(),
+  priceAdjustmentCents: integer("price_adjustment_cents").default(0).notNull(),
+  priceAdjustmentReason: text("price_adjustment_reason"),
+  priceAdjustedBy: uuid("price_adjusted_by").references(() => users.id),
+  priceAdjustedAt: timestamp("price_adjusted_at", { withTimezone: true }),
   validPaidCents: integer("valid_paid_cents").default(0).notNull(),
   createdBy: uuid("created_by").notNull().references(() => users.id),
   ...timestamps
@@ -36204,6 +36208,8 @@ var createSchema3 = external_exports.object({
   salesName: external_exports.string().trim().max(120).optional(),
   supervisorName: external_exports.string().trim().max(120).optional(),
   discountRate: external_exports.number().min(0).max(1).optional(),
+  manualTotalCents: external_exports.number().int().positive().optional(),
+  priceAdjustmentReason: external_exports.string().trim().min(3).max(500).optional(),
   team: external_exports.enum(["A", "B"]).nullable().optional(),
   isAdditional: external_exports.boolean().optional().default(false),
   parentInvoiceId: external_exports.string().uuid().nullable().optional(),
@@ -36230,6 +36236,26 @@ var error63 = (code, message2) => ({
 });
 var VersionConflictError = class extends Error {
 };
+var canAdjustInvoicePrice = (role) => role === "invoice_clerk" || role === "admin";
+function applyManualTotal(lineTotalCents, input2, role) {
+  if (input2.manualTotalCents === void 0) {
+    return { totalCents: lineTotalCents, adjustmentCents: 0, reason: null };
+  }
+  if (!canAdjustInvoicePrice(role)) {
+    throw new Error("PRICE_ADJUST_FORBIDDEN");
+  }
+  if (!input2.priceAdjustmentReason?.trim()) {
+    throw new Error("PRICE_ADJUST_REASON_REQUIRED");
+  }
+  if (input2.manualTotalCents <= 0) {
+    throw new Error("INVALID_TOTAL");
+  }
+  return {
+    totalCents: input2.manualTotalCents,
+    adjustmentCents: input2.manualTotalCents - lineTotalCents,
+    reason: input2.priceAdjustmentReason.trim()
+  };
+}
 var InvoiceLockedError = class extends Error {
 };
 var PLAN_DEFINITIONS = {
@@ -36289,6 +36315,8 @@ async function invoiceDetail(id) {
     grantApplicationNumber: invoices.grantApplicationNumber,
     grantApprovedAmountCents: invoices.grantApprovedAmountCents,
     totalCents: invoices.totalCents,
+    priceAdjustmentCents: invoices.priceAdjustmentCents,
+    priceAdjustmentReason: invoices.priceAdjustmentReason,
     validPaidCents: invoices.validPaidCents,
     createdAt: invoices.createdAt,
     customer: {
@@ -36494,7 +36522,21 @@ invoicesRoute.post(
       );
     }
     const amounts = normalizeLineAmounts(input2.lines, c2.get("user").role);
-    const totalCents = amounts.reduce((sum, line2) => sum + line2.amountCents, 0);
+    const lineTotalCents = amounts.reduce((sum, line2) => sum + line2.amountCents, 0);
+    let manual;
+    try {
+      manual = applyManualTotal(lineTotalCents, input2, c2.get("user").role);
+    } catch (e) {
+      const code = e instanceof Error ? e.message : "PRICE_ADJUST_INVALID";
+      if (code === "PRICE_ADJUST_FORBIDDEN") {
+        return c2.json(error63("FORBIDDEN", "\u4F60\u6C92\u6709\u624B\u52D5\u6539\u50F9\u6B0A\u9650\u3002"), 403);
+      }
+      if (code === "PRICE_ADJUST_REASON_REQUIRED") {
+        return c2.json(error63("PRICE_ADJUST_REASON_REQUIRED", "\u624B\u52D5\u6539\u50F9\u5FC5\u9808\u586B\u5BEB\u539F\u56E0\u3002"), 422);
+      }
+      return c2.json(error63("INVALID_TOTAL", "\u767C\u7968\u91D1\u984D\u5FC5\u9808\u5927\u65BC 0\u3002"), 422);
+    }
+    const totalCents = manual.totalCents;
     if (totalCents <= 0) {
       return c2.json(error63("INVALID_TOTAL", "\u767C\u7968\u91D1\u984D\u5FC5\u9808\u5927\u65BC 0\u3002"), 422);
     }
@@ -36533,6 +36575,10 @@ invoicesRoute.post(
           grantApplicationNumber: hasGrant ? input2.grant?.applicationNumber : null,
           grantApprovedAmountCents: hasGrant ? input2.grant?.approvedAmountCents : null,
           totalCents,
+          priceAdjustmentCents: manual.adjustmentCents,
+          priceAdjustmentReason: manual.reason,
+          priceAdjustedBy: manual.adjustmentCents !== 0 ? actorId : null,
+          priceAdjustedAt: manual.adjustmentCents !== 0 ? /* @__PURE__ */ new Date() : null,
           currentVersion: nextVersion,
           updatedAt: /* @__PURE__ */ new Date()
         }).where(and(eq(invoices.id, invoiceId), eq(invoices.currentVersion, input2.expectedVersion))).returning({ id: invoices.id });
@@ -36551,7 +36597,9 @@ invoicesRoute.post(
             parentInvoiceId: input2.parentInvoiceId ?? null,
             categories: input2.categories,
             grant: input2.grant ?? null,
-            customer: input2.customer
+            customer: input2.customer,
+            priceAdjustmentCents: manual.adjustmentCents,
+            priceAdjustmentReason: manual.reason
           }
         }).returning({ id: invoiceVersions.id });
         await tx.insert(invoiceLines).values(
@@ -36591,6 +36639,8 @@ invoicesRoute.post(
             version: nextVersion,
             totalCents,
             reason: input2.reason,
+            priceAdjustmentCents: manual.adjustmentCents,
+            priceAdjustmentReason: manual.reason,
             overrides: amounts.filter((line2) => line2._overrideApplied).map((line2) => ({
               reason: line2.amountOverrideReason,
               computedAmountCents: line2._computedAmountCents,
@@ -36644,7 +36694,21 @@ invoicesRoute.post(
       );
     }
     const amounts = normalizeLineAmounts(input2.lines, c2.get("user").role);
-    const totalCents = amounts.reduce((sum, line2) => sum + line2.amountCents, 0);
+    const lineTotalCents = amounts.reduce((sum, line2) => sum + line2.amountCents, 0);
+    let manual;
+    try {
+      manual = applyManualTotal(lineTotalCents, input2, c2.get("user").role);
+    } catch (e) {
+      const code = e instanceof Error ? e.message : "PRICE_ADJUST_INVALID";
+      if (code === "PRICE_ADJUST_FORBIDDEN") {
+        return c2.json(error63("FORBIDDEN", "\u4F60\u6C92\u6709\u624B\u52D5\u6539\u50F9\u6B0A\u9650\u3002"), 403);
+      }
+      if (code === "PRICE_ADJUST_REASON_REQUIRED") {
+        return c2.json(error63("PRICE_ADJUST_REASON_REQUIRED", "\u624B\u52D5\u6539\u50F9\u5FC5\u9808\u586B\u5BEB\u539F\u56E0\u3002"), 422);
+      }
+      return c2.json(error63("INVALID_TOTAL", "\u767C\u7968\u91D1\u984D\u5FC5\u9808\u5927\u65BC 0\u3002"), 422);
+    }
+    const totalCents = manual.totalCents;
     if (totalCents <= 0) {
       return c2.json(error63("INVALID_TOTAL", "\u767C\u7968\u91D1\u984D\u5FC5\u9808\u5927\u65BC 0\u3002"), 422);
     }
@@ -36699,6 +36763,10 @@ invoicesRoute.post(
         grantApplicationNumber: hasGrant ? input2.grant?.applicationNumber : null,
         grantApprovedAmountCents: hasGrant ? input2.grant?.approvedAmountCents : null,
         totalCents,
+        priceAdjustmentCents: manual.adjustmentCents,
+        priceAdjustmentReason: manual.reason,
+        priceAdjustedBy: manual.adjustmentCents !== 0 ? actorId : null,
+        priceAdjustedAt: manual.adjustmentCents !== 0 ? /* @__PURE__ */ new Date() : null,
         validPaidCents: 0,
         createdBy: actorId,
         idempotencyKey
@@ -36724,7 +36792,9 @@ invoicesRoute.post(
           parentInvoiceId: input2.parentInvoiceId ?? null,
           categories: input2.categories,
           grant: input2.grant ?? null,
-          customer: input2.customer
+          customer: input2.customer,
+          priceAdjustmentCents: manual.adjustmentCents,
+          priceAdjustmentReason: manual.reason
         }
       }).returning({ id: invoiceVersions.id });
       await tx.insert(invoiceLines).values(
@@ -36756,6 +36826,8 @@ invoicesRoute.post(
           number: number5,
           totalCents,
           categories: input2.categories,
+          priceAdjustmentCents: manual.adjustmentCents,
+          priceAdjustmentReason: manual.reason,
           overrides: amounts.filter((line2) => line2._overrideApplied).map((line2) => ({
             reason: line2.amountOverrideReason,
             computedAmountCents: line2._computedAmountCents,

@@ -791,6 +791,9 @@ export function QuoteEditor() {
   const [parentInvoices, setParentInvoices] = useState<Array<{ id: string; number: string; customerName: string }>>([]);
   const [exporting, setExporting] = useState(false);
   const [liveSaving, setLiveSaving] = useState(false);
+  const [manualTotalValue, setManualTotalValue] = useState("");
+  const [manualTotalReason, setManualTotalReason] = useState("");
+  const [manualTotalOpen, setManualTotalOpen] = useState(false);
   const [directCategories, setDirectCategories] = useState<InvoiceCategory[]>(
     existingInvoice?.categories?.length
       ? existingInvoice.categories
@@ -947,8 +950,11 @@ export function QuoteEditor() {
     : directCategories.includes("grant-80k")
       ? "grant-80k"
       : "group-buy";
+  const effectiveTotalCents = manualTotalValue
+    ? Math.round(Number(manualTotalValue) * 100)
+    : Math.round(pricing.total * 100);
   const directPaymentPlan = directInvoice
-    ? engine.previewInstallmentPlan(directCategory, pricing.total)
+    ? engine.previewInstallmentPlan(directCategory, effectiveTotalCents / 100)
     : [];
   useEffect(() => {
     if (!live || !accessToken) return;
@@ -1132,6 +1138,8 @@ export function QuoteEditor() {
           parentInvoiceId: isAdditional && parentInvoiceId ? parentInvoiceId : null,
           categories: directCategories,
           discountRate: discount,
+          manualTotalCents: manualTotalValue ? effectiveTotalCents : undefined,
+          priceAdjustmentReason: manualTotalValue ? manualTotalReason.trim() : undefined,
           grant: hasGrant
             ? {
                 applicationNumber: grantApplicationNumber || undefined,
@@ -2006,7 +2014,10 @@ export function QuoteEditor() {
                 )}
                 <div className="quote-step2-total">
                   <span>成交金額</span>
-                  <strong>{money(pricing.total)}</strong>
+                  <strong>{money(effectiveTotalCents / 100)}</strong>
+                  {directInvoice && ["invoice_clerk", "admin"].includes(actor.role) && (
+                    <Button type="button" variant="ghost" onClick={() => { setManualTotalValue(String(effectiveTotalCents / 100)); setManualTotalOpen(true); }}>夾硬改價</Button>
+                  )}
                 </div>
               </div>
             )}
@@ -2599,6 +2610,20 @@ export function QuoteEditor() {
             >
               加入連貫工程
             </Button>
+          </div>
+        </Dialog>
+      )}
+            {manualTotalOpen && (
+        <Dialog title="夾硬改價" onClose={() => { setManualTotalOpen(false); if (!manualTotalReason.trim()) setManualTotalValue(""); }}>
+          <p className="dialog-intro">原價：{money(pricing.total)}。輸入今張單實際要收的成交價。</p>
+          <div className="form-grid two">
+            <Field label="成交價" required><input aria-label="成交價" type="number" min="0.01" step="0.01" value={manualTotalValue} onChange={(e) => setManualTotalValue(e.target.value)} /></Field>
+            <Field label="調整" ><input readOnly value={manualTotalValue ? money(Number(manualTotalValue) - pricing.total) : "—"} /></Field>
+          </div>
+          <Field label="原因" required><textarea aria-label="改價原因" value={manualTotalReason} onChange={(e) => setManualTotalReason(e.target.value)} placeholder="例如：Sales 已與客人確認手寫單價格" /></Field>
+          <div className="dialog-actions">
+            <Button type="button" onClick={() => { setManualTotalValue(""); setManualTotalReason(""); setManualTotalOpen(false); }}>取消改價</Button>
+            <Button type="button" variant="primary" disabled={!manualTotalValue || Number(manualTotalValue) <= 0 || !manualTotalReason.trim()} onClick={() => setManualTotalOpen(false)}>確認成交價</Button>
           </div>
         </Dialog>
       )}

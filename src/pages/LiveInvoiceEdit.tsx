@@ -7,7 +7,7 @@ import {
   ApiError,
   type InvoiceDetailData,
 } from "../api/client";
-import { Button, Field, PageHead } from "../components/ui";
+import { Button, Dialog, Field, PageHead } from "../components/ui";
 import { money } from "../domain/types";
 
 const CATEGORY_OPTIONS = [
@@ -35,12 +35,15 @@ function todayLocal() {
 
 export function LiveInvoiceEdit() {
   const { id = "" } = useParams();
-  const { accessToken } = useAuth();
+  const { accessToken, user } = useAuth();
   const nav = useNavigate();
   const [invoice, setInvoice] = useState<InvoiceDetailData | null>(null);
   const [salesName, setSalesName] = useState("");
   const [supervisorName, setSupervisorName] = useState("");
   const [staffOptions, setStaffOptions] = useState<StaffOption[]>([]);
+  const [manualTotalValue, setManualTotalValue] = useState("");
+  const [manualTotalReason, setManualTotalReason] = useState("");
+  const [manualTotalOpen, setManualTotalOpen] = useState(false);
   const [team, setTeam] = useState<"" | "A" | "B">("");
   const [isAdditional, setIsAdditional] = useState(false);
   const [categories, setCategories] = useState<string[]>([]);
@@ -68,6 +71,10 @@ export function LiveInvoiceEdit() {
         setSalesName(data.salesName ?? "");
         setSupervisorName(data.supervisorName ?? "");
         setTeam((data.team as "" | "A" | "B") ?? "");
+        if ((data.priceAdjustmentCents ?? 0) !== 0) {
+          setManualTotalValue(String(data.totalCents / 100));
+          setManualTotalReason(data.priceAdjustmentReason ?? "");
+        }
         setIsAdditional(Boolean(data.isAdditional));
         setCategories(data.categories);
         setGrantApplicationNumber(data.grantApplicationNumber ?? "");
@@ -112,6 +119,9 @@ export function LiveInvoiceEdit() {
       Math.round((Number(line.quantity) || 0) * (Number(line.unitPrice) || 0) * 100),
     0,
   );
+  const effectiveTotalCents = manualTotalValue
+    ? Math.round(Number(manualTotalValue) * 100)
+    : totalCents;
 
   function toggleCategory(value: string) {
     setCategories((current) =>
@@ -174,6 +184,8 @@ export function LiveInvoiceEdit() {
             salesName: salesName.trim() || undefined,
             supervisorName: supervisorName.trim() || undefined,
             team: team || null,
+            manualTotalCents: manualTotalValue ? effectiveTotalCents : undefined,
+            priceAdjustmentReason: manualTotalValue ? manualTotalReason.trim() : undefined,
             isAdditional,
             categories,
             expectedVersion: invoice.currentVersion,
@@ -323,7 +335,21 @@ export function LiveInvoiceEdit() {
           </table>
         </div>
         <Button type="button" onClick={addLine}><Plus size={18} /> 新增項目</Button>
-        <div className="live-edit-total">修改後總額：<strong>{money(totalCents / 100)}</strong></div>
+        <div className="live-edit-total">修改後總額：<strong>{money(effectiveTotalCents / 100)}</strong>{["invoice_clerk", "admin"].includes(user?.role ?? "") && <Button type="button" variant="ghost" onClick={() => { setManualTotalValue(String(effectiveTotalCents / 100)); setManualTotalOpen(true); }}>夾硬改價</Button>}</div>
+        {manualTotalOpen && (
+          <Dialog title="夾硬改價" onClose={() => { setManualTotalOpen(false); if (!manualTotalReason.trim()) setManualTotalValue(""); }}>
+            <p className="dialog-intro">原價：{money(totalCents / 100)}。輸入今張單實際要收的成交價。</p>
+            <div className="form-grid two">
+              <Field label="成交價" required><input aria-label="成交價" type="number" min="0.01" step="0.01" value={manualTotalValue} onChange={(e) => setManualTotalValue(e.target.value)} /></Field>
+              <Field label="調整"><input readOnly value={manualTotalValue ? money(Number(manualTotalValue) - totalCents / 100) : "—"} /></Field>
+            </div>
+            <Field label="原因" required><textarea aria-label="改價原因" value={manualTotalReason} onChange={(e) => setManualTotalReason(e.target.value)} /></Field>
+            <div className="dialog-actions">
+              <Button type="button" onClick={() => { setManualTotalValue(""); setManualTotalReason(""); setManualTotalOpen(false); }}>取消改價</Button>
+              <Button type="button" variant="primary" disabled={!manualTotalValue || Number(manualTotalValue) <= 0 || !manualTotalReason.trim()} onClick={() => setManualTotalOpen(false)}>確認成交價</Button>
+            </div>
+          </Dialog>
+        )}
         {error && <p className="auth-error" role="alert">{error}</p>}
         <div className="dialog-actions">
           <Button type="button" onClick={() => nav(`/invoices/${id}`)}>取消</Button>

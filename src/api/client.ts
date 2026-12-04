@@ -91,6 +91,8 @@ export type InvoiceSummary = {
 
 export type InvoiceDetailData = InvoiceSummary & {
   currentVersion: number;
+  priceAdjustmentCents?: number;
+  priceAdjustmentReason?: string | null;
   refundedCents?: number;
   netPaidCents?: number;
   supervisorName: string | null;

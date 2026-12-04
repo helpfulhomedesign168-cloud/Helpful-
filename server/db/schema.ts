@@ -158,6 +158,10 @@ export const invoices = pgTable("invoices", {
   grantApplicationNumber: text("grant_application_number"),
   grantApprovedAmountCents: integer("grant_approved_amount_cents"),
   totalCents: integer("total_cents").notNull(),
+  priceAdjustmentCents: integer("price_adjustment_cents").default(0).notNull(),
+  priceAdjustmentReason: text("price_adjustment_reason"),
+  priceAdjustedBy: uuid("price_adjusted_by").references(() => users.id),
+  priceAdjustedAt: timestamp("price_adjusted_at", { withTimezone: true }),
   validPaidCents: integer("valid_paid_cents").default(0).notNull(),
   createdBy: uuid("created_by")
     .notNull()

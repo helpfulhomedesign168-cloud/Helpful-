@@ -59,3 +59,12 @@ A `completed` invoice is immutable for custom-work mutations. Even with no valid
 - **1A**: disposable test DB will be provided before automated concurrency integration tests.
 - **2C**: Supabase Auth rate limits are not configured for now; accepted risk documented in `CUTOVER_2026-12-02.md`.
 - **3A**: production cutover approved; migrations, deployment, and read-only smoke test completed.
+
+## Manual invoice price (2026-12-04)
+
+- invoice-level `priceAdjustmentCents` + `priceAdjustmentReason` + actor/timestamp
+- final total = line total + adjustment
+- allowed roles: invoice_clerk / admin
+- markup and discount both allowed
+- payment plan, commission, refund and receipts continue to use final total
+- invoice print shows final total only; line prices remain the book prices
