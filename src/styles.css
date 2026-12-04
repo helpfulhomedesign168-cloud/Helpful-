@@ -12605,7 +12605,8 @@ textarea::placeholder {
 
 /* Direct invoice line: keep price and manual-price action right-aligned. */
 .direct-line-card .line-footer {
-  justify-content: flex-end;
+  flex-direction: row-reverse;
+  justify-content: flex-start;
   align-items: center;
   gap: 14px;
   min-height: 38px;
