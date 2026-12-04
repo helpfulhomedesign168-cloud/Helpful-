@@ -2689,7 +2689,7 @@ export function QuoteEditor() {
             onChange={setItemSearch}
             placeholder="搜尋工程名稱"
           />
-          <div className="category-chips">
+          <div className="category-chips service-picker-chips">
             {categories.map((c) => (
               <button
                 className={cat === c ? "selected" : ""}

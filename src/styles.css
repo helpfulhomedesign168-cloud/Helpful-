@@ -12665,3 +12665,24 @@ textarea::placeholder {
     padding: 18px;
   }
 }
+
+
+/* Service picker: keep all categories on one scrollable row. */
+.service-picker-chips {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 8px;
+  width: 100%;
+  max-width: 100%;
+  margin: 20px 0;
+  padding-bottom: 4px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  border-radius: 0;
+  white-space: normal;
+  scrollbar-width: thin;
+}
+.service-picker-chips > button {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
