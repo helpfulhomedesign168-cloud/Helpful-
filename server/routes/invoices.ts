@@ -1,11 +1,12 @@
 import { Hono } from "hono";
-import { and, desc, eq, ilike, isNotNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, ilike, inArray, isNotNull, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { getDb } from "../db/client";
 import {
   auditLogs,
   cancellationCases,
+  customWorkRequests,
   customers,
   invoiceLines,
   invoicePaymentPlan,
@@ -276,6 +277,46 @@ async function invoiceDetail(id: string) {
 }
 
 export const invoicesRoute = new Hono<AppEnv>();
+
+invoicesRoute.delete(
+  "/:id",
+  requireAuth,
+  requireCapability("invoice.amend"),
+  async (c) => {
+    const id = c.req.param("id");
+    const outcome = await getDb().transaction(async (tx) => {
+      const [invoice] = await tx.select().from(invoices).where(eq(invoices.id, id)).for("update");
+      if (!invoice) return { status: 404, body: error("NOT_FOUND", "找不到發票。") };
+      if (!["issued", "partially_paid"].includes(invoice.status)) {
+        return { status: 409, body: error("INVOICE_NOT_DELETABLE", "只有未收款或收款中的發票可以刪除。") };
+      }
+      const [paymentCount] = await tx.select({ count: sql<number>`count(*)::int` }).from(payments).where(eq(payments.invoiceId, id));
+      if (Number(paymentCount?.count ?? 0) > 0) {
+        return { status: 409, body: error("INVOICE_HAS_PAYMENTS", "此發票已有付款紀錄，不可刪除。") };
+      }
+      const [order] = await tx.select({ id: workOrders.id }).from(workOrders).where(eq(workOrders.invoiceId, id)).limit(1);
+      if (order) return { status: 409, body: error("INVOICE_HAS_ORDER", "此發票已有工程單，不可刪除。") };
+      const [refund] = await tx.select({ id: cancellationCases.id }).from(cancellationCases).where(eq(cancellationCases.invoiceId, id)).limit(1);
+      if (refund) return { status: 409, body: error("INVOICE_HAS_REFUND", "此發票已有退款個案，不可刪除。") };
+      const [custom] = await tx.select({ id: customWorkRequests.id }).from(customWorkRequests).where(eq(customWorkRequests.invoiceId, id)).limit(1);
+      if (custom) return { status: 409, body: error("INVOICE_HAS_CUSTOM_WORK", "此發票有自訂工程申請，不可刪除。") };
+      await tx.delete(invoiceLines).where(inArray(invoiceLines.versionId, tx.select({ id: invoiceVersions.id }).from(invoiceVersions).where(eq(invoiceVersions.invoiceId, id))));
+      await tx.delete(invoicePaymentPlan).where(eq(invoicePaymentPlan.invoiceId, id));
+      await tx.delete(invoiceVersions).where(eq(invoiceVersions.invoiceId, id));
+      await tx.delete(invoices).where(eq(invoices.id, id));
+      await tx.insert(auditLogs).values({
+        actorId: c.get("user").id,
+        action: "invoice_deleted",
+        entityType: "invoice",
+        entityId: id,
+        before: { number: invoice.number, totalCents: invoice.totalCents, status: invoice.status },
+        requestId: c.get("requestId"),
+      });
+      return { status: 200, body: { ok: true } };
+    });
+    return c.json(outcome.body as never, outcome.status as never);
+  },
+);
 
 invoicesRoute.get(
   "/",

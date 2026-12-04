@@ -36399,6 +36399,45 @@ async function invoiceDetail(id) {
   };
 }
 var invoicesRoute = new Hono3();
+invoicesRoute.delete(
+  "/:id",
+  requireAuth,
+  requireCapability("invoice.amend"),
+  async (c2) => {
+    const id = c2.req.param("id");
+    const outcome = await getDb().transaction(async (tx) => {
+      const [invoice] = await tx.select().from(invoices).where(eq(invoices.id, id)).for("update");
+      if (!invoice) return { status: 404, body: error63("NOT_FOUND", "\u627E\u4E0D\u5230\u767C\u7968\u3002") };
+      if (!["issued", "partially_paid"].includes(invoice.status)) {
+        return { status: 409, body: error63("INVOICE_NOT_DELETABLE", "\u53EA\u6709\u672A\u6536\u6B3E\u6216\u6536\u6B3E\u4E2D\u7684\u767C\u7968\u53EF\u4EE5\u522A\u9664\u3002") };
+      }
+      const [paymentCount] = await tx.select({ count: sql`count(*)::int` }).from(payments).where(eq(payments.invoiceId, id));
+      if (Number(paymentCount?.count ?? 0) > 0) {
+        return { status: 409, body: error63("INVOICE_HAS_PAYMENTS", "\u6B64\u767C\u7968\u5DF2\u6709\u4ED8\u6B3E\u7D00\u9304\uFF0C\u4E0D\u53EF\u522A\u9664\u3002") };
+      }
+      const [order2] = await tx.select({ id: workOrders.id }).from(workOrders).where(eq(workOrders.invoiceId, id)).limit(1);
+      if (order2) return { status: 409, body: error63("INVOICE_HAS_ORDER", "\u6B64\u767C\u7968\u5DF2\u6709\u5DE5\u7A0B\u55AE\uFF0C\u4E0D\u53EF\u522A\u9664\u3002") };
+      const [refund] = await tx.select({ id: cancellationCases.id }).from(cancellationCases).where(eq(cancellationCases.invoiceId, id)).limit(1);
+      if (refund) return { status: 409, body: error63("INVOICE_HAS_REFUND", "\u6B64\u767C\u7968\u5DF2\u6709\u9000\u6B3E\u500B\u6848\uFF0C\u4E0D\u53EF\u522A\u9664\u3002") };
+      const [custom2] = await tx.select({ id: customWorkRequests.id }).from(customWorkRequests).where(eq(customWorkRequests.invoiceId, id)).limit(1);
+      if (custom2) return { status: 409, body: error63("INVOICE_HAS_CUSTOM_WORK", "\u6B64\u767C\u7968\u6709\u81EA\u8A02\u5DE5\u7A0B\u7533\u8ACB\uFF0C\u4E0D\u53EF\u522A\u9664\u3002") };
+      await tx.delete(invoiceLines).where(inArray(invoiceLines.versionId, tx.select({ id: invoiceVersions.id }).from(invoiceVersions).where(eq(invoiceVersions.invoiceId, id))));
+      await tx.delete(invoicePaymentPlan).where(eq(invoicePaymentPlan.invoiceId, id));
+      await tx.delete(invoiceVersions).where(eq(invoiceVersions.invoiceId, id));
+      await tx.delete(invoices).where(eq(invoices.id, id));
+      await tx.insert(auditLogs).values({
+        actorId: c2.get("user").id,
+        action: "invoice_deleted",
+        entityType: "invoice",
+        entityId: id,
+        before: { number: invoice.number, totalCents: invoice.totalCents, status: invoice.status },
+        requestId: c2.get("requestId")
+      });
+      return { status: 200, body: { ok: true } };
+    });
+    return c2.json(outcome.body, outcome.status);
+  }
+);
 invoicesRoute.get(
   "/",
   requireAuth,

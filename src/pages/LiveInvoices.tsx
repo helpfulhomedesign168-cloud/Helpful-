@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, PenLine, Plus } from "lucide-react";
+import { ArrowLeft, PenLine, Plus, Trash2 } from "lucide-react";
 import { useAuth } from "../auth";
 import { apiRequest, apiUpload, ApiError, type ApiPayment, type InvoiceDetailData, type InvoiceSummary } from "../api/client";
 import {
@@ -37,7 +37,7 @@ function statusLabel(status: string) {
 }
 
 export function LiveInvoices() {
-  const { accessToken } = useAuth();
+  const { accessToken, user } = useAuth();
   const nav = useNavigate();
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("all");
@@ -48,6 +48,7 @@ export function LiveInvoices() {
   const [rows, setRows] = useState<InvoiceSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [deleting, setDeleting] = useState("");
 
   useEffect(() => {
     let cancelled = false;
@@ -81,6 +82,21 @@ export function LiveInvoices() {
       if (byDate !== 0) return sortOrder === "newest" ? byDate : -byDate;
       return sortOrder === "newest" ? b.number.localeCompare(a.number) : a.number.localeCompare(b.number);
     });
+
+  async function deleteInvoice(invoice: InvoiceSummary) {
+    if (!["invoice_clerk", "admin"].includes(user?.role ?? "")) return;
+    if (!window.confirm(`確認刪除 ${invoice.number}？此動作不可復原。`)) return;
+    setDeleting(invoice.id);
+    setError("");
+    try {
+      await apiRequest(`/invoices/${invoice.id}`, accessToken, { method: "DELETE" });
+      setRows((current) => current.filter((row) => row.id !== invoice.id));
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "未能刪除發票。");
+    } finally {
+      setDeleting("");
+    }
+  }
 
   return (
     <>
@@ -180,6 +196,21 @@ export function LiveInvoices() {
                         >
                           <PenLine size={19} />
                         </button>
+                        {["invoice_clerk", "admin"].includes(user?.role ?? "") && invoice.validPaidCents === 0 && ["issued", "partially_paid"].includes(invoice.status) && (
+                          <button
+                            type="button"
+                            className="icon-button"
+                            aria-label={`刪除${invoice.number}`}
+                            title="刪除未收款發票"
+                            disabled={deleting === invoice.id}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              void deleteInvoice(invoice);
+                            }}
+                          >
+                            <Trash2 size={18} />
+                          </button>
+                        )}
                       </td>
                     </tr>
                   );
