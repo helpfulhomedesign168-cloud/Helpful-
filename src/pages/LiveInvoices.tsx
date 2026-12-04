@@ -240,9 +240,10 @@ export function LiveInvoiceDetail() {
   }, [accessToken, id]);
 
   async function reload() {
+    const nonce = Date.now();
     const [detail, paymentRows] = await Promise.all([
-      apiRequest<InvoiceDetailData>(`/invoices/${id}`, accessToken),
-      canViewPayments ? apiRequest<ApiPayment[]>(`/invoices/${id}/payments`, accessToken) : Promise.resolve([]),
+      apiRequest<InvoiceDetailData>(`/invoices/${id}?_=${nonce}`, accessToken),
+      canViewPayments ? apiRequest<ApiPayment[]>(`/invoices/${id}/payments?_=${nonce}`, accessToken) : Promise.resolve([]),
     ]);
     setInvoice(detail);
     setPayments(paymentRows);
@@ -257,7 +258,7 @@ export function LiveInvoiceDetail() {
     setPaymentSaving(true);
     setPaymentNotice("");
     try {
-      await apiRequest(`/invoices/${id}/payments`, accessToken, {
+      const createdPayment = await apiRequest<ApiPayment>(`/invoices/${id}/payments`, accessToken, {
         method: "POST",
         headers: { "Idempotency-Key": crypto.randomUUID() },
         body: JSON.stringify({
@@ -276,12 +277,15 @@ export function LiveInvoiceDetail() {
       setPaymentCustody("company");
       setProofFileId("");
       setProofName("");
-      await reload();
       setPaymentNotice(
         confirm
           ? "付款已確認，Invoice 已更新。"
           : "已儲存待核對，會計核對後才計入有效收款。",
       );
+      // Force a clean read after the transaction; cached GET/reload can otherwise
+      // leave the dialog showing "未登記" even though the payment was committed.
+      void createdPayment;
+      window.location.reload();
     } catch (e) {
       setPaymentNotice(e instanceof ApiError ? e.message : "付款登記失敗。");
     } finally {
@@ -437,6 +441,7 @@ export function LiveInvoiceDetail() {
       {paymentOpen && (
           <Dialog title={`登記第${paymentStage}期款`} onClose={() => setPaymentOpen(false)}>
             <form onSubmit={(event) => registerPayment(event, true)}>
+              {paymentNotice && <p className="form-error">{paymentNotice}</p>}
               <div className="form-grid two">
                 <Field label="付款金額" required>
                   <input
@@ -509,7 +514,7 @@ export function LiveInvoiceDetail() {
                 >
                   儲存待核對
                 </Button>
-                <Button type="submit" variant="primary" disabled={paymentSaving}>
+                <Button type="submit" variant="primary" disabled={paymentSaving || proofUploading}>
                   {paymentSaving ? "儲存中…" : "確認收款"}
                 </Button>
               </div>
