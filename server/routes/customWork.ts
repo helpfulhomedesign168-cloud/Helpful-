@@ -140,7 +140,7 @@ async function resolveRequest(row: typeof customWorkRequests.$inferSelect) {
     return { ...row, orderNumber, invoiceNumber: null, customerName: null };
   }
   const [invoice] = await getDb()
-    .select({ number: invoices.number, customerName: customers.name })
+    .select({ number: invoices.number, customerName: customers.name, salesName: invoices.salesName })
     .from(invoices)
     .innerJoin(customers, eq(invoices.customerId, customers.id))
     .where(eq(invoices.id, invoiceId))
@@ -150,6 +150,7 @@ async function resolveRequest(row: typeof customWorkRequests.$inferSelect) {
     orderNumber,
     invoiceNumber: invoice?.number ?? null,
     customerName: invoice?.customerName ?? null,
+    salesName: invoice?.salesName ?? null,
   };
 }
 

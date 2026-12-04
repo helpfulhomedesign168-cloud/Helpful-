@@ -39410,12 +39410,13 @@ async function resolveRequest(row) {
   if (!invoiceId) {
     return { ...row, orderNumber, invoiceNumber: null, customerName: null };
   }
-  const [invoice] = await getDb().select({ number: invoices.number, customerName: customers.name }).from(invoices).innerJoin(customers, eq(invoices.customerId, customers.id)).where(eq(invoices.id, invoiceId)).limit(1);
+  const [invoice] = await getDb().select({ number: invoices.number, customerName: customers.name, salesName: invoices.salesName }).from(invoices).innerJoin(customers, eq(invoices.customerId, customers.id)).where(eq(invoices.id, invoiceId)).limit(1);
   return {
     ...row,
     orderNumber,
     invoiceNumber: invoice?.number ?? null,
-    customerName: invoice?.customerName ?? null
+    customerName: invoice?.customerName ?? null,
+    salesName: invoice?.salesName ?? null
   };
 }
 customWorkRoute.get("/", requireAuth, requireCapability("workorder.read"), async (c2) => {

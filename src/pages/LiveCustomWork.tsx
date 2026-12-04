@@ -7,7 +7,7 @@ import { money } from "../domain/types";
 type WorkOrderRow = { id: string; number: string; customerName?: string };
 type InvoiceRow = { id: string; number: string; customerName: string };
 type Line = { id: string; name: string; quantity: string; unit: string };
-type Row = { id: string; workOrderId: string | null; invoiceId: string | null; invoiceLineId: string | null; orderNumber: string | null; invoiceNumber: string | null; customerName: string | null; description: string; quantity: string; unit: string; status: string; priceCents: number | null; catalogServiceId: string | null; notes: string | null; requestedAt: string; respondedAt: string | null; requestedBy: string };
+type Row = { id: string; workOrderId: string | null; invoiceId: string | null; invoiceLineId: string | null; orderNumber: string | null; invoiceNumber: string | null; customerName: string | null; salesName: string | null; description: string; quantity: string; unit: string; status: string; priceCents: number | null; catalogServiceId: string | null; notes: string | null; requestedAt: string; respondedAt: string | null; requestedBy: string };
 const LABELS: Record<string, string> = { pending: "待審批", approved: "已批", rejected: "已拒絕" };
 
 export function LiveCustomWork() {
@@ -28,6 +28,7 @@ export function LiveCustomWork() {
   const [catalogForm, setCatalogForm] = useState({ category: "", name: "", details: "" });
   const [catalogSaving, setCatalogSaving] = useState(false);
   const [notice, setNotice] = useState("");
+  const [filter, setFilter] = useState<"pending" | "answered" | "all">("pending");
   const canRespond = ["cs_supervisor", "admin"].includes(user?.role ?? "");
   const canManageCatalog = ["admin", "admin_staff"].includes(user?.role ?? "");
   const canUseInvoice = ["invoice_clerk", "admin", "admin_staff"].includes(user?.role ?? "");
@@ -118,32 +119,57 @@ export function LiveCustomWork() {
     finally { setCatalogSaving(false); }
   }
 
+  const pending = rows.filter((row) => row.status === "pending");
+  const answered = rows.filter((row) => row.status === "approved" || row.status === "rejected");
+  const visible = filter === "pending" ? pending : filter === "answered" ? answered : rows;
   return (
     <>
-      <PageHead title="自訂工程請示" />
-      <div className="list-panel">
-        {loading ? <p className="muted">正在讀取自訂工程…</p> : error ? <Empty title="未能讀取自訂工程" description={error} /> : (
-          <>
-            <form onSubmit={create}>
-              <div className="form-grid two">
-                {canUseInvoice ? <>
-                  <Field label="Invoice" required><select value={invoiceId} onChange={(e) => setInvoiceId(e.target.value)} required>{invoices.map((invoice) => <option key={invoice.id} value={invoice.id}>{invoice.number} · {invoice.customerName}</option>)}</select></Field>
-                  <Field label="Invoice 項目"><select value={lineId} onChange={(e) => { const line = lines.find((item) => item.id === e.target.value); setLineId(e.target.value); if (line) setForm((current) => ({ ...current, description: line.name, unit: line.unit })); }}>{lines.map((line) => <option key={line.id} value={line.id}>{line.name}</option>)}</select></Field>
-                </> : <Field label="工程單" required><select value={form.workOrderId} onChange={(e) => setForm({ ...form, workOrderId: e.target.value })} required>{orders.map((order) => <option key={order.id} value={order.id}>{order.number}</option>)}</select></Field>}
-                <Field label="工程描述" required><input value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} required /></Field>
-                <Field label="數量" required><input type="number" min="0.01" step="0.01" value={form.quantity} onChange={(e) => setForm({ ...form, quantity: e.target.value })} required /></Field>
-                <Field label="單位" required><input value={form.unit} onChange={(e) => setForm({ ...form, unit: e.target.value })} required /></Field>
-              </div>
-              <div className="dialog-actions live-form-actions"><Button type="submit" variant="primary" disabled={busy === "create" || (canUseInvoice ? !invoiceId : !orders.length)}>{busy === "create" ? "提交中…" : "提交自訂工程"}</Button></div>
-            </form>
-            <h2 className="section-title">申請紀錄</h2>
-            {notice && <p className="muted">{notice}</p>}
-            {rows.length === 0 ? <p className="muted">暫無自訂工程申請。</p> : (
-              <div className="table-scroll"><table className="invoice-list-table live-work-table"><thead><tr><th>來源</th><th>客戶</th><th>描述</th><th>數量</th><th>狀態</th><th>價格</th>{(canRespond || canManageCatalog) && <th />}</tr></thead><tbody>{rows.map((row) => { const response = responses[row.id] ?? { price: "", notes: "" }; return <tr key={row.id}><td><strong>{row.invoiceNumber}</strong><small>{row.orderNumber}</small></td><td>{row.customerName || "—"}</td><td>{row.description}</td><td>{row.quantity} {row.unit}</td><td><Badge strong={row.status === "approved"}>{LABELS[row.status] ?? row.status}</Badge>{row.notes && <small>{row.notes}</small>}</td><td>{row.priceCents !== null ? money(row.priceCents / 100) : "—"}{row.catalogServiceId && <small>已加入價目表</small>}</td>{(canRespond || canManageCatalog) && <td>{row.status === "approved" && !row.catalogServiceId && canManageCatalog ? <Button variant="primary" onClick={() => { setCatalogRequest(row); setCatalogForm({ category: categories[0] ?? "", name: row.description, details: "" }); }}>加入價目表</Button> : row.status === "pending" && canRespond ? <div className="inline-form"><input aria-label="審批價格" type="number" min="0" step="0.01" placeholder="價格" value={response.price} onChange={(e) => setResponses({ ...responses, [row.id]: { ...response, price: e.target.value } })} /><input aria-label="備註" placeholder="備註" value={response.notes} onChange={(e) => setResponses({ ...responses, [row.id]: { ...response, notes: e.target.value } })} /><Button variant="primary" disabled={busy === row.id || row.requestedBy === user?.id} title={row.requestedBy === user?.id ? "不可以批核自己提交的申請" : undefined} onClick={() => void respond(row, "approved")}>批</Button><Button variant="secondary" disabled={busy === row.id} onClick={() => void respond(row, "rejected")}>拒</Button></div> : "—"}</td>}</tr>; })}</tbody></table></div>
-            )}
-          </>
-        )}
-      </div>
+      <PageHead eyebrow="工程部 · 出街報價" title="自訂工程請示" />
+      {loading ? <p className="muted">正在讀取自訂工程…</p> : error ? <Empty title="未能讀取自訂工程" description={error} /> : canRespond ? (
+        <div className="list-panel custom-request-panel">
+          <div className="custom-request-tabs" role="tablist">
+            {([["pending", `待回覆 ${pending.length}`], ["answered", `已回答 ${answered.length}`], ["all", `全部 ${rows.length}`]] as Array<["pending" | "answered" | "all", string]>).map(([value, label]) => (
+              <button key={value} role="tab" aria-selected={filter === value} className={filter === value ? "active" : ""} onClick={() => setFilter(value)}>{label}</button>
+            ))}
+          </div>
+          {notice && <p className="muted">{notice}</p>}
+          {visible.length === 0 ? <Empty title={filter === "pending" ? "暫時沒有待回覆的自訂工程" : filter === "answered" ? "暫時沒有已回答的自訂工程" : "暫時沒有自訂工程請示"} /> : (
+            <div className="table-scroll"><table className="custom-request-table"><thead><tr><th>狀態</th><th>自訂工程</th><th>客戶／Sales</th><th>數量</th><th>要求日期</th><th className="numeric">工程部報價</th></tr></thead><tbody>
+              {visible.map((row) => {
+                const response = responses[row.id] ?? { price: "", notes: "" };
+                return <tr key={row.id} className={row.status === "pending" ? "request-pending" : ""}>
+                  <td><Badge strong={row.status === "pending"}>{LABELS[row.status] ?? row.status}</Badge></td>
+                  <td><strong>{row.description}</strong><small>{row.invoiceNumber || row.orderNumber || "—"}</small></td>
+                  <td>{row.customerName || "—"}<small>{row.salesName || "—"}</small></td>
+                  <td>{row.quantity} {row.unit}</td>
+                  <td>{row.requestedAt.slice(0, 10)}</td>
+                  <td>
+                    {row.status === "pending" ? <div className="request-price-entry"><input aria-label={`${row.description}工程部報價`} type="number" min="0" step="0.01" placeholder="報價" value={response.price} onChange={(e) => setResponses({ ...responses, [row.id]: { ...response, price: e.target.value } })} /><Button variant="primary" disabled={busy === row.id || row.requestedBy === user?.id} title={row.requestedBy === user?.id ? "不可以批核自己提交的申請" : undefined} onClick={() => void respond(row, "approved")}>回覆</Button><Button variant="ghost" disabled={busy === row.id} onClick={() => void respond(row, "rejected")}>拒絕</Button></div> : row.status === "approved" ? <div className="request-price-entry"><span className="request-answered-price">{row.priceCents !== null ? money(row.priceCents / 100) : "—"}</span>{!row.catalogServiceId && canManageCatalog && <Button variant="primary" onClick={() => { setCatalogRequest(row); setCatalogForm({ category: categories[0] ?? "", name: row.description, details: "" }); }}>加入價目表</Button>}{row.catalogServiceId && <small>已加入價目表</small>}</div> : <span className="muted">—</span>}
+                  </td>
+                </tr>;
+              })}
+            </tbody></table></div>
+          )}
+        </div>
+      ) : (
+        <div className="list-panel">
+          <form onSubmit={create}>
+            <div className="form-grid two">
+              {canUseInvoice ? <>
+                <Field label="Invoice" required><select value={invoiceId} onChange={(e) => setInvoiceId(e.target.value)} required><option value="">請選擇 Invoice</option>{invoices.map((invoice) => <option key={invoice.id} value={invoice.id}>{invoice.number} · {invoice.customerName}</option>)}</select></Field>
+                <Field label="Invoice 項目"><select value={lineId} onChange={(e) => { const line = lines.find((item) => item.id === e.target.value); setLineId(e.target.value); if (line) setForm((current) => ({ ...current, description: line.name, unit: line.unit })); }}><option value="">請選擇項目</option>{lines.map((line) => <option key={line.id} value={line.id}>{line.name}</option>)}</select></Field>
+              </> : <Field label="工程單" required><select value={form.workOrderId} onChange={(e) => setForm({ ...form, workOrderId: e.target.value })} required><option value="">請選擇工程單</option>{orders.map((order) => <option key={order.id} value={order.id}>{order.number}</option>)}</select></Field>}
+              <Field label="工程描述" required><input value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} required /></Field>
+              <Field label="數量" required><input type="number" min="0.01" step="0.01" value={form.quantity} onChange={(e) => setForm({ ...form, quantity: e.target.value })} required /></Field>
+              <Field label="單位" required><input value={form.unit} onChange={(e) => setForm({ ...form, unit: e.target.value })} required /></Field>
+            </div>
+            <div className="dialog-actions live-form-actions"><Button type="submit" variant="primary" disabled={busy === "create" || (canUseInvoice ? !invoiceId : !orders.length)}>{busy === "create" ? "提交中…" : "提交自訂工程"}</Button></div>
+          </form>
+          <h2 className="section-title">申請紀錄</h2>
+          {notice && <p className="muted">{notice}</p>}
+          {rows.length === 0 ? <p className="muted">暫無自訂工程申請。</p> : <div className="table-scroll"><table className="invoice-list-table live-work-table"><thead><tr><th>來源</th><th>客戶</th><th>描述</th><th>數量</th><th>狀態</th><th>價格</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td><strong>{row.invoiceNumber}</strong><small>{row.orderNumber}</small></td><td>{row.customerName || "—"}</td><td>{row.description}</td><td>{row.quantity} {row.unit}</td><td><Badge strong={row.status === "approved"}>{LABELS[row.status] ?? row.status}</Badge></td><td>{row.priceCents !== null ? money(row.priceCents / 100) : "—"}</td></tr>)}</tbody></table></div>}
+        </div>
+      )}
       {catalogRequest && <Dialog title="加入工程價目表" onClose={() => setCatalogRequest(null)}>
         <form onSubmit={addToCatalog}>
           <div className="form-grid two">
