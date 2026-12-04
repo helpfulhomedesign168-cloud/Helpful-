@@ -823,6 +823,7 @@ export function QuoteEditor() {
   const [styleCategory, setStyleCategory] = useState("all");
   const [styleFactoryId, setStyleFactoryId] = useState("");
   const [liveServices, setLiveServices] = useState<ServiceItem[]>([]);
+  const [liveCustomers, setLiveCustomers] = useState<Array<{ id: string; name: string; phone: string; whatsapp: string | null; address: string | null; district: string | null }>>([]);
   const [liveStyleSuppliers, setLiveStyleSuppliers] = useState<ProductStyleSupplier[]>([]);
   const [liveStyleSeries, setLiveStyleSeries] = useState<ProductStyleSeries[]>([]);
   useEffect(() => {
@@ -962,6 +963,13 @@ export function QuoteEditor() {
   const directPaymentPlan = directInvoice
     ? engine.previewInstallmentPlan(directCategory, effectiveTotalCents / 100)
     : [];
+  useEffect(() => {
+    if (!live || !accessToken) return;
+    apiRequest<Array<{ id: string; name: string; phone: string; whatsapp: string | null; address: string | null; district: string | null }>>("/customers", accessToken)
+      .then(setLiveCustomers)
+      .catch(() => setLiveCustomers([]));
+  }, [live, accessToken]);
+
   useEffect(() => {
     if (!live || !accessToken) return;
     apiRequest<LiveStaff[]>("/staff?roles=sales,supervisor,head", accessToken)
@@ -1399,9 +1407,17 @@ export function QuoteEditor() {
     ]);
     setLinkedPrompt(null);
   }
-  const customerCandidates = engine
-    .listCustomers(actor)
-    .map((profile) => profile.customer);
+  const customerCandidates: Customer[] = live
+    ? liveCustomers.map((row) => ({
+        ...EMPTY_CUSTOMER,
+        id: row.id,
+        name: row.name,
+        phone: row.phone,
+        whatsapp: row.whatsapp ?? "",
+        address: row.address ?? "",
+        district: row.district ?? "",
+      }))
+    : engine.listCustomers(actor).map((profile) => profile.customer);
   return (
     <>
       <PageHead
