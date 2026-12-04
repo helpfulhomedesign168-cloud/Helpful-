@@ -224,11 +224,13 @@ export function LiveInvoiceEdit() {
               quantity: Number(line.quantity) || 0,
               unit: line.unit.trim() || "項",
               unitPriceCents: Math.round((Number(line.unitPrice) || 0) * 100),
-              amountCents: Math.round(
+              amountCents: line.manualAmountCents ?? Math.round(
                 (Number(line.quantity) || 0) *
                   (Number(line.unitPrice) || 0) *
                   100,
               ),
+              manualAmountCents: line.manualAmountCents,
+              manualAmountReason: line.manualReason,
             })),
             reason: reason.trim(),
           }),
