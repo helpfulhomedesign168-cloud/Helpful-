@@ -68,3 +68,9 @@ A `completed` invoice is immutable for custom-work mutations. Even with no valid
 - markup and discount both allowed
 - payment plan, commission, refund and receipts continue to use final total
 - invoice print shows final total only; line prices remain the book prices
+
+### Manual price reason dropdown
+
+- Options: `Sale報唔啱價`, `環境影響加價`, `其他`
+- `其他` reveals a required text input
+- Final selected/detail text is stored in `price_adjustment_reason`

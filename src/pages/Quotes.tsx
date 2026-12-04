@@ -66,6 +66,8 @@ import {
   Pagination,
   usePagination,
 } from "../components/ui";
+const MANUAL_PRICE_REASONS = ["Sale報唔啱價", "環境影響加價", "其他"] as const;
+
 function feetNumber(value: number, unit: "呎" | "寸") {
   return unit === "寸" ? value / 12 : value;
 }
@@ -792,7 +794,8 @@ export function QuoteEditor() {
   const [exporting, setExporting] = useState(false);
   const [liveSaving, setLiveSaving] = useState(false);
   const [manualTotalValue, setManualTotalValue] = useState("");
-  const [manualTotalReason, setManualTotalReason] = useState("");
+  const [manualReasonType, setManualReasonType] = useState("");
+  const [manualReasonOther, setManualReasonOther] = useState("");
   const [manualTotalOpen, setManualTotalOpen] = useState(false);
   const [directCategories, setDirectCategories] = useState<InvoiceCategory[]>(
     existingInvoice?.categories?.length
@@ -953,6 +956,9 @@ export function QuoteEditor() {
   const effectiveTotalCents = manualTotalValue
     ? Math.round(Number(manualTotalValue) * 100)
     : Math.round(pricing.total * 100);
+  const manualReason = manualReasonType === "其他"
+    ? manualReasonOther.trim()
+    : manualReasonType;
   const directPaymentPlan = directInvoice
     ? engine.previewInstallmentPlan(directCategory, effectiveTotalCents / 100)
     : [];
@@ -1139,7 +1145,7 @@ export function QuoteEditor() {
           categories: directCategories,
           discountRate: discount,
           manualTotalCents: manualTotalValue ? effectiveTotalCents : undefined,
-          priceAdjustmentReason: manualTotalValue ? manualTotalReason.trim() : undefined,
+          priceAdjustmentReason: manualTotalValue ? manualReason : undefined,
           grant: hasGrant
             ? {
                 applicationNumber: grantApplicationNumber || undefined,
@@ -2614,16 +2620,22 @@ export function QuoteEditor() {
         </Dialog>
       )}
             {manualTotalOpen && (
-        <Dialog title="夾硬改價" onClose={() => { setManualTotalOpen(false); if (!manualTotalReason.trim()) setManualTotalValue(""); }}>
+        <Dialog title="夾硬改價" onClose={() => { setManualTotalOpen(false); if (!manualReason) { setManualTotalValue(""); setManualReasonType(""); setManualReasonOther(""); } }}>
           <p className="dialog-intro">原價：{money(pricing.total)}。輸入今張單實際要收的成交價。</p>
           <div className="form-grid two">
             <Field label="成交價" required><input aria-label="成交價" type="number" min="0.01" step="0.01" value={manualTotalValue} onChange={(e) => setManualTotalValue(e.target.value)} /></Field>
             <Field label="調整" ><input readOnly value={manualTotalValue ? money(Number(manualTotalValue) - pricing.total) : "—"} /></Field>
           </div>
-          <Field label="原因" required><textarea aria-label="改價原因" value={manualTotalReason} onChange={(e) => setManualTotalReason(e.target.value)} placeholder="例如：Sales 已與客人確認手寫單價格" /></Field>
+          <Field label="原因" required>
+            <select aria-label="改價原因" value={manualReasonType} onChange={(e) => setManualReasonType(e.target.value)}>
+              <option value="">請選擇原因</option>
+              {MANUAL_PRICE_REASONS.map((reason) => <option key={reason} value={reason}>{reason}</option>)}
+            </select>
+          </Field>
+          {manualReasonType === "其他" && <Field label="其他原因" required><input aria-label="其他改價原因" value={manualReasonOther} onChange={(e) => setManualReasonOther(e.target.value)} placeholder="請輸入原因" /></Field>}
           <div className="dialog-actions">
-            <Button type="button" onClick={() => { setManualTotalValue(""); setManualTotalReason(""); setManualTotalOpen(false); }}>取消改價</Button>
-            <Button type="button" variant="primary" disabled={!manualTotalValue || Number(manualTotalValue) <= 0 || !manualTotalReason.trim()} onClick={() => setManualTotalOpen(false)}>確認成交價</Button>
+            <Button type="button" onClick={() => { setManualTotalValue(""); setManualReasonType(""); setManualReasonOther(""); setManualTotalOpen(false); }}>取消改價</Button>
+            <Button type="button" variant="primary" disabled={!manualTotalValue || Number(manualTotalValue) <= 0 || !manualReason || manualReason.length < 3} onClick={() => setManualTotalOpen(false)}>確認成交價</Button>
           </div>
         </Dialog>
       )}
