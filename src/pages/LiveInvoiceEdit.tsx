@@ -287,12 +287,11 @@ export function LiveInvoiceEdit() {
           <div className="live-edit-section-head"><div><h2>工程項目</h2><p>可逐項修改數量、單價；「改價」會改該項成交價。</p></div><Button type="button" onClick={addLine}><Plus size={18} /> 新增項目</Button></div>
           <div className="table-scroll">
             <table className="invoice-list-table live-line-table">
-              <thead><tr><th>名稱</th><th>位置</th><th>數量</th><th>單位</th><th>單價</th><th className="numeric">金額</th><th /></tr></thead>
+              <thead><tr><th>名稱</th><th>數量</th><th>單位</th><th>單價</th><th className="numeric">金額</th><th /></tr></thead>
               <tbody>
                 {lines.map((line) => (
                   <tr key={line.key}>
                     <td><input value={line.name} onChange={(e) => updateLine(line.key, { name: e.target.value })} required /></td>
-                    <td><input value={line.position} onChange={(e) => updateLine(line.key, { position: e.target.value })} /></td>
                     <td><input type="number" min="0.01" step="0.01" value={line.quantity} onChange={(e) => updateLine(line.key, { quantity: e.target.value })} required /></td>
                     <td><input value={line.unit} onChange={(e) => updateLine(line.key, { unit: e.target.value })} required /></td>
                     <td><input type="number" min="0" step="0.01" value={line.unitPrice} onChange={(e) => updateLine(line.key, { unitPrice: e.target.value })} required /></td>
@@ -326,7 +325,7 @@ export function LiveInvoiceEdit() {
           </Dialog>
         )}
         {error && <p className="auth-error" role="alert">{error}</p>}
-        <div className="dialog-actions">
+        <div className="live-edit-actions">
           <Button type="button" onClick={() => nav(`/invoices/${id}`)}>取消</Button>
           <Button type="submit" variant="primary" disabled={saving}>{saving ? "儲存中…" : "儲存修改"}</Button>
         </div>
