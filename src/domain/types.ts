@@ -177,6 +177,9 @@ export interface QuoteLine {
   customWork?: boolean;
   customRequestId?: string;
   customRequestStatus?: "pending" | "answered";
+  /** 逐項手動成交價（cents）；只限 invoice_clerk/admin。 */
+  manualAmountCents?: number;
+  manualReason?: string;
 }
 export interface Signature {
   date: string;

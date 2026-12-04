@@ -74,3 +74,14 @@ A `completed` invoice is immutable for custom-work mutations. Even with no valid
 - Options: `Sale報唔啱價`, `環境影響加價`, `其他`
 - `其他` reveals a required text input
 - Final selected/detail text is stored in `price_adjustment_reason`
+
+## Manual price correction (line-level)
+
+Invoice-level manual total was replaced by per-line manual pricing:
+
+- each invoice line may have `manualAmountCents` + `manualAmountReason`
+- allowed roles: invoice_clerk / admin
+- invoice total is the sum of each line's final amount
+- original computed amount + adjustment + reason are stored in `invoice_lines.metadata`
+- reason options: Sale報唔啱價 / 環境影響加價 / 其他
+- payment plan, commission, receipts and refund continue to use invoice total

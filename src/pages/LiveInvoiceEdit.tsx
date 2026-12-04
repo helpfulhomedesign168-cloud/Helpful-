@@ -22,6 +22,8 @@ type StaffOption = { id: string; name: string; role: string };
 
 type EditLine = {
   productStyleText?: string | null;
+  manualAmountCents?: number;
+  manualReason?: string;
   key: string;
   name: string;
   position: string;
@@ -43,10 +45,10 @@ export function LiveInvoiceEdit() {
   const [salesName, setSalesName] = useState("");
   const [supervisorName, setSupervisorName] = useState("");
   const [staffOptions, setStaffOptions] = useState<StaffOption[]>([]);
-  const [manualTotalValue, setManualTotalValue] = useState("");
-  const [manualReasonType, setManualReasonType] = useState("");
-  const [manualReasonOther, setManualReasonOther] = useState("");
-  const [manualTotalOpen, setManualTotalOpen] = useState(false);
+  const [manualLineIndex, setManualLineIndex] = useState<number | null>(null);
+  const [manualLineValue, setManualLineValue] = useState("");
+  const [manualLineReasonType, setManualLineReasonType] = useState("");
+  const [manualLineReasonOther, setManualLineReasonOther] = useState("");
   const [team, setTeam] = useState<"" | "A" | "B">("");
   const [isAdditional, setIsAdditional] = useState(false);
   const [categories, setCategories] = useState<string[]>([]);
@@ -74,17 +76,6 @@ export function LiveInvoiceEdit() {
         setSalesName(data.salesName ?? "");
         setSupervisorName(data.supervisorName ?? "");
         setTeam((data.team as "" | "A" | "B") ?? "");
-        if ((data.priceAdjustmentCents ?? 0) !== 0) {
-          setManualTotalValue(String(data.totalCents / 100));
-          const existingReason = data.priceAdjustmentReason ?? "";
-          if (existingReason && !MANUAL_PRICE_REASONS.includes(existingReason as never)) {
-            setManualReasonType("其他");
-            setManualReasonOther(existingReason);
-          } else {
-            setManualReasonType(existingReason);
-            setManualReasonOther("");
-          }
-        }
         setIsAdditional(Boolean(data.isAdditional));
         setCategories(data.categories);
         setGrantApplicationNumber(data.grantApplicationNumber ?? "");
@@ -109,6 +100,8 @@ export function LiveInvoiceEdit() {
             quantity: line.quantity,
             unit: line.unit,
             unitPrice: String(line.unitPriceCents / 100),
+            manualAmountCents: (line.priceAdjustmentCents ?? 0) !== 0 ? line.amountCents : undefined,
+            manualReason: line.priceAdjustmentReason ?? undefined,
           })),
         );
       })
@@ -126,13 +119,10 @@ export function LiveInvoiceEdit() {
   const totalCents = lines.reduce(
     (sum, line) =>
       sum +
-      Math.round((Number(line.quantity) || 0) * (Number(line.unitPrice) || 0) * 100),
+      (line.manualAmountCents ?? Math.round((Number(line.quantity) || 0) * (Number(line.unitPrice) || 0) * 100)),
     0,
   );
-  const effectiveTotalCents = manualTotalValue
-    ? Math.round(Number(manualTotalValue) * 100)
-    : totalCents;
-  const manualReason = manualReasonType === "其他" ? manualReasonOther.trim() : manualReasonType;
+  const manualLineReason = manualLineReasonType === "其他" ? manualLineReasonOther.trim() : manualLineReasonType;
 
   function toggleCategory(value: string) {
     setCategories((current) =>
@@ -195,8 +185,6 @@ export function LiveInvoiceEdit() {
             salesName: salesName.trim() || undefined,
             supervisorName: supervisorName.trim() || undefined,
             team: team || null,
-            manualTotalCents: manualTotalValue ? effectiveTotalCents : undefined,
-            priceAdjustmentReason: manualTotalValue ? manualReason : undefined,
             isAdditional,
             categories,
             expectedVersion: invoice.currentVersion,
@@ -334,7 +322,7 @@ export function LiveInvoiceEdit() {
                   <td><input type="number" min="0.01" step="0.01" value={line.quantity} onChange={(e) => updateLine(line.key, { quantity: e.target.value })} required /></td>
                   <td><input value={line.unit} onChange={(e) => updateLine(line.key, { unit: e.target.value })} required /></td>
                   <td><input type="number" min="0" step="0.01" value={line.unitPrice} onChange={(e) => updateLine(line.key, { unitPrice: e.target.value })} required /></td>
-                  <td className="numeric">{money((Number(line.quantity) || 0) * (Number(line.unitPrice) || 0))}</td>
+                  <td className="numeric">{money((line.manualAmountCents ?? Math.round((Number(line.quantity) || 0) * (Number(line.unitPrice) || 0) * 100)) / 100)}{["invoice_clerk", "admin"].includes(user?.role ?? "") && <Button type="button" variant="ghost" onClick={() => { const idx = lines.findIndex((item) => item.key === line.key); setManualLineIndex(idx); setManualLineValue(String((line.manualAmountCents ?? Math.round((Number(line.quantity) || 0) * (Number(line.unitPrice) || 0) * 100)) / 100)); setManualLineReasonType(line.manualReason && !MANUAL_PRICE_REASONS.includes(line.manualReason as never) ? "其他" : (line.manualReason ?? "")); setManualLineReasonOther(line.manualReason && !MANUAL_PRICE_REASONS.includes(line.manualReason as never) ? line.manualReason : ""); }}>改價</Button>}</td>
                   <td>
                     <button type="button" className="icon-button" aria-label="移除項目" onClick={() => setLines((current) => current.filter((item) => item.key !== line.key))}>
                       <Trash2 size={18} />
@@ -346,24 +334,24 @@ export function LiveInvoiceEdit() {
           </table>
         </div>
         <Button type="button" onClick={addLine}><Plus size={18} /> 新增項目</Button>
-        <div className="live-edit-total">修改後總額：<strong>{money(effectiveTotalCents / 100)}</strong>{["invoice_clerk", "admin"].includes(user?.role ?? "") && <Button type="button" variant="ghost" onClick={() => { setManualTotalValue(String(effectiveTotalCents / 100)); setManualTotalOpen(true); }}>夾硬改價</Button>}</div>
-        {manualTotalOpen && (
-          <Dialog title="夾硬改價" onClose={() => { setManualTotalOpen(false); if (!manualReason) { setManualTotalValue(""); setManualReasonType(""); setManualReasonOther(""); } }}>
-            <p className="dialog-intro">原價：{money(totalCents / 100)}。輸入今張單實際要收的成交價。</p>
+        <div className="live-edit-total">修改後總額：<strong>{money(totalCents / 100)}</strong></div>
+        {manualLineIndex !== null && lines[manualLineIndex] && (
+          <Dialog title="夾硬改價（單項）" onClose={() => { setManualLineIndex(null); if (!manualLineReason) { setManualLineValue(""); setManualLineReasonType(""); setManualLineReasonOther(""); } }}>
+            <p className="dialog-intro">{lines[manualLineIndex].name}</p>
             <div className="form-grid two">
-              <Field label="成交價" required><input aria-label="成交價" type="number" min="0.01" step="0.01" value={manualTotalValue} onChange={(e) => setManualTotalValue(e.target.value)} /></Field>
-              <Field label="調整"><input readOnly value={manualTotalValue ? money(Number(manualTotalValue) - totalCents / 100) : "—"} /></Field>
+              <Field label="成交價" required><input aria-label="項目成交價" type="number" min="0.01" step="0.01" value={manualLineValue} onChange={(e) => setManualLineValue(e.target.value)} /></Field>
+              <Field label="調整"><input readOnly value={manualLineValue ? money(Number(manualLineValue) - (Number(lines[manualLineIndex].quantity) || 0) * (Number(lines[manualLineIndex].unitPrice) || 0)) : "—"} /></Field>
             </div>
             <Field label="原因" required>
-              <select aria-label="改價原因" value={manualReasonType} onChange={(e) => setManualReasonType(e.target.value)}>
+              <select aria-label="項目改價原因" value={manualLineReasonType} onChange={(e) => setManualLineReasonType(e.target.value)}>
                 <option value="">請選擇原因</option>
                 {MANUAL_PRICE_REASONS.map((reason) => <option key={reason} value={reason}>{reason}</option>)}
               </select>
             </Field>
-            {manualReasonType === "其他" && <Field label="其他原因" required><input aria-label="其他改價原因" value={manualReasonOther} onChange={(e) => setManualReasonOther(e.target.value)} placeholder="請輸入原因" /></Field>}
+            {manualLineReasonType === "其他" && <Field label="其他原因" required><input aria-label="其他項目改價原因" value={manualLineReasonOther} onChange={(e) => setManualLineReasonOther(e.target.value)} /></Field>}
             <div className="dialog-actions">
-              <Button type="button" onClick={() => { setManualTotalValue(""); setManualReasonType(""); setManualReasonOther(""); setManualTotalOpen(false); }}>取消改價</Button>
-              <Button type="button" variant="primary" disabled={!manualTotalValue || Number(manualTotalValue) <= 0 || !manualReason || manualReason.length < 3} onClick={() => setManualTotalOpen(false)}>確認成交價</Button>
+              <Button type="button" onClick={() => { updateLine(lines[manualLineIndex].key, { manualAmountCents: undefined, manualReason: undefined }); setManualLineIndex(null); }}>取消改價</Button>
+              <Button type="button" variant="primary" disabled={!manualLineValue || Number(manualLineValue) <= 0 || !manualLineReason || manualLineReason.length < 3} onClick={() => { updateLine(lines[manualLineIndex].key, { manualAmountCents: Math.round(Number(manualLineValue) * 100), manualReason: manualLineReason }); setManualLineIndex(null); }}>確認成交價</Button>
             </div>
           </Dialog>
         )}

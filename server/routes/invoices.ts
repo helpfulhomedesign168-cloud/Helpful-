@@ -16,7 +16,7 @@ import {
   receipts,
   workOrders,
 } from "../db/schema";
-import { normalizeLineAmounts } from "../invoiceAmounts";
+import { LinePriceError, normalizeLineAmounts } from "../invoiceAmounts";
 import type { AppEnv } from "../auth";
 import { requireAuth } from "../auth";
 import { requireCapability } from "../guards";
@@ -32,6 +32,8 @@ const lineSchema = z.object({
   unitPriceCents: z.number().int().nonnegative(),
   amountCents: z.number().int().nonnegative().optional(),
   amountOverrideReason: z.string().trim().max(300).optional(),
+  manualAmountCents: z.number().int().positive().optional(),
+  manualAmountReason: z.string().trim().min(3).max(300).optional(),
   productStyleText: z.string().trim().max(500).optional(),
 });
 
@@ -40,8 +42,6 @@ const createSchema = z.object({
   salesName: z.string().trim().max(120).optional(),
   supervisorName: z.string().trim().max(120).optional(),
   discountRate: z.number().min(0).max(1).optional(),
-  manualTotalCents: z.number().int().positive().optional(),
-  priceAdjustmentReason: z.string().trim().min(3).max(500).optional(),
   team: z.enum(["A", "B"]).nullable().optional(),
   isAdditional: z.boolean().optional().default(false),
   parentInvoiceId: z.string().uuid().nullable().optional(),
@@ -73,32 +73,6 @@ const error = (code: string, message: string) => ({
 
 class VersionConflictError extends Error {}
 
-const canAdjustInvoicePrice = (role: string) =>
-  role === "invoice_clerk" || role === "admin";
-
-function applyManualTotal(
-  lineTotalCents: number,
-  input: { manualTotalCents?: number; priceAdjustmentReason?: string },
-  role: string,
-) {
-  if (input.manualTotalCents === undefined) {
-    return { totalCents: lineTotalCents, adjustmentCents: 0, reason: null as string | null };
-  }
-  if (!canAdjustInvoicePrice(role)) {
-    throw new Error("PRICE_ADJUST_FORBIDDEN");
-  }
-  if (!input.priceAdjustmentReason?.trim()) {
-    throw new Error("PRICE_ADJUST_REASON_REQUIRED");
-  }
-  if (input.manualTotalCents <= 0) {
-    throw new Error("INVALID_TOTAL");
-  }
-  return {
-    totalCents: input.manualTotalCents,
-    adjustmentCents: input.manualTotalCents - lineTotalCents,
-    reason: input.priceAdjustmentReason.trim(),
-  };
-}
 class InvoiceLockedError extends Error {}
 
 type Category = "self-pay" | "grant-80k" | "group-buy";
@@ -286,6 +260,8 @@ async function invoiceDetail(id: string) {
       unit: line.unit,
       unitPriceCents: line.unitPriceCents,
       amountCents: line.amountCents,
+      priceAdjustmentCents: Number((line.metadata as Record<string, unknown> | null)?.priceAdjustmentCents ?? 0),
+      priceAdjustmentReason: (line.metadata as Record<string, unknown> | null)?.manualAmountReason ?? null,
       productStyleText: line.productStyleText,
     })),
     paymentStatus: {
@@ -457,22 +433,18 @@ invoicesRoute.post(
         422,
       );
     }
-    const amounts = normalizeLineAmounts(input.lines, c.get("user").role);
-    const lineTotalCents = amounts.reduce((sum, line) => sum + line.amountCents, 0);
-    let manual;
+    let amounts;
     try {
-      manual = applyManualTotal(lineTotalCents, input, c.get("user").role);
+      amounts = normalizeLineAmounts(input.lines, c.get("user").role);
     } catch (e) {
-      const code = e instanceof Error ? e.message : "PRICE_ADJUST_INVALID";
-      if (code === "PRICE_ADJUST_FORBIDDEN") {
-        return c.json(error("FORBIDDEN", "你沒有手動改價權限。"), 403);
+      if (e instanceof LinePriceError) {
+        if (e.code === "PRICE_ADJUST_FORBIDDEN") return c.json(error("FORBIDDEN", "你沒有手動改價權限。"), 403);
+        if (e.code === "PRICE_ADJUST_REASON_REQUIRED") return c.json(error("PRICE_ADJUST_REASON_REQUIRED", "手動改價必須填寫原因。"), 422);
+        return c.json(error("INVALID_TOTAL", "項目金額必須大於 0。"), 422);
       }
-      if (code === "PRICE_ADJUST_REASON_REQUIRED") {
-        return c.json(error("PRICE_ADJUST_REASON_REQUIRED", "手動改價必須填寫原因。"), 422);
-      }
-      return c.json(error("INVALID_TOTAL", "發票金額必須大於 0。"), 422);
+      throw e;
     }
-    const totalCents = manual.totalCents;
+    const totalCents = amounts.reduce((sum, line) => sum + line.amountCents, 0);
     if (totalCents <= 0) {
       return c.json(error("INVALID_TOTAL", "發票金額必須大於 0。"), 422);
     }
@@ -535,10 +507,6 @@ invoicesRoute.post(
             ? input.grant?.approvedAmountCents
             : null,
           totalCents,
-          priceAdjustmentCents: manual.adjustmentCents,
-          priceAdjustmentReason: manual.reason,
-          priceAdjustedBy: manual.adjustmentCents !== 0 ? actorId : null,
-          priceAdjustedAt: manual.adjustmentCents !== 0 ? new Date() : null,
           currentVersion: nextVersion,
           updatedAt: new Date(),
         })
@@ -562,8 +530,6 @@ invoicesRoute.post(
             categories: input.categories,
             grant: input.grant ?? null,
             customer: input.customer,
-            priceAdjustmentCents: manual.adjustmentCents,
-            priceAdjustmentReason: manual.reason,
           },
         })
         .returning({ id: invoiceVersions.id });
@@ -579,11 +545,11 @@ invoicesRoute.post(
           amountCents: line.amountCents,
           sortOrder: index,
           productStyleText: line.productStyleText ?? null,
-          metadata: line._overrideApplied
+          metadata: line._priceAdjustmentCents !== 0
             ? {
-                amountOverrideReason: line.amountOverrideReason,
+                priceAdjustmentCents: line._priceAdjustmentCents,
+                manualAmountReason: line._manualReason,
                 computedAmountCents: line._computedAmountCents,
-                requestedAmountCents: line._requestedAmountCents,
                 overriddenBy: actorId,
               }
             : null,
@@ -608,12 +574,11 @@ invoicesRoute.post(
           version: nextVersion,
           totalCents,
           reason: input.reason,
-          priceAdjustmentCents: manual.adjustmentCents,
-          priceAdjustmentReason: manual.reason,
-          overrides: amounts.filter((line) => line._overrideApplied).map((line) => ({
-            reason: line.amountOverrideReason,
+          overrides: amounts.filter((line) => line._priceAdjustmentCents !== 0).map((line) => ({
+            reason: line._manualReason,
             computedAmountCents: line._computedAmountCents,
-            requestedAmountCents: line._requestedAmountCents,
+            amountCents: line.amountCents,
+            priceAdjustmentCents: line._priceAdjustmentCents,
           })),
         },
         requestId: c.get("requestId"),
@@ -670,22 +635,18 @@ invoicesRoute.post(
         422,
       );
     }
-    const amounts = normalizeLineAmounts(input.lines, c.get("user").role);
-    const lineTotalCents = amounts.reduce((sum, line) => sum + line.amountCents, 0);
-    let manual;
+    let amounts;
     try {
-      manual = applyManualTotal(lineTotalCents, input, c.get("user").role);
+      amounts = normalizeLineAmounts(input.lines, c.get("user").role);
     } catch (e) {
-      const code = e instanceof Error ? e.message : "PRICE_ADJUST_INVALID";
-      if (code === "PRICE_ADJUST_FORBIDDEN") {
-        return c.json(error("FORBIDDEN", "你沒有手動改價權限。"), 403);
+      if (e instanceof LinePriceError) {
+        if (e.code === "PRICE_ADJUST_FORBIDDEN") return c.json(error("FORBIDDEN", "你沒有手動改價權限。"), 403);
+        if (e.code === "PRICE_ADJUST_REASON_REQUIRED") return c.json(error("PRICE_ADJUST_REASON_REQUIRED", "手動改價必須填寫原因。"), 422);
+        return c.json(error("INVALID_TOTAL", "項目金額必須大於 0。"), 422);
       }
-      if (code === "PRICE_ADJUST_REASON_REQUIRED") {
-        return c.json(error("PRICE_ADJUST_REASON_REQUIRED", "手動改價必須填寫原因。"), 422);
-      }
-      return c.json(error("INVALID_TOTAL", "發票金額必須大於 0。"), 422);
+      throw e;
     }
-    const totalCents = manual.totalCents;
+    const totalCents = amounts.reduce((sum, line) => sum + line.amountCents, 0);
     if (totalCents <= 0) {
       return c.json(error("INVALID_TOTAL", "發票金額必須大於 0。"), 422);
     }
@@ -768,10 +729,6 @@ invoicesRoute.post(
             ? input.grant?.approvedAmountCents
             : null,
           totalCents,
-          priceAdjustmentCents: manual.adjustmentCents,
-          priceAdjustmentReason: manual.reason,
-          priceAdjustedBy: manual.adjustmentCents !== 0 ? actorId : null,
-          priceAdjustedAt: manual.adjustmentCents !== 0 ? new Date() : null,
           validPaidCents: 0,
           createdBy: actorId,
           idempotencyKey,
@@ -803,8 +760,6 @@ invoicesRoute.post(
             categories: input.categories,
             grant: input.grant ?? null,
             customer: input.customer,
-            priceAdjustmentCents: manual.adjustmentCents,
-            priceAdjustmentReason: manual.reason,
           },
         })
         .returning({ id: invoiceVersions.id });
@@ -821,11 +776,11 @@ invoicesRoute.post(
           amountCents: line.amountCents,
           sortOrder: index,
           productStyleText: line.productStyleText ?? null,
-          metadata: line._overrideApplied
+          metadata: line._priceAdjustmentCents !== 0
             ? {
-                amountOverrideReason: line.amountOverrideReason,
+                priceAdjustmentCents: line._priceAdjustmentCents,
+                manualAmountReason: line._manualReason,
                 computedAmountCents: line._computedAmountCents,
-                requestedAmountCents: line._requestedAmountCents,
                 overriddenBy: actorId,
               }
             : null,
@@ -841,12 +796,11 @@ invoicesRoute.post(
           number,
           totalCents,
           categories: input.categories,
-          priceAdjustmentCents: manual.adjustmentCents,
-          priceAdjustmentReason: manual.reason,
-          overrides: amounts.filter((line) => line._overrideApplied).map((line) => ({
-            reason: line.amountOverrideReason,
+          overrides: amounts.filter((line) => line._priceAdjustmentCents !== 0).map((line) => ({
+            reason: line._manualReason,
             computedAmountCents: line._computedAmountCents,
-            requestedAmountCents: line._requestedAmountCents,
+            amountCents: line.amountCents,
+            priceAdjustmentCents: line._priceAdjustmentCents,
           })),
         },
         requestId: c.get("requestId"),

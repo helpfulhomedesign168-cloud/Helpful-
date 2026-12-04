@@ -118,6 +118,8 @@ export type InvoiceDetailData = InvoiceSummary & {
     unit: string;
     unitPriceCents: number;
     amountCents: number;
+    priceAdjustmentCents?: number;
+    priceAdjustmentReason?: string | null;
     productStyleText?: string | null;
   }[];
   version: { id: string; versionNo: number; reason: string | null; createdAt: string };

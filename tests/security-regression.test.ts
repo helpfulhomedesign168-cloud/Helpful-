@@ -7,30 +7,34 @@ describe("invoice line authority", () => {
   const line = {
     quantity: 1,
     unitPriceCents: 100_000,
-    amountCents: 90_000,
-    amountOverrideReason: "discount",
+    manualAmountCents: 90_000,
+    manualAmountReason: "Sale報唔啱價",
   };
 
-  it("ignores client override for invoice clerk", () => {
+  it("accepts an invoice clerk manual line price with a reason", () => {
     const [normalized] = normalizeLineAmounts([line], "invoice_clerk");
-    expect(normalized.amountCents).toBe(100_000);
-    expect(normalized._overrideApplied).toBe(false);
+    expect(normalized.amountCents).toBe(90_000);
+    expect(normalized._priceAdjustmentCents).toBe(-10_000);
+    expect(normalized._manualReason).toBe("Sale報唔啱價");
   });
 
-  it("accepts an admin override with a reason", () => {
+  it("accepts an admin manual line price", () => {
     const [normalized] = normalizeLineAmounts([line], "admin");
     expect(normalized.amountCents).toBe(90_000);
-    expect(normalized._overrideApplied).toBe(true);
-    expect(normalized._requestedAmountCents).toBe(90_000);
+    expect(normalized._priceAdjustmentCents).toBe(-10_000);
   });
 
-  it("does not record a no-op override", () => {
+  it("rejects manual pricing for other roles", () => {
+    expect(() => normalizeLineAmounts([line], "finance_supervisor")).toThrow();
+  });
+
+  it("does not record a no-op line adjustment", () => {
     const [normalized] = normalizeLineAmounts(
-      [{ quantity: 1, unitPriceCents: 100_000, amountCents: 100_000, amountOverrideReason: "no-op" }],
+      [{ quantity: 1, unitPriceCents: 100_000, manualAmountCents: 100_000, manualAmountReason: "no-op" }],
       "admin",
     );
     expect(normalized.amountCents).toBe(100_000);
-    expect(normalized._overrideApplied).toBe(false);
+    expect(normalized._priceAdjustmentCents).toBe(0);
   });
 });
 

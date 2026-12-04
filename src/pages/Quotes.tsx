@@ -793,10 +793,10 @@ export function QuoteEditor() {
   const [parentInvoices, setParentInvoices] = useState<Array<{ id: string; number: string; customerName: string }>>([]);
   const [exporting, setExporting] = useState(false);
   const [liveSaving, setLiveSaving] = useState(false);
-  const [manualTotalValue, setManualTotalValue] = useState("");
-  const [manualReasonType, setManualReasonType] = useState("");
-  const [manualReasonOther, setManualReasonOther] = useState("");
-  const [manualTotalOpen, setManualTotalOpen] = useState(false);
+  const [manualLineIndex, setManualLineIndex] = useState<number | null>(null);
+  const [manualLineValue, setManualLineValue] = useState("");
+  const [manualLineReasonType, setManualLineReasonType] = useState("");
+  const [manualLineReasonOther, setManualLineReasonOther] = useState("");
   const [directCategories, setDirectCategories] = useState<InvoiceCategory[]>(
     existingInvoice?.categories?.length
       ? existingInvoice.categories
@@ -954,12 +954,15 @@ export function QuoteEditor() {
     : directCategories.includes("grant-80k")
       ? "grant-80k"
       : "group-buy";
-  const effectiveTotalCents = manualTotalValue
-    ? Math.round(Number(manualTotalValue) * 100)
-    : Math.round(pricing.total * 100);
-  const manualReason = manualReasonType === "其他"
-    ? manualReasonOther.trim()
-    : manualReasonType;
+  const manualLineReason = manualLineReasonType === "其他"
+    ? manualLineReasonOther.trim()
+    : manualLineReasonType;
+  const effectiveLineCents = (line: QuoteLine) => {
+    if (line.manualAmountCents !== undefined) return line.manualAmountCents;
+    const amount = pricing.lineAmounts.find((entry) => entry.id === line.id)?.amount ?? 0;
+    return Math.round(amount * discount * 100);
+  };
+  const effectiveTotalCents = lines.reduce((sum, line) => sum + effectiveLineCents(line), 0);
   const directPaymentPlan = directInvoice
     ? engine.previewInstallmentPlan(directCategory, effectiveTotalCents / 100)
     : [];
@@ -1119,20 +1122,7 @@ export function QuoteEditor() {
     }
     setLiveSaving(true);
     try {
-      const byLine = new Map(
-        pricing.lineAmounts.map((entry) => [entry.id, entry.amount]),
-      );
-      const amounts = lines.map((line) =>
-        Math.round(
-          (byLine.get(line.id) ?? line.quantity * line.itemSnapshot.price) *
-            discount *
-            100,
-        ),
-      );
-      const target = Math.round(pricing.total * 100);
-      const difference =
-        target - amounts.reduce((sum, amount) => sum + amount, 0);
-      if (amounts.length) amounts[amounts.length - 1] += difference;
+      const amounts = lines.map((line) => effectiveLineCents(line));
       if (amounts.some((amount) => amount < 0)) {
         throw new Error("折扣後金額不正確。");
       }
@@ -1152,8 +1142,6 @@ export function QuoteEditor() {
           parentInvoiceId: isAdditional && parentInvoiceId ? parentInvoiceId : null,
           categories: directCategories,
           discountRate: discount,
-          manualTotalCents: manualTotalValue ? effectiveTotalCents : undefined,
-          priceAdjustmentReason: manualTotalValue ? manualReason : undefined,
           grant: hasGrant
             ? {
                 applicationNumber: grantApplicationNumber || undefined,
@@ -1177,6 +1165,8 @@ export function QuoteEditor() {
             unit: line.itemSnapshot.unit,
             unitPriceCents: Math.round(line.itemSnapshot.price * 100),
             amountCents: amounts[index],
+            manualAmountCents: line.manualAmountCents,
+            manualAmountReason: line.manualReason,
             productStyleText: line.productStyle
               ? `${line.productStyle.factoryName} · ${line.productStyle.seriesName} · ${line.productStyle.productCode}`
               : undefined,
@@ -1947,7 +1937,15 @@ export function QuoteEditor() {
                         {l.pricePending ? (
                           <strong className="quote-pending">待報價</strong>
                         ) : (
-                          <strong>{money(a?.preDiscount || 0)}</strong>
+                          <strong>{money(effectiveLineCents(l) / 100)}</strong>
+                        )}
+                        {directInvoice && ["invoice_clerk", "admin"].includes(actor.role) && !l.pricePending && (
+                          <Button type="button" variant="ghost" onClick={() => {
+                            setManualLineIndex(i);
+                            setManualLineValue(String(effectiveLineCents(l) / 100));
+                            setManualLineReasonType(l.manualReason && !MANUAL_PRICE_REASONS.includes(l.manualReason as never) ? "其他" : (l.manualReason ?? ""));
+                            setManualLineReasonOther(l.manualReason && !MANUAL_PRICE_REASONS.includes(l.manualReason as never) ? l.manualReason : "");
+                          }}>夾硬改價</Button>
                         )}
                       </div>
                       {(s.linkedServiceIds ?? []).some(
@@ -2037,9 +2035,6 @@ export function QuoteEditor() {
                 <div className="quote-step2-total">
                   <span>成交金額</span>
                   <strong>{money(effectiveTotalCents / 100)}</strong>
-                  {directInvoice && ["invoice_clerk", "admin"].includes(actor.role) && (
-                    <Button type="button" variant="ghost" onClick={() => { setManualTotalValue(String(effectiveTotalCents / 100)); setManualTotalOpen(true); }}>夾硬改價</Button>
-                  )}
                 </div>
               </div>
             )}
@@ -2635,23 +2630,23 @@ export function QuoteEditor() {
           </div>
         </Dialog>
       )}
-            {manualTotalOpen && (
-        <Dialog title="夾硬改價" onClose={() => { setManualTotalOpen(false); if (!manualReason) { setManualTotalValue(""); setManualReasonType(""); setManualReasonOther(""); } }}>
-          <p className="dialog-intro">原價：{money(pricing.total)}。輸入今張單實際要收的成交價。</p>
+            {manualLineIndex !== null && lines[manualLineIndex] && (
+        <Dialog title="夾硬改價（單項）" onClose={() => { setManualLineIndex(null); if (!manualLineReason) { setManualLineValue(""); setManualLineReasonType(""); setManualLineReasonOther(""); } }}>
+          <p className="dialog-intro">{lines[manualLineIndex].itemSnapshot.name}。原價：{money((pricing.lineAmounts.find((entry) => entry.id === lines[manualLineIndex].id)?.amount ?? 0) * discount)}</p>
           <div className="form-grid two">
-            <Field label="成交價" required><input aria-label="成交價" type="number" min="0.01" step="0.01" value={manualTotalValue} onChange={(e) => setManualTotalValue(e.target.value)} /></Field>
-            <Field label="調整" ><input readOnly value={manualTotalValue ? money(Number(manualTotalValue) - pricing.total) : "—"} /></Field>
+            <Field label="成交價" required><input aria-label="項目成交價" type="number" min="0.01" step="0.01" value={manualLineValue} onChange={(e) => setManualLineValue(e.target.value)} /></Field>
+            <Field label="調整"><input readOnly value={manualLineValue ? money(Number(manualLineValue) - (pricing.lineAmounts.find((entry) => entry.id === lines[manualLineIndex].id)?.amount ?? 0) * discount) : "—"} /></Field>
           </div>
           <Field label="原因" required>
-            <select aria-label="改價原因" value={manualReasonType} onChange={(e) => setManualReasonType(e.target.value)}>
+            <select aria-label="項目改價原因" value={manualLineReasonType} onChange={(e) => setManualLineReasonType(e.target.value)}>
               <option value="">請選擇原因</option>
               {MANUAL_PRICE_REASONS.map((reason) => <option key={reason} value={reason}>{reason}</option>)}
             </select>
           </Field>
-          {manualReasonType === "其他" && <Field label="其他原因" required><input aria-label="其他改價原因" value={manualReasonOther} onChange={(e) => setManualReasonOther(e.target.value)} placeholder="請輸入原因" /></Field>}
+          {manualLineReasonType === "其他" && <Field label="其他原因" required><input aria-label="其他項目改價原因" value={manualLineReasonOther} onChange={(e) => setManualLineReasonOther(e.target.value)} placeholder="請輸入原因" /></Field>}
           <div className="dialog-actions">
-            <Button type="button" onClick={() => { setManualTotalValue(""); setManualReasonType(""); setManualReasonOther(""); setManualTotalOpen(false); }}>取消改價</Button>
-            <Button type="button" variant="primary" disabled={!manualTotalValue || Number(manualTotalValue) <= 0 || !manualReason || manualReason.length < 3} onClick={() => setManualTotalOpen(false)}>確認成交價</Button>
+            <Button type="button" onClick={() => { update(manualLineIndex, { manualAmountCents: undefined, manualReason: undefined }); setManualLineIndex(null); setManualLineValue(""); setManualLineReasonType(""); setManualLineReasonOther(""); }}>取消改價</Button>
+            <Button type="button" variant="primary" disabled={!manualLineValue || Number(manualLineValue) <= 0 || !manualLineReason || manualLineReason.length < 3} onClick={() => { update(manualLineIndex, { manualAmountCents: Math.round(Number(manualLineValue) * 100), manualReason: manualLineReason }); setManualLineIndex(null); }}>確認成交價</Button>
           </div>
         </Dialog>
       )}
