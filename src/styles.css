@@ -12686,3 +12686,51 @@ textarea::placeholder {
   flex: 0 0 auto;
   white-space: nowrap;
 }
+
+/* Live invoice edit: consistent sectioned form layout */
+.live-invoice-edit {
+  padding: 0;
+  overflow: hidden;
+}
+.live-edit-section {
+  padding: 22px 24px 24px;
+  border-bottom: 1px solid #eef1f5;
+}
+.live-edit-section:last-of-type {
+  border-bottom: 0;
+}
+.live-edit-section-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+  margin-bottom: 18px;
+}
+.live-edit-section-head h2 {
+  margin: 0;
+  font-size: 20px;
+}
+.live-edit-section-head p {
+  margin: 5px 0 0;
+  color: #7b8492;
+  font-size: 13px;
+}
+.live-edit-section .form-grid {
+  margin-bottom: 16px;
+}
+.live-edit-section .form-grid:last-child {
+  margin-bottom: 0;
+}
+.field-span-2 {
+  grid-column: 1 / -1;
+}
+.live-edit-total {
+  padding-top: 14px;
+  margin-top: 14px;
+  border-top: 1px solid #eef1f5;
+}
+@media (max-width: 700px) {
+  .live-edit-section {
+    padding: 18px;
+  }
+}

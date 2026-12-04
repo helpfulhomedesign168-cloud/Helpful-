@@ -7,7 +7,7 @@ import {
   ApiError,
   type InvoiceDetailData,
 } from "../api/client";
-import { Button, Dialog, Field, PageHead } from "../components/ui";
+import { Badge, Button, Dialog, Field, PageHead } from "../components/ui";
 import { money } from "../domain/types";
 
 const MANUAL_PRICE_REASONS = ["Sale報唔啱價", "環境影響加價", "其他"] as const;
@@ -245,96 +245,66 @@ export function LiveInvoiceEdit() {
         </div>
       </div>
       <form className="list-panel live-invoice-edit" onSubmit={save}>
-        <div className="form-grid three">
-          <Field label="Sales">
-            <select value={salesName} onChange={(e) => setSalesName(e.target.value)}>
-              <option value="">請選擇 Sales</option>
-              {salesName && !staffOptions.some((staff) => staff.role === "sales" && staff.name === salesName) && <option value={salesName}>{salesName}（現有）</option>}
-              {staffOptions.filter((staff) => staff.role === "sales").map((staff) => <option key={staff.id} value={staff.name}>{staff.name}</option>)}
-            </select>
-          </Field>
-          <Field label="Sales主管">
-            <select value={supervisorName} onChange={(e) => setSupervisorName(e.target.value)}>
-              <option value="">請選擇 Sales主管</option>
-              {supervisorName && !staffOptions.some((staff) => ["supervisor", "head"].includes(staff.role) && staff.name === supervisorName) && <option value={supervisorName}>{supervisorName}（現有）</option>}
-              {staffOptions.filter((staff) => ["supervisor", "head"].includes(staff.role)).map((staff) => <option key={staff.id} value={staff.name}>{staff.name}</option>)}
-            </select>
-          </Field>
-          <Field label="Team"><select value={team} onChange={(e) => setTeam(e.target.value as "" | "A" | "B")}><option value="">未指定</option><option value="A">Team A</option><option value="B">Team B</option></select></Field>
-          <Field label="單類"><label className="checkbox-label"><input type="checkbox" checked={isAdditional} onChange={(e) => setIsAdditional(e.target.checked)} /> 後加單</label></Field>
-          <Field label="修改原因" required>
-            <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="例如：客戶加項" />
-          </Field>
-        </div>
-        <Field label="單種" required>
-          <div className="live-category-options">
-            {CATEGORY_OPTIONS.map(([value, label]) => (
-              <label key={value}>
-                <input
-                  type="checkbox"
-                  checked={categories.includes(value)}
-                  onChange={() => toggleCategory(value)}
-                />
-                {label}
-              </label>
-            ))}
+        <section className="live-edit-section">
+          <div className="live-edit-section-head"><div><h2>銷售資料</h2><p>更新 Sales、主管、Team 及單種。</p></div><Badge>{isAdditional ? "後加單" : "正式單"}</Badge></div>
+          <div className="form-grid three">
+            <Field label="Sales">
+              <select value={salesName} onChange={(e) => setSalesName(e.target.value)}>
+                <option value="">請選擇 Sales</option>
+                {salesName && !staffOptions.some((staff) => staff.role === "sales" && staff.name === salesName) && <option value={salesName}>{salesName}（現有）</option>}
+                {staffOptions.filter((staff) => staff.role === "sales").map((staff) => <option key={staff.id} value={staff.name}>{staff.name}</option>)}
+              </select>
+            </Field>
+            <Field label="Sales主管">
+              <select value={supervisorName} onChange={(e) => setSupervisorName(e.target.value)}>
+                <option value="">請選擇 Sales主管</option>
+                {supervisorName && !staffOptions.some((staff) => ["supervisor", "head"].includes(staff.role) && staff.name === supervisorName) && <option value={supervisorName}>{supervisorName}（現有）</option>}
+                {staffOptions.filter((staff) => ["supervisor", "head"].includes(staff.role)).map((staff) => <option key={staff.id} value={staff.name}>{staff.name}</option>)}
+              </select>
+            </Field>
+            <Field label="Team"><select value={team} onChange={(e) => setTeam(e.target.value as "" | "A" | "B")}><option value="">未指定</option><option value="A">Team A</option><option value="B">Team B</option></select></Field>
           </div>
-        </Field>
-        {categories.includes("grant-80k") && (
           <div className="form-grid two">
-            <Field label="8萬申請編號">
-              <input value={grantApplicationNumber} onChange={(e) => setGrantApplicationNumber(e.target.value)} />
-            </Field>
-            <Field label="批核金額">
-              <input type="number" min="0" step="0.01" value={grantApprovedAmount} onChange={(e) => setGrantApprovedAmount(e.target.value)} />
-            </Field>
+            <Field label="單類"><label className="checkbox-label"><input type="checkbox" checked={isAdditional} onChange={(e) => setIsAdditional(e.target.checked)} /> 後加單</label></Field>
+            <Field label="修改原因" required><input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="例如：客戶加項" /></Field>
           </div>
-        )}
-        <h2 className="section-title">客戶</h2>
-        <div className="form-grid two">
-          <Field label="客戶姓名" required>
-            <input value={customer.name} onChange={(e) => setCustomer({ ...customer, name: e.target.value })} required />
+          <Field label="單種" required>
+            <div className="live-category-options">{CATEGORY_OPTIONS.map(([value, label]) => <label key={value}><input type="checkbox" checked={categories.includes(value)} onChange={() => toggleCategory(value)} />{label}</label>)}</div>
           </Field>
-          <Field label="聯絡電話" required>
-            <input value={customer.phone} readOnly />
-          </Field>
-          <Field label="WhatsApp">
-            <input value={customer.whatsapp} onChange={(e) => setCustomer({ ...customer, whatsapp: e.target.value })} />
-          </Field>
-          <Field label="地區">
-            <input value={customer.district} onChange={(e) => setCustomer({ ...customer, district: e.target.value })} />
-          </Field>
-          <Field label="地址">
-            <input value={customer.address} onChange={(e) => setCustomer({ ...customer, address: e.target.value })} />
-          </Field>
-        </div>
-        <h2 className="section-title">工程項目</h2>
-        <div className="table-scroll">
-          <table className="invoice-list-table live-line-table">
-            <thead>
-              <tr><th>名稱</th><th>位置</th><th>數量</th><th>單位</th><th>單價</th><th className="numeric">金額</th><th /></tr>
-            </thead>
-            <tbody>
-              {lines.map((line) => (
-                <tr key={line.key}>
-                  <td><input value={line.name} onChange={(e) => updateLine(line.key, { name: e.target.value })} required /></td>
-                  <td><input value={line.position} onChange={(e) => updateLine(line.key, { position: e.target.value })} /></td>
-                  <td><input type="number" min="0.01" step="0.01" value={line.quantity} onChange={(e) => updateLine(line.key, { quantity: e.target.value })} required /></td>
-                  <td><input value={line.unit} onChange={(e) => updateLine(line.key, { unit: e.target.value })} required /></td>
-                  <td><input type="number" min="0" step="0.01" value={line.unitPrice} onChange={(e) => updateLine(line.key, { unitPrice: e.target.value })} required /></td>
-                  <td className="numeric">{money((line.manualAmountCents ?? Math.round((Number(line.quantity) || 0) * (Number(line.unitPrice) || 0) * 100)) / 100)}{["invoice_clerk", "admin"].includes(user?.role ?? "") && <Button type="button" variant="ghost" onClick={() => { const idx = lines.findIndex((item) => item.key === line.key); setManualLineIndex(idx); setManualLineValue(String((line.manualAmountCents ?? Math.round((Number(line.quantity) || 0) * (Number(line.unitPrice) || 0) * 100)) / 100)); setManualLineReasonType(line.manualReason && !MANUAL_PRICE_REASONS.includes(line.manualReason as never) ? "其他" : (line.manualReason ?? "")); setManualLineReasonOther(line.manualReason && !MANUAL_PRICE_REASONS.includes(line.manualReason as never) ? line.manualReason : ""); }}>改價</Button>}</td>
-                  <td>
-                    <button type="button" className="icon-button" aria-label="移除項目" onClick={() => setLines((current) => current.filter((item) => item.key !== line.key))}>
-                      <Trash2 size={18} />
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <Button type="button" onClick={addLine}><Plus size={18} /> 新增項目</Button>
-        <div className="live-edit-total">修改後總額：<strong>{money(totalCents / 100)}</strong></div>
+          {categories.includes("grant-80k") && <div className="form-grid two"><Field label="8萬申請編號"><input value={grantApplicationNumber} onChange={(e) => setGrantApplicationNumber(e.target.value)} /></Field><Field label="批核金額"><input type="number" min="0" step="0.01" value={grantApprovedAmount} onChange={(e) => setGrantApprovedAmount(e.target.value)} /></Field></div>}
+        </section>
+        <section className="live-edit-section">
+          <div className="live-edit-section-head"><div><h2>客戶資料</h2><p>客戶聯絡及工程地址。</p></div></div>
+          <div className="form-grid two">
+            <Field label="客戶姓名" required><input value={customer.name} onChange={(e) => setCustomer({ ...customer, name: e.target.value })} required /></Field>
+            <Field label="聯絡電話" required><input value={customer.phone} readOnly /></Field>
+            <Field label="WhatsApp"><input value={customer.whatsapp} onChange={(e) => setCustomer({ ...customer, whatsapp: e.target.value })} /></Field>
+            <Field label="地區"><input value={customer.district} onChange={(e) => setCustomer({ ...customer, district: e.target.value })} /></Field>
+            <div className="field-span-2"><Field label="地址"><input value={customer.address} onChange={(e) => setCustomer({ ...customer, address: e.target.value })} /></Field></div>
+          </div>
+        </section>
+        <section className="live-edit-section">
+          <div className="live-edit-section-head"><div><h2>工程項目</h2><p>可逐項修改數量、單價；「改價」會改該項成交價。</p></div><Button type="button" onClick={addLine}><Plus size={18} /> 新增項目</Button></div>
+          <div className="table-scroll">
+            <table className="invoice-list-table live-line-table">
+              <thead><tr><th>名稱</th><th>位置</th><th>數量</th><th>單位</th><th>單價</th><th className="numeric">金額</th><th /></tr></thead>
+              <tbody>
+                {lines.map((line) => (
+                  <tr key={line.key}>
+                    <td><input value={line.name} onChange={(e) => updateLine(line.key, { name: e.target.value })} required /></td>
+                    <td><input value={line.position} onChange={(e) => updateLine(line.key, { position: e.target.value })} /></td>
+                    <td><input type="number" min="0.01" step="0.01" value={line.quantity} onChange={(e) => updateLine(line.key, { quantity: e.target.value })} required /></td>
+                    <td><input value={line.unit} onChange={(e) => updateLine(line.key, { unit: e.target.value })} required /></td>
+                    <td><input type="number" min="0" step="0.01" value={line.unitPrice} onChange={(e) => updateLine(line.key, { unitPrice: e.target.value })} required /></td>
+                    <td className="numeric">{money((line.manualAmountCents ?? Math.round((Number(line.quantity) || 0) * (Number(line.unitPrice) || 0) * 100)) / 100)}{["invoice_clerk", "admin"].includes(user?.role ?? "") && <Button type="button" variant="ghost" onClick={() => { const idx = lines.findIndex((item) => item.key === line.key); setManualLineIndex(idx); setManualLineValue(String((line.manualAmountCents ?? Math.round((Number(line.quantity) || 0) * (Number(line.unitPrice) || 0) * 100)) / 100)); setManualLineReasonType(line.manualReason && !MANUAL_PRICE_REASONS.includes(line.manualReason as never) ? "其他" : (line.manualReason ?? "")); setManualLineReasonOther(line.manualReason && !MANUAL_PRICE_REASONS.includes(line.manualReason as never) ? line.manualReason : ""); }}>改價</Button>}</td>
+                    <td><button type="button" className="icon-button" aria-label="移除項目" onClick={() => setLines((current) => current.filter((item) => item.key !== line.key))}><Trash2 size={18} /></button></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="live-edit-total">修改後總額：<strong>{money(totalCents / 100)}</strong></div>
+        </section>
         {manualLineIndex !== null && lines[manualLineIndex] && (
           <Dialog title="夾硬改價（單項）" onClose={() => { setManualLineIndex(null); if (!manualLineReason) { setManualLineValue(""); setManualLineReasonType(""); setManualLineReasonOther(""); } }}>
             <p className="dialog-intro">{lines[manualLineIndex].name}</p>
