@@ -19,6 +19,7 @@ const CATEGORY_OPTIONS = [
 ] as const;
 
 type StaffOption = { id: string; name: string; role: string };
+type ServiceOption = { id: string; code: string; name: string; category: string; unit: string; priceCents: number; metadata?: { details?: string; notes?: string } | null };
 
 type EditLine = {
   productStyleText?: string | null;
@@ -45,6 +46,10 @@ export function LiveInvoiceEdit() {
   const [salesName, setSalesName] = useState("");
   const [supervisorName, setSupervisorName] = useState("");
   const [staffOptions, setStaffOptions] = useState<StaffOption[]>([]);
+  const [services, setServices] = useState<ServiceOption[]>([]);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [serviceSearch, setServiceSearch] = useState("");
+  const [serviceCategory, setServiceCategory] = useState("全部");
   const [manualLineIndex, setManualLineIndex] = useState<number | null>(null);
   const [manualLineValue, setManualLineValue] = useState("");
   const [manualLineReasonType, setManualLineReasonType] = useState("");
@@ -140,26 +145,33 @@ export function LiveInvoiceEdit() {
     );
   }
 
-  function addLine() {
-    setLines((current) => [
-      ...current,
-      {
-        key: crypto.randomUUID(),
-        name: "",
-        position: "",
-        quantity: "1",
-        unit: "項",
-        unitPrice: "",
-      },
-    ]);
-  }
-
   useEffect(() => {
     if (!accessToken) return;
-    apiRequest<StaffOption[]>("/staff?roles=sales,supervisor,head", accessToken)
-      .then(setStaffOptions)
-      .catch(() => setStaffOptions([]));
+    apiRequest<ServiceOption[]>("/services", accessToken)
+      .then(setServices)
+      .catch(() => setServices([]));
   }, [accessToken]);
+
+  const serviceCategories = ["全部", ...new Set(services.map((service) => service.category))];
+  const filteredServices = services.filter((service) =>
+    (serviceCategory === "全部" || service.category === serviceCategory) &&
+    `${service.name}${service.code}`.includes(serviceSearch),
+  );
+
+  function addService(service: ServiceOption) {
+    setLines((current) => [...current, {
+      key: crypto.randomUUID(),
+      name: service.name,
+      position: "",
+      quantity: "1",
+      unit: service.unit,
+      unitPrice: String(service.priceCents / 100),
+      productStyleText: null,
+    }]);
+    setPickerOpen(false);
+    setServiceSearch("");
+    setServiceCategory("全部");
+  }
 
   async function save(event: React.FormEvent) {
     event.preventDefault();
@@ -284,7 +296,7 @@ export function LiveInvoiceEdit() {
           </div>
         </section>
         <section className="live-edit-section">
-          <div className="live-edit-section-head"><div><h2>工程項目</h2><p>可逐項修改數量、單價；「改價」會改該項成交價。</p></div><Button type="button" onClick={addLine}><Plus size={18} /> 新增項目</Button></div>
+          <div className="live-edit-section-head"><div><h2>工程項目</h2><p>可逐項修改數量、單價；「改價」會改該項成交價。</p></div><Button type="button" onClick={() => setPickerOpen(true)}><Plus size={18} /> 新增項目</Button></div>
           <div className="table-scroll">
             <table className="invoice-list-table live-line-table">
               <thead><tr><th>名稱</th><th>數量</th><th>單位</th><th>單價</th><th className="numeric">金額</th><th /></tr></thead>
@@ -321,6 +333,21 @@ export function LiveInvoiceEdit() {
             <div className="dialog-actions">
               <Button type="button" onClick={() => { updateLine(lines[manualLineIndex].key, { manualAmountCents: undefined, manualReason: undefined }); setManualLineIndex(null); }}>取消改價</Button>
               <Button type="button" variant="primary" disabled={!manualLineValue || Number(manualLineValue) <= 0 || !manualLineReason || manualLineReason.length < 3} onClick={() => { updateLine(lines[manualLineIndex].key, { manualAmountCents: Math.round(Number(manualLineValue) * 100), manualReason: manualLineReason }); setManualLineIndex(null); }}>確認成交價</Button>
+            </div>
+          </Dialog>
+        )}
+        {pickerOpen && (
+          <Dialog wide title="新增工程項目" onClose={() => setPickerOpen(false)}>
+            <input aria-label="搜尋工程名稱" value={serviceSearch} onChange={(e) => setServiceSearch(e.target.value)} placeholder="搜尋工程名稱" />
+            <div className="category-chips service-picker-chips">
+              {serviceCategories.map((category) => <button type="button" key={category} className={serviceCategory === category ? "selected" : ""} onClick={() => setServiceCategory(category)}>{category}</button>)}
+            </div>
+            <div className="service-options">
+              {filteredServices.map((service) => <button type="button" key={service.id} className="service-option" onClick={() => addService(service)}>
+                <span className="service-option-main"><strong>{service.name}</strong><small>{service.category} · {service.metadata?.details || service.metadata?.notes || ""}</small></span>
+                <span className="numeric">{money(service.priceCents / 100)}<small>／{service.unit}</small></span>
+              </button>)}
+              {filteredServices.length === 0 && <p className="muted">找不到工程項目。</p>}
             </div>
           </Dialog>
         )}
