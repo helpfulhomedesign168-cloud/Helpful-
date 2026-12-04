@@ -1275,8 +1275,8 @@
     "condition": "需要連廚櫃一齊做",
     "calculation": "畫一項目計",
     "notes": "包運輸及安裝",
-    "requires_any_codes": "PRD-001|PRD-002|PRD-003",
-    "requires_label": "廚櫃",
+    "requires_any_codes": "PRD-002|PRD-003",
+    "requires_label": "廚地櫃",
     "source_sheet": "6. 產品項目"
   },
   {
@@ -1291,8 +1291,8 @@
     "condition": "需要連廚櫃一齊做",
     "calculation": "畫一項目計",
     "notes": "連工包料",
-    "requires_any_codes": "PRD-001|PRD-002|PRD-003",
-    "requires_label": "廚櫃",
+    "requires_any_codes": "PRD-002|PRD-003",
+    "requires_label": "廚地櫃",
     "source_sheet": "6. 產品項目"
   },
   {
@@ -1307,8 +1307,8 @@
     "condition": "需要連廚櫃一齊做",
     "calculation": "畫一項目計",
     "notes": "連工包公司提供款式",
-    "requires_any_codes": "PRD-001|PRD-002|PRD-003",
-    "requires_label": "廚櫃",
+    "requires_any_codes": "PRD-002|PRD-003",
+    "requires_label": "廚地櫃",
     "source_sheet": "6. 產品項目"
   },
   {
@@ -1323,8 +1323,8 @@
     "condition": "需要連廚櫃一齊做",
     "calculation": "畫一項目計",
     "notes": "連工包公司提供款式",
-    "requires_any_codes": "PRD-001|PRD-002|PRD-003",
-    "requires_label": "廚櫃",
+    "requires_any_codes": "PRD-002|PRD-003",
+    "requires_label": "廚地櫃",
     "source_sheet": "6. 產品項目"
   },
   {
