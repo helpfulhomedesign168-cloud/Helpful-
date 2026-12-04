@@ -838,7 +838,7 @@ export function QuoteEditor() {
         setLiveServices(
           rows.map((row) => ({
             ...(row.metadata ?? {}),
-            id: row.metadata?.id ?? row.id,
+            id: row.id,
             code: row.code,
             name: row.name,
             category: row.category,
