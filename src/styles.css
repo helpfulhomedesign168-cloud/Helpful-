@@ -12602,3 +12602,23 @@ textarea::placeholder {
     min-width: 0;
   }
 }
+
+/* Direct invoice line: keep price and manual-price action right-aligned. */
+.direct-line-card .line-footer {
+  justify-content: flex-end;
+  align-items: center;
+  gap: 14px;
+  min-height: 38px;
+}
+.direct-line-card .line-footer > span {
+  display: none;
+}
+.direct-line-card .line-footer strong {
+  font-size: 22px;
+  letter-spacing: -0.01em;
+}
+.direct-line-card .line-footer .btn {
+  min-height: 34px;
+  padding: 6px 12px;
+  font-size: 14px;
+}
