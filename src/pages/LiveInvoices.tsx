@@ -314,6 +314,12 @@ export function LiveInvoiceDetail() {
   if (!invoice) return <p className="muted">正在讀取發票…</p>;
 
   const percent = invoice.totalCents ? Math.round((invoice.validPaidCents / invoice.totalCents) * 100) : 0;
+  const activeStage = invoice.paymentStatus?.installments.find((stage) => stage.installment === paymentStage);
+  const stageRemainingCents = activeStage
+    ? Math.max(0, activeStage.amountCents - activeStage.receivedCents - activeStage.pendingCents)
+    : 0;
+  const paymentAmountCents = Math.round((Number(paymentAmount) || 0) * 100);
+  const paymentOverStage = paymentAmountCents > stageRemainingCents;
   return (
     <>
       <div className="page-head">
@@ -442,6 +448,7 @@ export function LiveInvoiceDetail() {
           <Dialog title={`登記第${paymentStage}期款`} onClose={() => setPaymentOpen(false)}>
             <form onSubmit={(event) => registerPayment(event, true)}>
               {paymentNotice && <p className="form-error">{paymentNotice}</p>}
+              <p className="payment-stage-limit">本期最多可收：<strong>{money(stageRemainingCents / 100)}</strong>{paymentOverStage && <span className="form-error"> 已超過本期應收金額</span>}</p>
               <div className="form-grid two">
                 <Field label="付款金額" required>
                   <input
@@ -510,11 +517,11 @@ export function LiveInvoiceDetail() {
                 <Button
                   type="button"
                   onClick={() => registerPayment(null, false)}
-                  disabled={paymentSaving}
+                  disabled={paymentSaving || paymentOverStage || paymentAmountCents <= 0}
                 >
                   儲存待核對
                 </Button>
-                <Button type="submit" variant="primary" disabled={paymentSaving || proofUploading}>
+                <Button type="submit" variant="primary" disabled={paymentSaving || proofUploading || paymentOverStage || paymentAmountCents <= 0}>
                   {paymentSaving ? "儲存中…" : "確認收款"}
                 </Button>
               </div>
