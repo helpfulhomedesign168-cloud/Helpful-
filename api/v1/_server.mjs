@@ -36222,11 +36222,19 @@ var lineSchema = external_exports.object({
   manualAmountReason: external_exports.string().trim().min(3).max(300).optional(),
   productStyleText: external_exports.string().trim().max(500).optional()
 });
+var paymentPlanRowSchema = external_exports.object({
+  label: external_exports.string().trim().min(1).max(60),
+  percentage: external_exports.number().positive().max(100)
+});
 var createSchema3 = external_exports.object({
   date: external_exports.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   salesName: external_exports.string().trim().max(120).optional(),
   supervisorName: external_exports.string().trim().max(120).optional(),
   discountRate: external_exports.number().min(0).max(1).optional(),
+  paymentPlan: external_exports.array(paymentPlanRowSchema).min(1).max(10).refine(
+    (rows) => Math.abs(rows.reduce((sum, row) => sum + row.percentage, 0) - 100) < 1e-3,
+    { message: "\u4ED8\u6B3E\u8A08\u5283\u767E\u5206\u6BD4\u5408\u5171\u5FC5\u9808\u70BA 100%\u3002" }
+  ).optional(),
   team: external_exports.enum(["A", "B"]).nullable().optional(),
   isAdditional: external_exports.boolean().optional().default(false),
   parentInvoiceId: external_exports.string().uuid().nullable().optional(),
@@ -36283,6 +36291,25 @@ function buildPaymentPlan(categories, totalCents) {
   let used = 0;
   return rows.map((row, index2) => {
     const amountCents = index2 === rows.length - 1 ? totalCents - used : Math.round(totalCents * row.percentage / 100);
+    used += amountCents;
+    return {
+      installment: index2 + 1,
+      label: row.label,
+      percentage: row.percentage,
+      amountCents,
+      cumulativeCents: used
+    };
+  });
+}
+function resolvePaymentPlan(categories, totalCents, custom2) {
+  if (!custom2?.length) return buildPaymentPlan(categories, totalCents);
+  const totalPercentage = custom2.reduce((sum, row) => sum + row.percentage, 0);
+  if (Math.abs(totalPercentage - 100) > 1e-3) {
+    throw new Error("PLAN_PERCENTAGE_INVALID");
+  }
+  let used = 0;
+  return custom2.map((row, index2) => {
+    const amountCents = index2 === custom2.length - 1 ? totalCents - used : Math.round(totalCents * row.percentage / 100);
     used += amountCents;
     return {
       installment: index2 + 1,
@@ -36652,7 +36679,7 @@ invoicesRoute.post(
         );
         await tx.delete(invoicePaymentPlan).where(eq(invoicePaymentPlan.invoiceId, invoiceId));
         await tx.insert(invoicePaymentPlan).values(
-          buildPaymentPlan(input2.categories, totalCents).map((row) => ({
+          resolvePaymentPlan(input2.categories, totalCents, input2.paymentPlan).map((row) => ({
             invoiceId,
             ...row
           }))
@@ -36792,7 +36819,7 @@ invoicesRoute.post(
       }).returning({ id: invoices.id });
       invoiceId = createdInvoice[0].id;
       await tx.insert(invoicePaymentPlan).values(
-        buildPaymentPlan(input2.categories, totalCents).map((row) => ({
+        resolvePaymentPlan(input2.categories, totalCents, input2.paymentPlan).map((row) => ({
           invoiceId,
           ...row
         }))

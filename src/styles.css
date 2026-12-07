@@ -13079,3 +13079,22 @@ textarea::placeholder {
   .service-free-form-grid { grid-template-columns: 1fr 1fr; }
   .service-free-inline-head { align-items: flex-start; flex-direction: column; gap: 3px; }
 }
+
+/* Custom payment plan editor */
+.payment-plan-editor {
+  margin: 6px 0 18px;
+  padding: 14px 16px;
+  border: 1px solid #d9e2ee;
+  border-radius: 9px;
+  background: #f8fafc;
+}
+.payment-plan-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.payment-plan-row input:first-child { flex: 1; min-width: 0; }
+.payment-plan-row input[type="number"] { width: 110px; }
+.payment-plan-row span { color: #64748b; font-size: 13px; }
+.payment-plan-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; }

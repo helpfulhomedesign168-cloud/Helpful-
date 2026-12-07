@@ -68,6 +68,20 @@ import {
 } from "../components/ui";
 const MANUAL_PRICE_REASONS = ["Sale報唔啱價", "環境影響加價", "其他"] as const;
 
+type PaymentPlanChoice = "auto" | "group-buy" | "grant-80k" | "self-pay" | "custom";
+const PAYMENT_PLAN_TEMPLATES: Record<Exclude<PaymentPlanChoice, "auto" | "custom">, Array<{ label: string; percentage: number }>> = {
+  "group-buy": [{ label: "第一期訂金", percentage: 50 }, { label: "尾數", percentage: 50 }],
+  "grant-80k": [{ label: "第一期訂金", percentage: 30 }, { label: "第二期訂金", percentage: 20 }, { label: "尾數", percentage: 50 }],
+  "self-pay": [{ label: "第一期訂金", percentage: 30 }, { label: "第二期訂金", percentage: 20 }, { label: "工程中期款", percentage: 30 }, { label: "尾數", percentage: 20 }],
+};
+const PAYMENT_PLAN_NAMES: Record<PaymentPlanChoice, string> = {
+  auto: "自動（按單種）",
+  "group-buy": "團購 50 / 50",
+  "grant-80k": "8萬 30 / 20 / 50",
+  "self-pay": "自費 30 / 20 / 30 / 20",
+  custom: "自訂付款計劃",
+};
+
 function feetNumber(value: number, unit: "呎" | "寸") {
   return unit === "寸" ? value / 12 : value;
 }
@@ -804,6 +818,11 @@ export function QuoteEditor() {
         ? [existingInvoice.category]
         : ["self-pay"],
   );
+  const [planChoice, setPlanChoice] = useState<PaymentPlanChoice>("auto");
+  const [customPlan, setCustomPlan] = useState<Array<{ label: string; percentage: number }>>([
+    { label: "第一期訂金", percentage: 50 },
+    { label: "尾數", percentage: 50 },
+  ]);
   const [grantApplicationNumber, setGrantApplicationNumber] = useState(
     existing?.grantApplicationNumber ?? "",
   );
@@ -953,11 +972,16 @@ export function QuoteEditor() {
   try {
     pricing = engine.preview(actor, lines, discount);
   } catch {}
-  const directCategory = directCategories.includes("self-pay")
-    ? "self-pay"
-    : directCategories.includes("grant-80k")
-      ? "grant-80k"
-      : "group-buy";
+  const directCategory = directCategories.includes("grant-80k")
+    ? "grant-80k"
+    : directCategories.includes("group-buy")
+      ? "group-buy"
+      : "self-pay";
+  const selectedPlanRows = planChoice === "custom"
+    ? customPlan
+    : PAYMENT_PLAN_TEMPLATES[planChoice === "auto" ? directCategory : planChoice];
+  const planPercentageTotal = selectedPlanRows.reduce((sum, row) => sum + Number(row.percentage || 0), 0);
+  const planIsValid = selectedPlanRows.length > 0 && Math.abs(planPercentageTotal - 100) < 0.001;
   const manualLineReason = manualLineReasonType === "其他"
     ? manualLineReasonOther.trim()
     : manualLineReasonType;
@@ -968,7 +992,18 @@ export function QuoteEditor() {
   };
   const effectiveTotalCents = lines.reduce((sum, line) => sum + effectiveLineCents(line), 0);
   const directPaymentPlan = directInvoice
-    ? engine.previewInstallmentPlan(directCategory, effectiveTotalCents / 100)
+    ? selectedPlanRows.map((row, index) => {
+        const used = selectedPlanRows.slice(0, index).reduce((sum, item) => sum + Math.round((effectiveTotalCents * item.percentage) / 100), 0);
+        const amountCents = index === selectedPlanRows.length - 1 ? effectiveTotalCents - used : Math.round((effectiveTotalCents * row.percentage) / 100);
+        const cumulativeCents = used + amountCents;
+        return {
+          installment: index + 1,
+          label: row.label,
+          percentage: row.percentage,
+          amount: amountCents / 100,
+          cumulativeAmount: cumulativeCents / 100,
+        };
+      })
     : [];
   useEffect(() => {
     if (!live || !accessToken) return;
@@ -2180,6 +2215,29 @@ export function QuoteEditor() {
                       </Field>
                     </div>
                   )}
+                  {live && <Field label="付款計劃" required>
+                    <select value={planChoice} onChange={(event) => setPlanChoice(event.target.value as PaymentPlanChoice)}>
+                      {(Object.keys(PAYMENT_PLAN_NAMES) as PaymentPlanChoice[]).map((choice) => (
+                        <option key={choice} value={choice}>{PAYMENT_PLAN_NAMES[choice]}</option>
+                      ))}
+                    </select>
+                  </Field>}
+                  {live && planChoice === "custom" && (
+                    <div className="payment-plan-editor">
+                      {customPlan.map((row, index) => (
+                        <div className="payment-plan-row" key={index}>
+                          <input aria-label={`第${index + 1}期名稱`} value={row.label} onChange={(event) => setCustomPlan((current) => current.map((item, i) => i === index ? { ...item, label: event.target.value } : item))} placeholder="期數名稱" />
+                          <input aria-label={`第${index + 1}期百分比`} type="number" min="0" max="100" step="0.01" value={row.percentage || ""} onChange={(event) => setCustomPlan((current) => current.map((item, i) => i === index ? { ...item, percentage: Number(event.target.value) } : item))} />
+                          <span>%</span>
+                          <Button type="button" variant="ghost" disabled={customPlan.length <= 1} onClick={() => setCustomPlan((current) => current.filter((_, i) => i !== index))}>移除</Button>
+                        </div>
+                      ))}
+                      <div className="payment-plan-footer">
+                        <Button type="button" variant="secondary" onClick={() => setCustomPlan((current) => [...current, { label: `第${current.length + 1}期`, percentage: 0 }])}>+ 加一期</Button>
+                        <span className={planIsValid ? "muted" : "form-error"}>合共 {planPercentageTotal}%{planIsValid ? "" : "（必須 100%）"}</span>
+                      </div>
+                    </div>
+                  )}
                   <div className="handoff-prepared">
                     <span>正式發票號</span>
                     <strong>建立後產生</strong>
@@ -2520,7 +2578,7 @@ export function QuoteEditor() {
             <Button
               variant="primary"
               onClick={createDirectInvoice}
-              disabled={live && liveSaving}
+              disabled={(live && liveSaving) || !planIsValid}
             >
               {live && liveSaving ? "建立中…" : "確定建立發票"}{" "}
               <ArrowRight size={18} />

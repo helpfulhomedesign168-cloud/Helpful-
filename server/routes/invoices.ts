@@ -38,11 +38,20 @@ const lineSchema = z.object({
   productStyleText: z.string().trim().max(500).optional(),
 });
 
+const paymentPlanRowSchema = z.object({
+  label: z.string().trim().min(1).max(60),
+  percentage: z.number().positive().max(100),
+});
+
 const createSchema = z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   salesName: z.string().trim().max(120).optional(),
   supervisorName: z.string().trim().max(120).optional(),
   discountRate: z.number().min(0).max(1).optional(),
+  paymentPlan: z.array(paymentPlanRowSchema).min(1).max(10).refine(
+    (rows) => Math.abs(rows.reduce((sum, row) => sum + row.percentage, 0) - 100) < 0.001,
+    { message: "付款計劃百分比合共必須為 100%。" },
+  ).optional(),
   team: z.enum(["A", "B"]).nullable().optional(),
   isAdditional: z.boolean().optional().default(false),
   parentInvoiceId: z.string().uuid().nullable().optional(),
@@ -108,6 +117,33 @@ export function buildPaymentPlan(categories: string[], totalCents: number) {
   return rows.map((row, index) => {
     const amountCents =
       index === rows.length - 1
+        ? totalCents - used
+        : Math.round((totalCents * row.percentage) / 100);
+    used += amountCents;
+    return {
+      installment: index + 1,
+      label: row.label,
+      percentage: row.percentage,
+      amountCents,
+      cumulativeCents: used,
+    };
+  });
+}
+
+export function resolvePaymentPlan(
+  categories: string[],
+  totalCents: number,
+  custom?: Array<{ label: string; percentage: number }>,
+) {
+  if (!custom?.length) return buildPaymentPlan(categories, totalCents);
+  const totalPercentage = custom.reduce((sum, row) => sum + row.percentage, 0);
+  if (Math.abs(totalPercentage - 100) > 0.001) {
+    throw new Error("PLAN_PERCENTAGE_INVALID");
+  }
+  let used = 0;
+  return custom.map((row, index) => {
+    const amountCents =
+      index === custom.length - 1
         ? totalCents - used
         : Math.round((totalCents * row.percentage) / 100);
     used += amountCents;
@@ -600,7 +636,7 @@ invoicesRoute.post(
         .delete(invoicePaymentPlan)
         .where(eq(invoicePaymentPlan.invoiceId, invoiceId));
       await tx.insert(invoicePaymentPlan).values(
-        buildPaymentPlan(input.categories, totalCents).map((row) => ({
+        resolvePaymentPlan(input.categories, totalCents, input.paymentPlan).map((row) => ({
           invoiceId,
           ...row,
         })),
@@ -778,7 +814,7 @@ invoicesRoute.post(
       invoiceId = createdInvoice[0].id;
 
       await tx.insert(invoicePaymentPlan).values(
-        buildPaymentPlan(input.categories, totalCents).map((row) => ({
+        resolvePaymentPlan(input.categories, totalCents, input.paymentPlan).map((row) => ({
           invoiceId,
           ...row,
         })),
