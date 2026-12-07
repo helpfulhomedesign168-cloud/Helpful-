@@ -13012,3 +13012,17 @@ textarea::placeholder {
     visibility: visible;
   }
 }
+
+@media print {
+  /* Let long invoice tables start on page 1; only keep each row intact. */
+  .invoice-sheet .document-table,
+  .invoice-sheet .document-table tbody {
+    break-inside: auto;
+  }
+  .invoice-sheet .document-table tr {
+    break-inside: avoid;
+  }
+  .invoice-sheet .document-table thead {
+    display: table-header-group;
+  }
+}
