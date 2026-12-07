@@ -12943,58 +12943,64 @@ textarea::placeholder {
 .payment-progress-fill.tone-half { background: #f2994a; }
 .payment-progress-fill.tone-complete { background: #35d26f; }
 
-/* Invoice print: larger, legible document text. */
+/* Invoice print: 1.5× the original document type scale. */
 .invoice-print-large .quotation-contact {
   max-width: 520px;
-  font-size: 25px;
+  font-size: 15px;
 }
 .invoice-print-large .quotation-title h1 {
-  font-size: 62px;
+  font-size: 46.5px;
 }
 .invoice-print-large .quotation-title span {
-  font-size: 25px;
+  font-size: 33px;
 }
-.invoice-print-large .quotation-meta-line,
-.invoice-print-large .quotation-customer-lines {
-  font-size: 28px;
+.invoice-print-large .quotation-meta-line {
+  font-size: 24px;
 }
-.invoice-print-large .quotation-customer-lines strong,
+.invoice-print-large .quotation-meta-line strong,
 .invoice-print-large .document-number {
   font-size: 30px;
 }
+.invoice-print-large .quotation-customer-lines,
+.invoice-print-large .quotation-customer-lines span {
+  font-size: 24px;
+}
+.invoice-print-large .quotation-customer-lines strong {
+  font-size: 25.5px;
+}
 .invoice-print-large .document-table th {
-  font-size: 25px;
-  padding: 14px 12px;
+  font-size: 16.5px;
+  padding: 16px 12px;
 }
 .invoice-print-large .document-table td {
-  font-size: 27px;
+  font-size: 16.5px;
   padding: 18px 12px;
 }
 .invoice-print-large .document-table strong {
-  font-size: 28px;
+  font-size: 18px;
 }
 .invoice-print-large .document-table small {
-  font-size: 22px;
+  font-size: 21px;
 }
 .invoice-print-large .document-totals > div {
-  font-size: 29px;
+  font-size: 24px;
 }
 .invoice-print-large .document-totals .total {
-  font-size: 42px;
+  font-size: 31.5px;
 }
 .invoice-print-large .quotation-bank > div {
-  font-size: 22px;
+  font-size: 13.5px;
 }
 .invoice-print-large .document-terms h3 {
-  font-size: 32px;
+  font-size: 25.5px;
 }
 .invoice-print-large .document-terms p {
-  font-size: 28px;
+  font-size: 22.5px;
   line-height: 1.55;
 }
 .invoice-print-large .document-sign {
-  font-size: 26px;
+  font-size: 24px;
 }
 .invoice-print-large .quotation-footer {
-  font-size: 22px;
+  font-size: 19.5px;
 }
