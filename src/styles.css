@@ -13026,3 +13026,21 @@ textarea::placeholder {
     display: table-header-group;
   }
 }
+
+/* Free-text line entry: catalog remains an optional reference. */
+.service-free-entry {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  margin-bottom: 14px;
+  padding: 14px 16px;
+  border: 1px solid #d9e2ee;
+  border-radius: 9px;
+  background: #f6f9fd;
+}
+.service-free-entry strong { display: block; color: #17253b; font-size: 14px; }
+.service-free-entry small { display: block; margin-top: 3px; color: #718096; font-size: 12px; }
+@media (max-width: 700px) {
+  .service-free-entry { align-items: flex-start; flex-direction: column; }
+}
