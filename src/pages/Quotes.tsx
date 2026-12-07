@@ -24,7 +24,7 @@ import {
 } from "lucide-react";
 import { getAttachmentBlob, useApp } from "../context";
 import { useAuth } from "../auth";
-import { apiRequest, type InvoiceDetailData } from "../api/client";
+import { apiRequest, apiUpload, type InvoiceDetailData } from "../api/client";
 import { exportDirectInvoiceExcel } from "../exportDirectInvoiceExcel";
 import {
   Customer,
@@ -818,6 +818,8 @@ export function QuoteEditor() {
         ? [existingInvoice.category]
         : ["self-pay"],
   );
+  const [handwrittenTotal, setHandwrittenTotal] = useState("");
+  const [handwritingFile, setHandwritingFile] = useState<File | null>(null);
   const [planChoice, setPlanChoice] = useState<PaymentPlanChoice>("auto");
   const [customPlan, setCustomPlan] = useState<Array<{ label: string; percentage: number }>>([
     { label: "第一期訂金", percentage: 50 },
@@ -1213,6 +1215,13 @@ export function QuoteEditor() {
           })),
         }),
       });
+      if (handwritingFile) {
+        const form = new FormData();
+        form.append("file", handwritingFile);
+        await apiUpload(`/invoices/${created.id}/handwriting`, accessToken, form).catch(() => {
+          window.alert("發票已建立，但手寫單相片上載失敗；請在修改單重新上載。");
+        });
+      }
       run(() => created, `發票${created.number}已建立`);
       nav("/invoices");
     } catch (error) {
@@ -2239,6 +2248,11 @@ export function QuoteEditor() {
                       </div>
                     </div>
                   )}
+                  {live && <div className="form-grid two">
+                    <Field label="手寫單總數（選填）"><input aria-label="手寫單總數" type="number" min="0" step="0.01" value={handwrittenTotal} onChange={(event) => setHandwrittenTotal(event.target.value)} placeholder="Sale 手寫單上的總數" /></Field>
+                    <Field label="手寫單相片（選填）"><input aria-label="手寫單相片" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(event) => setHandwritingFile(event.target.files?.[0] ?? null)} /></Field>
+                  </div>}
+                  {live && Number(handwrittenTotal) > 0 && Math.round(Number(handwrittenTotal) * 100) !== effectiveTotalCents && <p className="form-error">手寫單總數與系統成交額相差 {money((Math.round(Number(handwrittenTotal) * 100) - effectiveTotalCents) / 100)}；仍可建立，但請核對。</p>}
                   <div className="handoff-prepared">
                     <span>正式發票號</span>
                     <strong>建立後產生</strong>

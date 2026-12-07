@@ -98,6 +98,8 @@ export type InvoiceDetailData = InvoiceSummary & {
   supervisorName: string | null;
   grantApplicationNumber: string | null;
   grantApprovedAmountCents: number | null;
+  handwrittenTotalCents?: number | null;
+  handwrittenProofUrl?: string | null;
   team?: string | null;
   isAdditional?: boolean;
   parentInvoiceId?: string | null;

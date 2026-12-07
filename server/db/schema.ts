@@ -163,6 +163,8 @@ export const invoices = pgTable("invoices", {
   priceAdjustedBy: uuid("price_adjusted_by").references(() => users.id),
   priceAdjustedAt: timestamp("price_adjusted_at", { withTimezone: true }),
   validPaidCents: integer("valid_paid_cents").default(0).notNull(),
+  handwrittenTotalCents: integer("handwritten_total_cents"),
+  handwrittenProofFileId: uuid("handwritten_proof_file_id").references(() => files.id),
   createdBy: uuid("created_by")
     .notNull()
     .references(() => users.id),

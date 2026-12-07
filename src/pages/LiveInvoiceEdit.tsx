@@ -4,6 +4,7 @@ import { ArrowLeft, Plus, Trash2 } from "lucide-react";
 import { useAuth } from "../auth";
 import {
   apiRequest,
+  apiUpload,
   ApiError,
   type InvoiceDetailData,
 } from "../api/client";
@@ -50,6 +51,8 @@ export function LiveInvoiceEdit() {
   const [services, setServices] = useState<ServiceOption[]>([]);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [freeForm, setFreeForm] = useState({ name: "", quantity: "1", unit: "項", price: "", notes: "" });
+  const [handwrittenTotal, setHandwrittenTotal] = useState("");
+  const [handwritingFile, setHandwritingFile] = useState<File | null>(null);
   const [serviceSearch, setServiceSearch] = useState("");
   const [serviceCategory, setServiceCategory] = useState("全部");
   const [manualLineIndex, setManualLineIndex] = useState<number | null>(null);
@@ -80,6 +83,7 @@ export function LiveInvoiceEdit() {
       .then((data) => {
         if (cancelled) return;
         setInvoice(data);
+        setHandwrittenTotal(data.handwrittenTotalCents ? String(data.handwrittenTotalCents / 100) : "");
         setSalesName(data.salesName ?? "");
         setSupervisorName(data.supervisorName ?? "");
         setTeam((data.team as "" | "A" | "B") ?? "");
@@ -224,6 +228,7 @@ export function LiveInvoiceEdit() {
             isAdditional,
             categories,
             paymentPlan: invoice.paymentStatus?.installments?.map((stage) => ({ label: stage.label, percentage: stage.percentage })),
+            handwrittenTotalCents: Number(handwrittenTotal) > 0 ? Math.round(Number(handwrittenTotal) * 100) : undefined,
             expectedVersion: invoice.currentVersion,
             discountRate: Number(invoice.discountRate ?? 1),
             grant: categories.includes("grant-80k")
@@ -262,6 +267,13 @@ export function LiveInvoiceEdit() {
           }),
         },
       );
+      if (handwritingFile) {
+        const form = new FormData();
+        form.append("file", handwritingFile);
+        await apiUpload(`/invoices/${updated.id}/handwriting`, accessToken, form).catch(() => {
+          window.alert("修改已儲存，但手寫單相片上載失敗。");
+        });
+      }
       nav(`/invoices/${updated.id}`);
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "修改失敗，請再試一次。");
@@ -312,6 +324,11 @@ export function LiveInvoiceEdit() {
             <div className="live-category-options">{CATEGORY_OPTIONS.map(([value, label]) => <label key={value}><input type="checkbox" checked={categories.includes(value)} onChange={() => toggleCategory(value)} />{label}</label>)}</div>
           </Field>
           {categories.includes("grant-80k") && <div className="form-grid two"><Field label="8萬申請編號"><input value={grantApplicationNumber} onChange={(e) => setGrantApplicationNumber(e.target.value)} /></Field><Field label="批核金額"><input type="number" min="0" step="0.01" value={grantApprovedAmount} onChange={(e) => setGrantApprovedAmount(e.target.value)} /></Field></div>}
+          <div className="form-grid two">
+            <Field label="手寫單總數（選填）"><input type="number" min="0" step="0.01" value={handwrittenTotal} onChange={(e) => setHandwrittenTotal(e.target.value)} placeholder="Sale 手寫單上的總數" /></Field>
+            <Field label="手寫單相片（選填）"><input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(e) => setHandwritingFile(e.target.files?.[0] ?? null)} /></Field>
+          </div>
+          {invoice.handwrittenProofUrl && <p className="muted"><a className="text-button" href={invoice.handwrittenProofUrl} target="_blank" rel="noreferrer">查看現有手寫單相片</a></p>}
         </section>
         <section className="live-edit-section">
           <div className="live-edit-section-head"><div><h2>客戶資料</h2><p>客戶聯絡及工程地址。</p></div></div>

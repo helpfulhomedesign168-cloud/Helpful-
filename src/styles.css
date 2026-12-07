@@ -13120,3 +13120,25 @@ textarea::placeholder {
 .invoice-print-large .document-table small {
   font-size: 22px;
 }
+
+/* Internal handwritten quotation reconciliation */
+.invoice-handwriting-panel {
+  margin-top: 24px;
+  padding: 18px 20px;
+  border: 1px solid #e4e9f1;
+  border-radius: 10px;
+  background: #fbfcfe;
+}
+.invoice-handwriting-panel .section-title { margin: 0 0 4px; }
+.invoice-handwriting-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  margin: 14px 0 12px;
+}
+.invoice-handwriting-grid span { display: block; color: #748197; font-size: 12px; }
+.invoice-handwriting-grid strong { display: block; margin-top: 4px; color: #17253b; font-size: 20px; font-variant-numeric: tabular-nums; }
+.invoice-handwriting-grid .handwriting-difference { color: #b54708; }
+@media (max-width: 700px) {
+  .invoice-handwriting-grid { grid-template-columns: 1fr; }
+}

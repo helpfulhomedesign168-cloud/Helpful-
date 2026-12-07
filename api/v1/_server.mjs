@@ -33930,6 +33930,8 @@ var invoices = pgTable("invoices", {
   priceAdjustedBy: uuid("price_adjusted_by").references(() => users.id),
   priceAdjustedAt: timestamp("price_adjusted_at", { withTimezone: true }),
   validPaidCents: integer("valid_paid_cents").default(0).notNull(),
+  handwrittenTotalCents: integer("handwritten_total_cents"),
+  handwrittenProofFileId: uuid("handwritten_proof_file_id").references(() => files.id),
   createdBy: uuid("created_by").notNull().references(() => users.id),
   ...timestamps
 });
@@ -36232,6 +36234,7 @@ var createSchema3 = external_exports.object({
   salesName: external_exports.string().trim().max(120).optional(),
   supervisorName: external_exports.string().trim().max(120).optional(),
   discountRate: external_exports.number().min(0).max(1).optional(),
+  handwrittenTotalCents: external_exports.number().int().positive().optional(),
   paymentPlan: external_exports.array(paymentPlanRowSchema).min(1).max(10).refine(
     (rows) => Math.abs(rows.reduce((sum, row) => sum + row.percentage, 0) - 100) < 1e-3,
     { message: "\u4ED8\u6B3E\u8A08\u5283\u767E\u5206\u6BD4\u5408\u5171\u5FC5\u9808\u70BA 100%\u3002" }
@@ -36340,6 +36343,8 @@ async function invoiceDetail(id) {
     grantApplicationNumber: invoices.grantApplicationNumber,
     grantApprovedAmountCents: invoices.grantApprovedAmountCents,
     totalCents: invoices.totalCents,
+    handwrittenTotalCents: invoices.handwrittenTotalCents,
+    handwrittenProofFileId: invoices.handwrittenProofFileId,
     priceAdjustmentCents: invoices.priceAdjustmentCents,
     priceAdjustmentReason: invoices.priceAdjustmentReason,
     validPaidCents: invoices.validPaidCents,
@@ -36391,10 +36396,16 @@ async function invoiceDetail(id) {
   });
   const validPaidCents = validPayments.reduce((sum, payment) => sum + payment.amountCents, 0);
   const pendingPaidCents = pendingPayments.reduce((sum, payment) => sum + payment.amountCents, 0);
+  let handwrittenProofUrl = null;
+  if (rows[0].handwrittenProofFileId) {
+    const [proof] = await db.select({ storageKey: files.storageKey }).from(files).where(eq(files.id, rows[0].handwrittenProofFileId)).limit(1);
+    if (proof) handwrittenProofUrl = await signedPaymentProof(proof.storageKey).catch(() => null);
+  }
   const [refunded] = await db.select({ total: sql`coalesce(sum(${cancellationCases.refundAmountCents}), 0)::int` }).from(cancellationCases).where(and(eq(cancellationCases.invoiceId, id), or(eq(cancellationCases.status, "completed"), isNotNull(cancellationCases.completedAt))));
   const refundedCents = Number(refunded?.total ?? 0);
   return {
     ...rows[0],
+    handwrittenProofUrl,
     refundedCents,
     netPaidCents: Math.max(0, validPaidCents - refundedCents),
     version: {
@@ -36638,6 +36649,7 @@ invoicesRoute.post(
           grantApplicationNumber: hasGrant ? input2.grant?.applicationNumber : null,
           grantApprovedAmountCents: hasGrant ? input2.grant?.approvedAmountCents : null,
           totalCents,
+          handwrittenTotalCents: input2.handwrittenTotalCents ?? current.handwrittenTotalCents,
           currentVersion: nextVersion,
           updatedAt: /* @__PURE__ */ new Date()
         }).where(and(eq(invoices.id, invoiceId), eq(invoices.currentVersion, input2.expectedVersion))).returning({ id: invoices.id });
@@ -36818,6 +36830,7 @@ invoicesRoute.post(
         grantApplicationNumber: hasGrant ? input2.grant?.applicationNumber : null,
         grantApprovedAmountCents: hasGrant ? input2.grant?.approvedAmountCents : null,
         totalCents,
+        handwrittenTotalCents: input2.handwrittenTotalCents ?? null,
         validPaidCents: 0,
         createdBy: actorId,
         idempotencyKey
@@ -38912,6 +38925,59 @@ paymentProofsRoute.post(
         sizeBytes: file2.size,
         createdBy: c2.get("user").id
       }).returning();
+    } catch (error68) {
+      await deletePaymentProof(storageKey).catch(() => {
+      });
+      throw error68;
+    }
+    return c2.json(
+      {
+        id: inserted.id,
+        filename: inserted.filename,
+        mime: inserted.mime,
+        sizeBytes: inserted.sizeBytes,
+        url: await signedPaymentProof(storageKey)
+      },
+      201
+    );
+  }
+);
+paymentProofsRoute.post(
+  "/:invoiceId/handwriting",
+  requireAuth,
+  requireCapability("invoice.amend"),
+  async (c2) => {
+    const invoiceId = c2.req.param("invoiceId");
+    const [invoice] = await getDb().select({ id: invoices.id }).from(invoices).where(eq(invoices.id, invoiceId)).limit(1);
+    if (!invoice) {
+      return c2.json({ error: { code: "NOT_FOUND", message: "\u627E\u4E0D\u5230\u767C\u7968\u3002" } }, 404);
+    }
+    const body = await c2.req.parseBody();
+    const file2 = body.file;
+    if (!(file2 instanceof File)) {
+      return c2.json({ error: { code: "VALIDATION_ERROR", message: "\u8ACB\u9078\u64C7\u624B\u5BEB\u55AE\u76F8\u7247\u3002" } }, 400);
+    }
+    if (!["image/jpeg", "image/png", "image/webp", "application/pdf"].includes(file2.type)) {
+      return c2.json({ error: { code: "UNSUPPORTED_FILE", message: "\u53EA\u652F\u63F4 JPG\uFF0FPNG\uFF0FWebP\uFF0FPDF\u3002" } }, 415);
+    }
+    if (file2.size > 8 * 1024 * 1024) {
+      return c2.json({ error: { code: "FILE_TOO_LARGE", message: "\u624B\u5BEB\u55AE\u76F8\u7247\u4E0A\u9650 8MB\u3002" } }, 413);
+    }
+    const safeName = file2.name.replace(/[^a-zA-Z0-9._-]/g, "_").slice(-120);
+    const storageKey = `invoices/${invoice.id}/handwriting-${crypto.randomUUID()}-${safeName}`;
+    await uploadPaymentProof(storageKey, await file2.arrayBuffer(), file2.type);
+    let inserted;
+    try {
+      [inserted] = await getDb().insert(files).values({
+        ownerType: "invoice_handwriting",
+        ownerId: invoice.id,
+        storageKey,
+        filename: file2.name.slice(0, 200),
+        mime: file2.type,
+        sizeBytes: file2.size,
+        createdBy: c2.get("user").id
+      }).returning();
+      await getDb().update(invoices).set({ handwrittenProofFileId: inserted.id }).where(eq(invoices.id, invoice.id));
     } catch (error68) {
       await deletePaymentProof(storageKey).catch(() => {
       });

@@ -8,6 +8,7 @@ import {
   cancellationCases,
   customWorkRequests,
   customers,
+  files,
   invoiceLines,
   invoicePaymentPlan,
   invoiceVersions,
@@ -21,6 +22,7 @@ import { LinePriceError, normalizeLineAmounts } from "../invoiceAmounts";
 import type { AppEnv } from "../auth";
 import { requireAuth } from "../auth";
 import { requireCapability } from "../guards";
+import { signedPaymentProof } from "../storage";
 
 const categorySchema = z.enum(["self-pay", "grant-80k", "group-buy"]);
 
@@ -49,6 +51,7 @@ const createSchema = z.object({
   salesName: z.string().trim().max(120).optional(),
   supervisorName: z.string().trim().max(120).optional(),
   discountRate: z.number().min(0).max(1).optional(),
+  handwrittenTotalCents: z.number().int().positive().optional(),
   paymentPlan: z.array(paymentPlanRowSchema).min(1).max(10).refine(
     (rows) => Math.abs(rows.reduce((sum, row) => sum + row.percentage, 0) - 100) < 0.001,
     { message: "付款計劃百分比合共必須為 100%。" },
@@ -178,6 +181,8 @@ async function invoiceDetail(id: string) {
       grantApplicationNumber: invoices.grantApplicationNumber,
       grantApprovedAmountCents: invoices.grantApprovedAmountCents,
       totalCents: invoices.totalCents,
+      handwrittenTotalCents: invoices.handwrittenTotalCents,
+      handwrittenProofFileId: invoices.handwrittenProofFileId,
       priceAdjustmentCents: invoices.priceAdjustmentCents,
       priceAdjustmentReason: invoices.priceAdjustmentReason,
       validPaidCents: invoices.validPaidCents,
@@ -274,6 +279,11 @@ async function invoiceDetail(id: string) {
   });
   const validPaidCents = validPayments.reduce((sum, payment) => sum + payment.amountCents, 0);
   const pendingPaidCents = pendingPayments.reduce((sum, payment) => sum + payment.amountCents, 0);
+  let handwrittenProofUrl: string | null = null;
+  if (rows[0].handwrittenProofFileId) {
+    const [proof] = await db.select({ storageKey: files.storageKey }).from(files).where(eq(files.id, rows[0].handwrittenProofFileId)).limit(1);
+    if (proof) handwrittenProofUrl = await signedPaymentProof(proof.storageKey).catch(() => null);
+  }
   const [refunded] = await db
     .select({ total: sql<number>`coalesce(sum(${cancellationCases.refundAmountCents}), 0)::int` })
     .from(cancellationCases)
@@ -281,6 +291,7 @@ async function invoiceDetail(id: string) {
   const refundedCents = Number(refunded?.total ?? 0);
   return {
     ...rows[0],
+    handwrittenProofUrl,
     refundedCents,
     netPaidCents: Math.max(0, validPaidCents - refundedCents),
     version: {
@@ -586,6 +597,7 @@ invoicesRoute.post(
             ? input.grant?.approvedAmountCents
             : null,
           totalCents,
+          handwrittenTotalCents: input.handwrittenTotalCents ?? current.handwrittenTotalCents,
           currentVersion: nextVersion,
           updatedAt: new Date(),
         })
@@ -811,6 +823,7 @@ invoicesRoute.post(
             ? input.grant?.approvedAmountCents
             : null,
           totalCents,
+          handwrittenTotalCents: input.handwrittenTotalCents ?? null,
           validPaidCents: 0,
           createdBy: actorId,
           idempotencyKey,
