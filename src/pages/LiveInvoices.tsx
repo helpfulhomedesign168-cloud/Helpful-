@@ -454,11 +454,12 @@ export function LiveInvoiceDetail() {
             <div className="payment-stage-markers">
               {(invoice.paymentStatus?.installments ?? []).map((stage, index, all) => {
                 const left = invoice.totalCents ? (stage.cumulativeCents / invoice.totalCents) * 100 : 0;
-                const status = stage.status === "locked" ? "待前一期" : stage.status === "under_review" ? "待核對" : stage.status === "ready_receipt" ? "可發收據" : stage.status === "receipted" ? "已達成" : "待收款";
+                const fullyCovered = stage.receivedCents >= stage.amountCents;
+                const status = stage.status === "locked" ? "待前一期" : stage.status === "under_review" ? "待核對" : stage.status === "ready_receipt" && invoice.validPaidCents >= invoice.totalCents ? "已達成" : stage.status === "ready_receipt" ? "可發收據" : stage.status === "receipted" ? "已達成" : "待收款";
                 return <div className={`payment-stage-marker ${index === all.length - 1 ? "last" : ""}`} key={stage.installment} style={{ left: `${left}%` }}>
                   <span className="payment-stage-tick" />
                   <span className="payment-stage-name">第{stage.installment}期 {stage.label} <strong>{stage.percentage}%</strong></span>
-                  <span className={`payment-stage-state ${stage.status === "receipted" ? "done" : ""}`}>{status}</span>
+                  <span className={`payment-stage-state ${stage.status === "receipted" || (fullyCovered && invoice.validPaidCents >= invoice.totalCents) ? "done" : ""}`}>{status}</span>
                 </div>;
               })}
             </div>
