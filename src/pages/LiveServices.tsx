@@ -43,7 +43,7 @@ export function LiveServices() {
   const [linkPicker, setLinkPicker] = useState(false);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
-  const canEdit = ["admin", "admin_staff"].includes(user?.role ?? "");
+  const canEdit = ["admin", "admin_staff", "cs_supervisor"].includes(user?.role ?? "");
   async function load() {
     try {
       const [services, cats] = await Promise.all([

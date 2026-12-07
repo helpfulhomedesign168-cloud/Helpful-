@@ -253,7 +253,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
             <Route
               path="/invoices/:id"
               element={
-                <Guard roles={["clerk", "invoice_clerk", "finance", "finance_supervisor", "admin", "admin_staff"]}>
+                <Guard roles={["clerk", "invoice_clerk", "finance", "finance_supervisor", "cs", "cs_supervisor", "admin", "admin_staff"]}>
                   <InvoiceDetail />
                 </Guard>
               }

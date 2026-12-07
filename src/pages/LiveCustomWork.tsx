@@ -30,7 +30,7 @@ export function LiveCustomWork() {
   const [notice, setNotice] = useState("");
   const [filter, setFilter] = useState<"pending" | "answered" | "all">("pending");
   const canRespond = ["cs_supervisor", "admin"].includes(user?.role ?? "");
-  const canManageCatalog = ["admin", "admin_staff"].includes(user?.role ?? "");
+  const canManageCatalog = ["admin", "admin_staff", "cs_supervisor"].includes(user?.role ?? "");
   const canUseInvoice = ["invoice_clerk", "admin", "admin_staff"].includes(user?.role ?? "");
 
   async function load() {

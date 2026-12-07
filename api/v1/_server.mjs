@@ -35118,6 +35118,7 @@ var financeSupervisor = [
 ];
 var cs = [
   "customer.read",
+  "invoice.read",
   "workorder.read",
   "workorder.update",
   "workorder.complete",
@@ -35126,6 +35127,7 @@ var cs = [
 ];
 var csSupervisor = [
   ...cs,
+  "catalog.manage",
   "custom_work.approve_invoice",
   "workorder.assign",
   "contractor.manage",

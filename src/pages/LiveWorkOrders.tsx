@@ -283,8 +283,8 @@ export function LiveWorkOrders({ mode }: { mode: "handoff" | "orders" }) {
                     <td>{row.phone}</td>
                     <td>{row.salesName || "—"}</td>
                     <td><CategoryChips categories={row.categories as never} /></td>
-                    <td>{row.csOwnerName || "未安排"}</td>
-                    <td><Badge strong={row.status === "completed"}>{STATUS[row.status] ?? row.status}</Badge></td>
+                    <td>{row.csOwnerName || <span className="unassigned-tag">未安排</span>}</td>
+                    <td><span className={row.status === "unassigned" ? "unassigned-status" : ""}><Badge strong={row.status === "completed"}>{STATUS[row.status] ?? row.status}</Badge></span></td>
                     <td>
                       <div className="table-actions">
                         <Button variant="ghost" onClick={(event) => { event.stopPropagation(); nav(`/invoices/${row.invoiceId}`); }}>

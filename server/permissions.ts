@@ -63,6 +63,7 @@ const financeSupervisor: Capability[] = [
 
 const cs: Capability[] = [
   "customer.read",
+  "invoice.read",
   "workorder.read",
   "workorder.update",
   "workorder.complete",
@@ -72,6 +73,7 @@ const cs: Capability[] = [
 
 const csSupervisor: Capability[] = [
   ...cs,
+  "catalog.manage",
   "custom_work.approve_invoice",
   "workorder.assign",
   "contractor.manage",

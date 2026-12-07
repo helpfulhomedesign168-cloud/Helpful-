@@ -249,7 +249,7 @@ export function LiveInvoiceDetail() {
   const [refundSaving, setRefundSaving] = useState(false);
   const [refundError, setRefundError] = useState("");
 
-  const canViewPayments = user?.role !== "admin_staff";
+  const canViewPayments = !["admin_staff", "cs", "cs_supervisor"].includes(user?.role ?? "");
   const canIssueReceipt = ["invoice_clerk", "admin"].includes(user?.role ?? "");
   useEffect(() => {
     let cancelled = false;
