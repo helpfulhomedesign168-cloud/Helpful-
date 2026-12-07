@@ -814,8 +814,10 @@ export function QuoteEditor() {
   );
   const [exitConfirm, setExitConfirm] = useState(false);
   const [picker, setPicker] = useState(false);
-  const [freeLineOpen, setFreeLineOpen] = useState(false);
   const [freeForm, setFreeForm] = useState({ name: "", quantity: "1", unit: "項", price: "" });
+  const [renameIndex, setRenameIndex] = useState<number | null>(null);
+  const [renameValue, setRenameValue] = useState("");
+  const [renameDetails, setRenameDetails] = useState("");
   const [customers, setCustomers] = useState(false);
   const [itemSearch, setItemSearch] = useState("");
   const [customWork, setCustomWork] = useState("");
@@ -1391,7 +1393,7 @@ export function QuoteEditor() {
       manualReason: "自由項目",
     }]);
     setFreeForm({ name: "", quantity: "1", unit: "項", price: "" });
-    setFreeLineOpen(false);
+    setPicker(false);
   }
 
   function update(index: number, values: Partial<QuoteLine>) {
@@ -1779,7 +1781,7 @@ export function QuoteEditor() {
                           {String(i + 1).padStart(2, "0")}
                         </span>
                         <div>
-                          <h3>{s.name}</h3>
+                          <div className="line-title-row"><h3>{s.name}</h3>{!l.manual && !l.customWork && <button type="button" className="line-title-edit" onClick={() => { setRenameIndex(i); setRenameValue(s.name); setRenameDetails(s.details ?? ""); }}>更改</button>}</div>
                           {s.details && (
                             <small className="line-service-details">
                               {s.details}
@@ -2645,18 +2647,14 @@ export function QuoteEditor() {
           )}
         </Dialog>
       )}
-      {freeLineOpen && (
-        <Dialog title="自由輸入工程項目" onClose={() => setFreeLineOpen(false)}>
-          <p className="dialog-intro">不一定要對應天書項目；直接按手寫單輸入成交價。</p>
-          <Field label="工程描述" required><input value={freeForm.name} onChange={(e) => setFreeForm({ ...freeForm, name: e.target.value })} placeholder="例如：廚房加造吊櫃連石英石" autoFocus /></Field>
-          <div className="form-grid three">
-            <Field label="數量" required><input type="number" min="0.01" step="0.01" value={freeForm.quantity} onChange={(e) => setFreeForm({ ...freeForm, quantity: e.target.value })} /></Field>
-            <Field label="單位" required><input value={freeForm.unit} onChange={(e) => setFreeForm({ ...freeForm, unit: e.target.value })} placeholder="項 / 呎" /></Field>
-            <Field label="成交價（整項總額）" required><input type="number" min="0.01" step="0.01" value={freeForm.price} onChange={(e) => setFreeForm({ ...freeForm, price: e.target.value })} placeholder="0.00" /></Field>
-          </div>
+      {renameIndex !== null && lines[renameIndex] && (
+        <Dialog title="更改項目文字" onClose={() => setRenameIndex(null)}>
+          <p className="dialog-intro">只更改這張單顯示的文字，不會改動天書項目或價錢。</p>
+          <Field label="項目名稱" required><input value={renameValue} onChange={(e) => setRenameValue(e.target.value)} autoFocus /></Field>
+          <Field label="項目詳細（選填）"><textarea rows={2} value={renameDetails} onChange={(e) => setRenameDetails(e.target.value)} /></Field>
           <div className="dialog-actions">
-            <Button type="button" onClick={() => setFreeLineOpen(false)}>取消</Button>
-            <Button type="button" variant="primary" disabled={!freeForm.name.trim() || Number(freeForm.price) <= 0 || Number(freeForm.quantity) <= 0} onClick={addFreeLine}>加入項目</Button>
+            <Button type="button" onClick={() => setRenameIndex(null)}>取消</Button>
+            <Button type="button" variant="primary" disabled={!renameValue.trim()} onClick={() => { const line = lines[renameIndex]; if (line) update(renameIndex, { itemSnapshot: { ...line.itemSnapshot, name: renameValue.trim(), details: renameDetails.trim() } }); setRenameIndex(null); }}>儲存文字</Button>
           </div>
         </Dialog>
       )}
@@ -2743,9 +2741,15 @@ export function QuoteEditor() {
 
             </div>
           )}
-          <div className="service-free-entry">
-            <div><strong>天書搵唔到？</strong><small>可以直接輸入工程描述及成交價，天書只作參考。</small></div>
-            <Button type="button" onClick={() => { setPicker(false); setFreeLineOpen(true); }}>自由輸入項目</Button>
+          <div className="service-free-inline">
+            <div className="service-free-inline-head"><strong>天書搵唔到？直接輸入</strong><small>工程描述及成交價，天書只作參考。</small></div>
+            <div className="service-free-form-grid">
+              <Field label="工程描述" required><input value={freeForm.name} onChange={(e) => setFreeForm({ ...freeForm, name: e.target.value })} placeholder="例如：廚房加造吊櫃連石英石" /></Field>
+              <Field label="數量" required><input type="number" min="0.01" step="0.01" value={freeForm.quantity} onChange={(e) => setFreeForm({ ...freeForm, quantity: e.target.value })} /></Field>
+              <Field label="單位" required><input value={freeForm.unit} onChange={(e) => setFreeForm({ ...freeForm, unit: e.target.value })} placeholder="項 / 呎" /></Field>
+              <Field label="成交價（整項總額）" required><input type="number" min="0.01" step="0.01" value={freeForm.price} onChange={(e) => setFreeForm({ ...freeForm, price: e.target.value })} placeholder="0.00" /></Field>
+            </div>
+            <div className="service-free-inline-action"><Button type="button" variant="primary" disabled={!freeForm.name.trim() || Number(freeForm.price) <= 0 || Number(freeForm.quantity) <= 0} onClick={addFreeLine}>加入自訂項目</Button></div>
           </div>
           <Search
             value={itemSearch}

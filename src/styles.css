@@ -13044,3 +13044,38 @@ textarea::placeholder {
 @media (max-width: 700px) {
   .service-free-entry { align-items: flex-start; flex-direction: column; }
 }
+
+/* Inline free-text entry in the catalog picker */
+.service-free-inline {
+  margin-bottom: 16px;
+  padding: 14px 16px;
+  border: 1px solid #d9e2ee;
+  border-radius: 9px;
+  background: #f6f9fd;
+}
+.service-free-inline-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 12px; }
+.service-free-inline-head strong { color: #17253b; font-size: 14px; }
+.service-free-inline-head small { color: #718096; font-size: 12px; }
+.service-free-form-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(80px, 0.6fr) minmax(80px, 0.6fr) minmax(120px, 1fr);
+  gap: 12px;
+}
+.service-free-form-grid .field { margin: 0; }
+.service-free-inline-action { display: flex; justify-content: flex-end; margin-top: 10px; }
+.line-title-row { display: flex; align-items: center; gap: 10px; }
+.line-title-row h3 { margin: 0; }
+.line-title-edit {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #2b6cb0;
+  font: inherit;
+  font-size: 12px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+@media (max-width: 800px) {
+  .service-free-form-grid { grid-template-columns: 1fr 1fr; }
+  .service-free-inline-head { align-items: flex-start; flex-direction: column; gap: 3px; }
+}
