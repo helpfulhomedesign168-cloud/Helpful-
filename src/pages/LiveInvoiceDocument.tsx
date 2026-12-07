@@ -53,7 +53,7 @@ export function LiveInvoiceDocument() {
           <div><span>客戶地址：</span><strong>{invoice.customer.address || invoice.customer.district || "—"}</strong></div>
         </div>
         <table className="document-table">
-          <thead><tr><th>#</th><th>工程項目</th><th>數量</th><th className="numeric">單價</th><th className="numeric">金額</th></tr></thead>
+          <thead><tr><th>#</th><th>工程項目</th><th>數量</th><th className="numeric">價錢</th><th className="numeric">金額</th></tr></thead>
           <tbody>
             {invoice.lines.map((line, index) => (
               <tr key={line.id}>

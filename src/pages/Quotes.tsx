@@ -2311,8 +2311,8 @@ export function QuoteEditor() {
                         <tr>
                           <th>#</th>
                           <th>工程項目</th>
-                          <th>實際範圍</th>
-                          <th className="numeric">單價</th>
+                          <th>數量</th>
+                          <th className="numeric">價錢</th>
                           <th className="numeric">金額</th>
                         </tr>
                       </thead>

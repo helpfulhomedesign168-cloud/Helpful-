@@ -136,7 +136,7 @@ export async function exportDirectInvoiceExcel(input: Input) {
   sheet.getRow(11).height = 20;
   // Table header
   const headerRow = 13;
-  const headers = ["#", "工程項目", "實際範圍", "單價", "金額"];
+  const headers = ["#", "工程項目", "數量", "價錢", "金額"];
   headers.forEach((value, index) => {
     const cell = sheet.getCell(headerRow, index + 1);
     cell.value = value;

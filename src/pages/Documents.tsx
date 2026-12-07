@@ -363,8 +363,8 @@ export function Documents() {
                 <tr>
                   <th>#</th>
                   <th>工程項目</th>
-                  <th>{quote ? "數量" : "實際範圍"}</th>
-                  <th className="numeric">{quote ? "價格" : "單價"}</th>
+                  <th>數量</th>
+                  <th className="numeric">{quote ? "價格" : "價錢"}</th>
                   <th className="numeric">金額</th>
                 </tr>
               </thead>
