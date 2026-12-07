@@ -145,13 +145,18 @@ export function resolvePaymentPlan(
     const total = custom.reduce((sum, row) => sum + (row.amountCents ?? 0), 0);
     if (total !== totalCents) throw new Error("PLAN_AMOUNT_INVALID");
     let used = 0;
+    let percentageUsed = 0;
     return custom.map((row, index) => {
       const amountCents = row.amountCents ?? 0;
       used += amountCents;
+      const percentage = index === custom.length - 1
+        ? 100 - percentageUsed
+        : (totalCents > 0 ? Math.round((amountCents / totalCents) * 100) : 0);
+      percentageUsed += percentage;
       return {
         installment: index + 1,
         label: row.label,
-        percentage: totalCents > 0 ? Number(((amountCents / totalCents) * 100).toFixed(4)) : 0,
+        percentage,
         amountCents,
         cumulativeCents: used,
       };

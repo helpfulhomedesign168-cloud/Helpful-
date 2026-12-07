@@ -36314,13 +36314,16 @@ function resolvePaymentPlan(categories, totalCents, custom2) {
     const total = custom2.reduce((sum, row) => sum + (row.amountCents ?? 0), 0);
     if (total !== totalCents) throw new Error("PLAN_AMOUNT_INVALID");
     let used2 = 0;
+    let percentageUsed = 0;
     return custom2.map((row, index2) => {
       const amountCents = row.amountCents ?? 0;
       used2 += amountCents;
+      const percentage = index2 === custom2.length - 1 ? 100 - percentageUsed : totalCents > 0 ? Math.round(amountCents / totalCents * 100) : 0;
+      percentageUsed += percentage;
       return {
         installment: index2 + 1,
         label: row.label,
-        percentage: totalCents > 0 ? Number((amountCents / totalCents * 100).toFixed(4)) : 0,
+        percentage,
         amountCents,
         cumulativeCents: used2
       };
