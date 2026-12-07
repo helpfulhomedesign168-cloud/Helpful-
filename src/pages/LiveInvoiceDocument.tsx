@@ -34,7 +34,7 @@ export function LiveInvoiceDocument() {
         <span>Invoice預覽</span>
         <Button variant="primary" onClick={() => window.print()}><Printer size={20} /> 列印／另存PDF</Button>
       </div>
-      <article className="document-sheet quotation-sheet invoice-sheet">
+      <article className="document-sheet quotation-sheet invoice-sheet invoice-print-large">
         <header className="quotation-head">
           <div className="quotation-brand"><img src="/company-logo.png" alt="好幫手家居裝修設計有限公司" /></div>
           <div className="quotation-contact">
@@ -69,6 +69,24 @@ export function LiveInvoiceDocument() {
         <div className="document-totals">
           <div className="total"><span>總額</span><strong>{money(invoice.totalCents / 100)}</strong></div>
           <div><span>已核收款</span><strong>{money(invoice.validPaidCents / 100)}</strong></div>
+          {invoice.paymentStatus?.installments?.map((stage) => (
+            <div key={stage.installment}>
+              <span>第{stage.installment}期 · {stage.label} {stage.percentage}%</span>
+              <strong>{money(stage.amountCents / 100)}</strong>
+            </div>
+          ))}
+        </div>
+        <div className="quotation-bank">
+          <div><span>客戶入帳戶口</span><strong>HELPFUL HOME DESIGN LIMITED</strong></div>
+          <div><span>中國銀行</span><strong>012 866 2028 1718</strong></div>
+          <div><span>匯豐銀行</span><strong>004 521 363952 838</strong></div>
+          <div><span>富邦銀行</span><strong>128 865 02105259</strong></div>
+        </div>
+        <div className="document-terms">
+          <h3>付款及收款資料</h3>
+          <p>此 Invoice 按已確認的報價版本發出；收款計劃及期款以開單員確認的付款安排為準。</p>
+          <p>此工程單經客戶確認簽署後正式生效，表示客戶同意清楚明白報價單所有維修項目內容不能減少。如客戶要求取消工程，所付之訂金將不獲退還。如需更改工程日期，請於工程前兩星期通知，否則公司將有機會收取客人港幣 $1,500 行政費用。</p>
+          <p>本報價單不等同收據；收款後將另行發出收據。</p>
         </div>
         {invoice.categories.includes("grant-80k") && (
           <div className="document-terms">
@@ -77,6 +95,15 @@ export function LiveInvoiceDocument() {
             <p>批核金額：{invoice.grantApprovedAmountCents ? money(invoice.grantApprovedAmountCents / 100) : "—"}</p>
           </div>
         )}
+        <div className="document-sign">
+          <div>公司蓋印：____________________</div>
+          <div>客人簽名：____________________</div>
+          <div>日期：____________________</div>
+        </div>
+        <footer className="quotation-footer">
+          <span>好幫手家居裝修設計有限公司</span>
+          <span>Invoice · {invoice.number}</span>
+        </footer>
       </article>
     </div>
   );
