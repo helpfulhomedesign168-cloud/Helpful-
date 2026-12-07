@@ -387,7 +387,7 @@ export function LiveInvoiceDetail() {
           <Badge strong={invoice.status === "completed"}>{statusLabel(invoice.status)}</Badge>
         </div>
       </div>
-      <div className="list-panel">
+      <div className="list-panel invoice-detail-panel">
         <div className="invoice-summary-grid">
           <div><span>成交總額</span><strong>{money(invoice.totalCents / 100)}</strong></div>
           <div><span>已核有效收款</span><strong>{money(invoice.validPaidCents / 100)} · {percent}%</strong>{(invoice.refundedCents ?? 0) > 0 && <small>已退款 {money((invoice.refundedCents ?? 0) / 100)} · 淨收 {money((invoice.netPaidCents ?? invoice.validPaidCents) / 100)}</small>}</div>

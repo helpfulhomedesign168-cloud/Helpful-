@@ -12760,3 +12760,31 @@ textarea::placeholder {
 .payment-stage-limit strong { color: #1e293b; }
 .payment-stage-limit .form-error { display: inline; margin: 0; }
 .payment-stage-divider { color: #cbd5e1; }
+
+/* Invoice detail: give every section consistent breathing room. */
+.invoice-detail-panel {
+  padding: 24px;
+}
+.invoice-detail-panel .invoice-summary-grid {
+  margin: 0 0 18px;
+}
+.invoice-detail-panel .release-gate-note {
+  margin-bottom: 18px;
+}
+.invoice-detail-panel .section-title {
+  margin-top: 24px;
+}
+.invoice-detail-panel .table-scroll {
+  margin-top: 4px;
+  border: 1px solid #eef1f5;
+  border-radius: 10px;
+  overflow: auto;
+}
+.invoice-detail-panel .installment-list {
+  margin-top: 4px;
+}
+@media (max-width: 700px) {
+  .invoice-detail-panel {
+    padding: 16px;
+  }
+}
