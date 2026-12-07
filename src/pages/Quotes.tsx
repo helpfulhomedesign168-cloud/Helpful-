@@ -821,9 +821,9 @@ export function QuoteEditor() {
   const [handwrittenTotal, setHandwrittenTotal] = useState("");
   const [handwritingFile, setHandwritingFile] = useState<File | null>(null);
   const [planChoice, setPlanChoice] = useState<PaymentPlanChoice>("auto");
-  const [customPlan, setCustomPlan] = useState<Array<{ label: string; percentage: number }>>([
-    { label: "第一期訂金", percentage: 50 },
-    { label: "尾數", percentage: 50 },
+  const [customPlan, setCustomPlan] = useState<Array<{ label: string; amount: string }>>([
+    { label: "第一期訂金", amount: "" },
+    { label: "尾數", amount: "" },
   ]);
   const [grantApplicationNumber, setGrantApplicationNumber] = useState(
     existing?.grantApplicationNumber ?? "",
@@ -979,11 +979,6 @@ export function QuoteEditor() {
     : directCategories.includes("group-buy")
       ? "group-buy"
       : "self-pay";
-  const selectedPlanRows = planChoice === "custom"
-    ? customPlan
-    : PAYMENT_PLAN_TEMPLATES[planChoice === "auto" ? directCategory : planChoice];
-  const planPercentageTotal = selectedPlanRows.reduce((sum, row) => sum + Number(row.percentage || 0), 0);
-  const planIsValid = selectedPlanRows.length > 0 && Math.abs(planPercentageTotal - 100) < 0.001;
   const manualLineReason = manualLineReasonType === "其他"
     ? manualLineReasonOther.trim()
     : manualLineReasonType;
@@ -993,11 +988,25 @@ export function QuoteEditor() {
     return Math.round(amount * discount * 100);
   };
   const effectiveTotalCents = lines.reduce((sum, line) => sum + effectiveLineCents(line), 0);
+  const customPlanTotalCents = customPlan.reduce((sum, row) => sum + Math.max(0, Math.round((Number(row.amount) || 0) * 100)), 0);
+  const selectedPlanRows = planChoice === "custom"
+    ? customPlan.map((row) => {
+        const amountCents = Math.max(0, Math.round((Number(row.amount) || 0) * 100));
+        return {
+          label: row.label,
+          amountCents,
+          percentage: effectiveTotalCents > 0 ? Number(((amountCents / effectiveTotalCents) * 100).toFixed(2)) : 0,
+        };
+      })
+    : PAYMENT_PLAN_TEMPLATES[planChoice === "auto" ? directCategory : planChoice].map((row) => ({ ...row, amountCents: undefined as number | undefined }));
+  const planIsValid = planChoice === "custom"
+    ? customPlan.length > 0 && customPlanTotalCents === effectiveTotalCents && selectedPlanRows.every((row) => (row.amountCents ?? 0) > 0)
+    : selectedPlanRows.length > 0;
   const directPaymentPlan = directInvoice
     ? selectedPlanRows.map((row, index) => {
         const used = selectedPlanRows.slice(0, index).reduce((sum, item) => sum + Math.round((effectiveTotalCents * item.percentage) / 100), 0);
-        const amountCents = index === selectedPlanRows.length - 1 ? effectiveTotalCents - used : Math.round((effectiveTotalCents * row.percentage) / 100);
-        const cumulativeCents = used + amountCents;
+        const amountCents = row.amountCents ?? (index === selectedPlanRows.length - 1 ? effectiveTotalCents - used : Math.round((effectiveTotalCents * row.percentage) / 100));
+        const cumulativeCents = selectedPlanRows.slice(0, index).reduce((sum, item) => sum + (item.amountCents ?? Math.round((effectiveTotalCents * item.percentage) / 100)), 0) + amountCents;
         return {
           installment: index + 1,
           label: row.label,
@@ -2258,17 +2267,19 @@ export function QuoteEditor() {
                   </Field>}
                   {live && planChoice === "custom" && (
                     <div className="payment-plan-editor">
-                      {customPlan.map((row, index) => (
-                        <div className="payment-plan-row" key={index}>
+                      {customPlan.map((row, index) => {
+                        const amountCents = Math.max(0, Math.round((Number(row.amount) || 0) * 100));
+                        const percent = effectiveTotalCents > 0 ? (amountCents / effectiveTotalCents) * 100 : 0;
+                        return <div className="payment-plan-row" key={index}>
                           <input aria-label={`第${index + 1}期名稱`} value={row.label} onChange={(event) => setCustomPlan((current) => current.map((item, i) => i === index ? { ...item, label: event.target.value } : item))} placeholder="期數名稱" />
-                          <input aria-label={`第${index + 1}期百分比`} type="number" min="0" max="100" step="0.01" value={row.percentage || ""} onChange={(event) => setCustomPlan((current) => current.map((item, i) => i === index ? { ...item, percentage: Number(event.target.value) } : item))} />
-                          <span>%</span>
+                          <label className="payment-plan-amount"><span>HK$</span><input aria-label={`第${index + 1}期金額`} type="number" min="0" step="0.01" value={row.amount} onChange={(event) => setCustomPlan((current) => current.map((item, i) => i === index ? { ...item, amount: event.target.value } : item))} placeholder="0.00" /></label>
+                          <span className="payment-plan-percent">{percent.toFixed(2)}%</span>
                           <Button type="button" variant="ghost" disabled={customPlan.length <= 1} onClick={() => setCustomPlan((current) => current.filter((_, i) => i !== index))}>移除</Button>
-                        </div>
-                      ))}
+                        </div>;
+                      })}
                       <div className="payment-plan-footer">
-                        <Button type="button" variant="secondary" onClick={() => setCustomPlan((current) => [...current, { label: `第${current.length + 1}期`, percentage: 0 }])}>+ 加一期</Button>
-                        <span className={planIsValid ? "muted" : "form-error"}>合共 {planPercentageTotal}%{planIsValid ? "" : "（必須 100%）"}</span>
+                        <Button type="button" variant="secondary" onClick={() => setCustomPlan((current) => [...current, { label: `第${current.length + 1}期`, amount: "" }])}>+ 加一期</Button>
+                        <span className={planIsValid ? "muted" : "form-error"}>合共 {money(customPlanTotalCents / 100)} / 應收 {money(effectiveTotalCents / 100)}{planIsValid ? "" : "（金額必須等於成交額）"}</span>
                       </div>
                     </div>
                   )}

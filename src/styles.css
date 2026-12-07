@@ -13173,3 +13173,13 @@ textarea::placeholder {
   background: #fce7f3;
   color: #9d174d;
 }
+
+.payment-plan-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(140px, 0.9fr) 62px auto;
+  gap: 8px;
+}
+.payment-plan-amount { display: flex; align-items: center; gap: 6px; }
+.payment-plan-amount span { color: #64748b; font-size: 12px; white-space: nowrap; }
+.payment-plan-amount input { width: 100%; }
+.payment-plan-percent { color: #64748b; font-size: 12px; align-self: center; white-space: nowrap; }

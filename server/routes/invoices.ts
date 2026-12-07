@@ -43,7 +43,10 @@ const lineSchema = z.object({
 
 const paymentPlanRowSchema = z.object({
   label: z.string().trim().min(1).max(60),
-  percentage: z.number().positive().max(100),
+  percentage: z.number().positive().max(100).optional(),
+  amountCents: z.number().int().positive().optional(),
+}).refine((row) => row.percentage !== undefined || row.amountCents !== undefined, {
+  message: "每期需要百分比或金額。",
 });
 
 const createSchema = z.object({
@@ -52,10 +55,7 @@ const createSchema = z.object({
   supervisorName: z.string().trim().max(120).optional(),
   discountRate: z.number().min(0).max(1).optional(),
   handwrittenTotalCents: z.number().int().positive().optional(),
-  paymentPlan: z.array(paymentPlanRowSchema).min(1).max(10).refine(
-    (rows) => Math.abs(rows.reduce((sum, row) => sum + row.percentage, 0) - 100) < 0.001,
-    { message: "付款計劃百分比合共必須為 100%。" },
-  ).optional(),
+  paymentPlan: z.array(paymentPlanRowSchema).min(1).max(10).optional(),
   team: z.enum(["A", "B"]).nullable().optional(),
   isAdditional: z.boolean().optional().default(false),
   parentInvoiceId: z.string().uuid().nullable().optional(),
@@ -137,24 +137,45 @@ export function buildPaymentPlan(categories: string[], totalCents: number) {
 export function resolvePaymentPlan(
   categories: string[],
   totalCents: number,
-  custom?: Array<{ label: string; percentage: number }>,
+  custom?: Array<{ label: string; percentage?: number; amountCents?: number }>,
 ) {
   if (!custom?.length) return buildPaymentPlan(categories, totalCents);
-  const totalPercentage = custom.reduce((sum, row) => sum + row.percentage, 0);
+  const useAmounts = custom.every((row) => row.amountCents !== undefined);
+  if (useAmounts) {
+    const total = custom.reduce((sum, row) => sum + (row.amountCents ?? 0), 0);
+    if (total !== totalCents) throw new Error("PLAN_AMOUNT_INVALID");
+    let used = 0;
+    return custom.map((row, index) => {
+      const amountCents = row.amountCents ?? 0;
+      used += amountCents;
+      return {
+        installment: index + 1,
+        label: row.label,
+        percentage: totalCents > 0 ? Number(((amountCents / totalCents) * 100).toFixed(4)) : 0,
+        amountCents,
+        cumulativeCents: used,
+      };
+    });
+  }
+  if (!custom.every((row) => row.percentage !== undefined)) {
+    throw new Error("PLAN_MODE_MIXED");
+  }
+  const totalPercentage = custom.reduce((sum, row) => sum + (row.percentage ?? 0), 0);
   if (Math.abs(totalPercentage - 100) > 0.001) {
     throw new Error("PLAN_PERCENTAGE_INVALID");
   }
   let used = 0;
   return custom.map((row, index) => {
+    const percentage = row.percentage ?? 0;
     const amountCents =
       index === custom.length - 1
         ? totalCents - used
-        : Math.round((totalCents * row.percentage) / 100);
+        : Math.round((totalCents * percentage) / 100);
     used += amountCents;
     return {
       installment: index + 1,
       label: row.label,
-      percentage: row.percentage,
+      percentage,
       amountCents,
       cumulativeCents: used,
     };

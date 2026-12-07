@@ -36229,7 +36229,10 @@ var lineSchema = external_exports.object({
 });
 var paymentPlanRowSchema = external_exports.object({
   label: external_exports.string().trim().min(1).max(60),
-  percentage: external_exports.number().positive().max(100)
+  percentage: external_exports.number().positive().max(100).optional(),
+  amountCents: external_exports.number().int().positive().optional()
+}).refine((row) => row.percentage !== void 0 || row.amountCents !== void 0, {
+  message: "\u6BCF\u671F\u9700\u8981\u767E\u5206\u6BD4\u6216\u91D1\u984D\u3002"
 });
 var createSchema3 = external_exports.object({
   date: external_exports.string().regex(/^\d{4}-\d{2}-\d{2}$/),
@@ -36237,10 +36240,7 @@ var createSchema3 = external_exports.object({
   supervisorName: external_exports.string().trim().max(120).optional(),
   discountRate: external_exports.number().min(0).max(1).optional(),
   handwrittenTotalCents: external_exports.number().int().positive().optional(),
-  paymentPlan: external_exports.array(paymentPlanRowSchema).min(1).max(10).refine(
-    (rows) => Math.abs(rows.reduce((sum, row) => sum + row.percentage, 0) - 100) < 1e-3,
-    { message: "\u4ED8\u6B3E\u8A08\u5283\u767E\u5206\u6BD4\u5408\u5171\u5FC5\u9808\u70BA 100%\u3002" }
-  ).optional(),
+  paymentPlan: external_exports.array(paymentPlanRowSchema).min(1).max(10).optional(),
   team: external_exports.enum(["A", "B"]).nullable().optional(),
   isAdditional: external_exports.boolean().optional().default(false),
   parentInvoiceId: external_exports.string().uuid().nullable().optional(),
@@ -36309,18 +36309,39 @@ function buildPaymentPlan(categories, totalCents) {
 }
 function resolvePaymentPlan(categories, totalCents, custom2) {
   if (!custom2?.length) return buildPaymentPlan(categories, totalCents);
-  const totalPercentage = custom2.reduce((sum, row) => sum + row.percentage, 0);
+  const useAmounts = custom2.every((row) => row.amountCents !== void 0);
+  if (useAmounts) {
+    const total = custom2.reduce((sum, row) => sum + (row.amountCents ?? 0), 0);
+    if (total !== totalCents) throw new Error("PLAN_AMOUNT_INVALID");
+    let used2 = 0;
+    return custom2.map((row, index2) => {
+      const amountCents = row.amountCents ?? 0;
+      used2 += amountCents;
+      return {
+        installment: index2 + 1,
+        label: row.label,
+        percentage: totalCents > 0 ? Number((amountCents / totalCents * 100).toFixed(4)) : 0,
+        amountCents,
+        cumulativeCents: used2
+      };
+    });
+  }
+  if (!custom2.every((row) => row.percentage !== void 0)) {
+    throw new Error("PLAN_MODE_MIXED");
+  }
+  const totalPercentage = custom2.reduce((sum, row) => sum + (row.percentage ?? 0), 0);
   if (Math.abs(totalPercentage - 100) > 1e-3) {
     throw new Error("PLAN_PERCENTAGE_INVALID");
   }
   let used = 0;
   return custom2.map((row, index2) => {
-    const amountCents = index2 === custom2.length - 1 ? totalCents - used : Math.round(totalCents * row.percentage / 100);
+    const percentage = row.percentage ?? 0;
+    const amountCents = index2 === custom2.length - 1 ? totalCents - used : Math.round(totalCents * percentage / 100);
     used += amountCents;
     return {
       installment: index2 + 1,
       label: row.label,
-      percentage: row.percentage,
+      percentage,
       amountCents,
       cumulativeCents: used
     };
