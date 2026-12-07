@@ -49,7 +49,7 @@ export function LiveInvoiceEdit() {
   const [staffOptions, setStaffOptions] = useState<StaffOption[]>([]);
   const [services, setServices] = useState<ServiceOption[]>([]);
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [freeForm, setFreeForm] = useState({ name: "", quantity: "1", unit: "項", price: "" });
+  const [freeForm, setFreeForm] = useState({ name: "", quantity: "1", unit: "項", price: "", notes: "" });
   const [serviceSearch, setServiceSearch] = useState("");
   const [serviceCategory, setServiceCategory] = useState("全部");
   const [manualLineIndex, setManualLineIndex] = useState<number | null>(null);
@@ -190,9 +190,10 @@ export function LiveInvoiceEdit() {
       unitPrice: String(amount / quantity),
       manualAmountCents: Math.round(amount * 100),
       manualReason: "自由項目",
+      notes: freeForm.notes.trim(),
       productStyleText: null,
     }]);
-    setFreeForm({ name: "", quantity: "1", unit: "項", price: "" });
+    setFreeForm({ name: "", quantity: "1", unit: "項", price: "", notes: "" });
     setPickerOpen(false);
   }
 
@@ -372,6 +373,7 @@ export function LiveInvoiceEdit() {
                 <Field label="數量" required><input type="number" min="0.01" step="0.01" value={freeForm.quantity} onChange={(e) => setFreeForm({ ...freeForm, quantity: e.target.value })} /></Field>
                 <Field label="單位" required><input value={freeForm.unit} onChange={(e) => setFreeForm({ ...freeForm, unit: e.target.value })} placeholder="項 / 呎" /></Field>
                 <Field label="成交價（整項總額）" required><input type="number" min="0.01" step="0.01" value={freeForm.price} onChange={(e) => setFreeForm({ ...freeForm, price: e.target.value })} placeholder="0.00" /></Field>
+                <div className="free-note-field"><Field label="備註（選填）"><input value={freeForm.notes} onChange={(e) => setFreeForm({ ...freeForm, notes: e.target.value })} placeholder="例如：包送貨、清泥頭" /></Field></div>
               </div>
               <div className="service-free-inline-action"><Button type="button" variant="primary" disabled={!freeForm.name.trim() || Number(freeForm.price) <= 0 || Number(freeForm.quantity) <= 0} onClick={addFreeLine}>加入自訂項目</Button></div>
             </div>

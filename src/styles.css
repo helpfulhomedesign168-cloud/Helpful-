@@ -13105,3 +13105,5 @@ textarea::placeholder {
   font-size: inherit;
   font-weight: 400;
 }
+
+.free-note-field { grid-column: 1 / -1; }
