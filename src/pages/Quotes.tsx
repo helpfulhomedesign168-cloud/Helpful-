@@ -2027,17 +2027,15 @@ export function QuoteEditor() {
                 </div>
               </div>
             )}
-            {lines.length > 0 && (
-              <div className="quote-add-bottom">
-                <Button
-                  aria-label="新增工程項目"
-                  onClick={() => setPicker(true)}
-                >
-                  <Plus size={20} />
-                  新增工程
-                </Button>
-              </div>
-            )}
+            <div className="quote-add-bottom">
+              <Button
+                aria-label="新增工程項目"
+                onClick={() => setPicker(true)}
+              >
+                <Plus size={20} />
+                新增工程
+              </Button>
+            </div>
           </Section>
           )}
           {directInvoice && wizardStep === 3 && (
