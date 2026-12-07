@@ -13142,3 +13142,7 @@ textarea::placeholder {
 @media (max-width: 700px) {
   .invoice-handwriting-grid { grid-template-columns: 1fr; }
 }
+
+.field-help { display: block; margin-top: 5px; color: #7b8492; font-size: 12px; line-height: 1.45; }
+.invoice-print-large .quotation-bank > div { font-size: 16px; }
+.direct-invoice-document .quotation-bank > div { font-size: 11px; }

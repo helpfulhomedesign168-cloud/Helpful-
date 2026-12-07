@@ -444,14 +444,18 @@ export function Documents() {
                 <span>客戶入帳戶口</span>
                 <strong>HELPFUL HOME DESIGN LIMITED</strong>
               </div>
-              <div>
-                <span>中國銀行</span>
-                <strong>012 866 2028 1718</strong>
-              </div>
-              <div>
-                <span>匯豐銀行</span>
-                <strong>004 521 363952 838</strong>
-              </div>
+              {quote && (
+                <div>
+                  <span>中國銀行</span>
+                  <strong>012 866 2028 1718</strong>
+                </div>
+              )}
+              {quote && (
+                <div>
+                  <span>匯豐銀行</span>
+                  <strong>004 521 363952 838</strong>
+                </div>
+              )}
               <div>
                 <span>富邦銀行</span>
                 <strong>128 865 02105259</strong>

@@ -325,8 +325,8 @@ export function LiveInvoiceEdit() {
           </Field>
           {categories.includes("grant-80k") && <div className="form-grid two"><Field label="8萬申請編號"><input value={grantApplicationNumber} onChange={(e) => setGrantApplicationNumber(e.target.value)} /></Field><Field label="批核金額"><input type="number" min="0" step="0.01" value={grantApprovedAmount} onChange={(e) => setGrantApprovedAmount(e.target.value)} /></Field></div>}
           <div className="form-grid two">
-            <Field label="手寫單總數（選填）"><input type="number" min="0" step="0.01" value={handwrittenTotal} onChange={(e) => setHandwrittenTotal(e.target.value)} placeholder="Sale 手寫單上的總數" /></Field>
-            <Field label="手寫單相片（選填）"><input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(e) => setHandwritingFile(e.target.files?.[0] ?? null)} /></Field>
+            <Field label="手寫單總數（選填）"><input type="number" min="0" step="0.01" value={handwrittenTotal} onChange={(e) => setHandwrittenTotal(e.target.value)} placeholder="Sale 手寫單上的總數" /><small className="field-help">只作內部對數，不會改變 Invoice 成交額。</small></Field>
+            <Field label="手寫單相片（選填）"><input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(e) => setHandwritingFile(e.target.files?.[0] ?? null)} /><small className="field-help">只供 office 核對，不會列印在客戶 Invoice。</small></Field>
           </div>
           {invoice.handwrittenProofUrl && <p className="muted"><a className="text-button" href={invoice.handwrittenProofUrl} target="_blank" rel="noreferrer">查看現有手寫單相片</a></p>}
         </section>

@@ -1405,6 +1405,15 @@ export function QuoteEditor() {
       !window.confirm("已有相同工程項目。是否新增另一位置／尺寸的明細？")
     )
       return;
+    if (s.category === "團購") {
+      setDirectCategories((current) =>
+        current.includes("group-buy")
+          ? current
+          : current.length === 1 && current[0] === "self-pay"
+            ? ["group-buy"]
+            : [...current, "group-buy"],
+      );
+    }
     setLines([
       ...lines,
       {
@@ -2264,8 +2273,8 @@ export function QuoteEditor() {
                     </div>
                   )}
                   {live && <div className="form-grid two">
-                    <Field label="手寫單總數（選填）"><input aria-label="手寫單總數" type="number" min="0" step="0.01" value={handwrittenTotal} onChange={(event) => setHandwrittenTotal(event.target.value)} placeholder="Sale 手寫單上的總數" /></Field>
-                    <Field label="手寫單相片（選填）"><input aria-label="手寫單相片" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(event) => setHandwritingFile(event.target.files?.[0] ?? null)} /></Field>
+                    <Field label="手寫單總數（選填）"><input aria-label="手寫單總數" type="number" min="0" step="0.01" value={handwrittenTotal} onChange={(event) => setHandwrittenTotal(event.target.value)} placeholder="Sale 手寫單上的總數" /><small className="field-help">只作內部對數，不會改變 Invoice 成交額。</small></Field>
+                    <Field label="手寫單相片（選填）"><input aria-label="手寫單相片" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(event) => setHandwritingFile(event.target.files?.[0] ?? null)} /><small className="field-help">只供 office 核對，不會列印在客戶 Invoice。</small></Field>
                   </div>}
                   {live && Number(handwrittenTotal) > 0 && Math.round(Number(handwrittenTotal) * 100) !== effectiveTotalCents && <p className="form-error">手寫單總數與系統成交額相差 {money((Math.round(Number(handwrittenTotal) * 100) - effectiveTotalCents) / 100)}；仍可建立，但請核對。</p>}
                   <div className="handoff-prepared">
@@ -2417,14 +2426,6 @@ export function QuoteEditor() {
                       <div>
                         <span>客戶入帳戶口</span>
                         <strong>HELPFUL HOME DESIGN LIMITED</strong>
-                      </div>
-                      <div>
-                        <span>中國銀行</span>
-                        <strong>012 866 2028 1718</strong>
-                      </div>
-                      <div>
-                        <span>匯豐銀行</span>
-                        <strong>004 521 363952 838</strong>
                       </div>
                       <div>
                         <span>富邦銀行</span>
