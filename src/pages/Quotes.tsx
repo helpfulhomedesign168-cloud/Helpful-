@@ -2367,7 +2367,7 @@ export function QuoteEditor() {
                                 ? `${line.length} ${line.dimensionUnit}`
                                 : line.itemSnapshot.measure === "fixed"
                                   ? "1項"
-                                  : `${line.quantity} ${line.itemSnapshot.unit}`;
+                                  : `${Number(line.quantity)} ${line.itemSnapshot.unit}`;
                           return (
                             <tr key={line.id}>
                               <td>{index + 1}</td>

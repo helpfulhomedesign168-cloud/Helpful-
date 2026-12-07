@@ -415,13 +415,12 @@ export function LiveInvoiceDetail() {
         <h2 className="section-title">工程項目</h2>
         <div className="table-scroll">
           <table className="invoice-list-table live-work-table">
-            <thead><tr><th>項目</th><th>位置</th><th>數量</th><th>單價</th><th className="numeric">金額</th></tr></thead>
+            <thead><tr><th>項目</th><th>數量</th><th>單價</th><th className="numeric">金額</th></tr></thead>
             <tbody>
               {invoice.lines.map((line) => (
                 <tr key={line.id}>
                   <td><strong>{line.name}</strong>{line.productStyleText && <small>{line.productStyleText}</small>}{line.notes && <small>{line.notes}</small>}</td>
-                  <td>{line.position || "—"}</td>
-                  <td>{line.quantity} {line.unit}</td>
+                  <td>{Number.isFinite(Number(line.quantity)) ? String(Number(line.quantity)) : line.quantity} {line.unit}</td>
                   <td>{money(line.unitPriceCents / 100)}</td>
                   <td className="numeric">{money(line.amountCents / 100)}</td>
                 </tr>

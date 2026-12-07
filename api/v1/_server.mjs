@@ -36369,20 +36369,39 @@ async function invoiceDetail(id) {
   if (!version3) return null;
   const lines = await db.select().from(invoiceLines).where(eq(invoiceLines.versionId, version3.id)).orderBy(invoiceLines.sortOrder, invoiceLines.id);
   const plan = await db.select().from(invoicePaymentPlan).where(eq(invoicePaymentPlan.invoiceId, id)).orderBy(invoicePaymentPlan.installment);
-  const invoicePayments = await db.select().from(payments).where(eq(payments.invoiceId, id)).orderBy(payments.installment);
+  const invoicePayments = await db.select().from(payments).where(eq(payments.invoiceId, id)).orderBy(payments.createdAt, payments.installment);
   const invoiceReceipts = await db.select({ id: receipts.id, paymentId: receipts.paymentId }).from(receipts).innerJoin(payments, eq(receipts.paymentId, payments.id)).where(eq(payments.invoiceId, id));
   const validPayments = invoicePayments.filter((payment) => payment.status === "valid");
   const pendingPayments = invoicePayments.filter((payment) => payment.status === "pending");
+  function allocatePayments(source) {
+    const amounts = /* @__PURE__ */ new Map();
+    const ids2 = /* @__PURE__ */ new Map();
+    for (const payment of source) {
+      let remaining = payment.amountCents;
+      for (const stage of plan) {
+        if (remaining <= 0) break;
+        const already = amounts.get(stage.installment) ?? 0;
+        const allocated = Math.min(Math.max(0, stage.amountCents - already), remaining);
+        if (allocated <= 0) continue;
+        amounts.set(stage.installment, already + allocated);
+        ids2.set(stage.installment, [...ids2.get(stage.installment) ?? [], payment.id]);
+        remaining -= allocated;
+      }
+    }
+    return { amounts, ids: ids2 };
+  }
+  const validAllocation = allocatePayments(validPayments);
+  const pendingAllocation = allocatePayments(pendingPayments);
   const installments = plan.map((stage, index2) => {
     const priorPaid = plan.slice(0, index2).every(
-      (prior) => validPayments.filter((payment) => payment.installment === prior.installment).reduce((sum, payment) => sum + payment.amountCents, 0) >= prior.amountCents
+      (prior) => (validAllocation.amounts.get(prior.installment) ?? 0) >= prior.amountCents
     );
-    const received = validPayments.filter((payment) => payment.installment === stage.installment).reduce((sum, payment) => sum + payment.amountCents, 0);
-    const pending = pendingPayments.filter((payment) => payment.installment === stage.installment).reduce((sum, payment) => sum + payment.amountCents, 0);
-    const paymentIds = validPayments.filter((payment) => payment.installment === stage.installment).map((payment) => payment.id);
+    const received = validAllocation.amounts.get(stage.installment) ?? 0;
+    const pending = pendingAllocation.amounts.get(stage.installment) ?? 0;
+    const paymentIds = validAllocation.ids.get(stage.installment) ?? [];
     const receiptIds = invoiceReceipts.filter((receipt) => paymentIds.includes(receipt.paymentId)).map((receipt) => receipt.id);
-    const hasUnreceipted = validPayments.some(
-      (payment) => payment.installment === stage.installment && !invoiceReceipts.some((receipt) => receipt.paymentId === payment.id)
+    const hasUnreceipted = paymentIds.some(
+      (paymentId) => !invoiceReceipts.some((receipt) => receipt.paymentId === paymentId)
     );
     const status = !priorPaid ? "locked" : pending > 0 ? "under_review" : hasUnreceipted ? "ready_receipt" : received >= stage.amountCents ? "receipted" : "awaiting_payment";
     return {
@@ -37092,52 +37111,14 @@ paymentsRoute.post(
         return { status: 422, body: error64("NOT_CLEARED", "\u8ACB\u5148\u78BA\u8A8D\u6B3E\u9805\u5DF2\u5230\u5E33\u3002") };
       }
       const plan = await tx.select().from(invoicePaymentPlan).where(eq(invoicePaymentPlan.invoiceId, invoice.id)).orderBy(invoicePaymentPlan.installment);
-      const allocations = [];
       if (plan.length) {
         const stage = plan.find((row) => row.installment === parsed.data.installment);
         if (!stage) return { status: 422, body: error64("INVALID_INSTALLMENT", "\u6B64\u767C\u7968\u6C92\u6709\u9019\u500B\u671F\u6578\u3002") };
-        for (const row of plan.filter((item) => item.installment < stage.installment)) {
-          const [paid] = await tx.select({ total: sql`coalesce(sum(${payments.amountCents}), 0)::int` }).from(payments).where(
-            and(
-              eq(payments.invoiceId, invoice.id),
-              eq(payments.installment, row.installment),
-              eq(payments.status, "valid")
-            )
-          );
-          if (Number(paid?.total ?? 0) < row.amountCents) {
-            return { status: 422, body: error64("PRIOR_INSTALLMENT_UNPAID", "\u8ACB\u5148\u6536\u8DB3\u4E0A\u4E00\u671F\u6B3E\u9805\u3002") };
-          }
+        const priorDueCents = plan.filter((row) => row.installment < stage.installment).reduce((sum, row) => sum + row.amountCents, 0);
+        const [validTotal] = await tx.select({ total: sql`coalesce(sum(${payments.amountCents}), 0)::int` }).from(payments).where(and(eq(payments.invoiceId, invoice.id), eq(payments.status, "valid")));
+        if (Number(validTotal?.total ?? 0) < priorDueCents) {
+          return { status: 422, body: error64("PRIOR_INSTALLMENT_UNPAID", "\u8ACB\u5148\u6536\u8DB3\u4E0A\u4E00\u671F\u6B3E\u9805\u3002") };
         }
-        const occupiedRows = await tx.select({
-          installment: payments.installment,
-          total: sql`coalesce(sum(${payments.amountCents}), 0)::int`
-        }).from(payments).where(
-          and(
-            eq(payments.invoiceId, invoice.id),
-            sql`${payments.status} in ('valid','pending')`
-          )
-        ).groupBy(payments.installment);
-        const occupiedByStage = new Map(
-          occupiedRows.map((row) => [row.installment, Number(row.total)])
-        );
-        let remaining = parsed.data.amountCents;
-        for (const row of plan.filter((item) => item.installment >= stage.installment)) {
-          const used = occupiedByStage.get(row.installment) ?? 0;
-          const capacity = Math.max(0, row.amountCents - used);
-          if (capacity === 0) continue;
-          const allocated = Math.min(capacity, remaining);
-          allocations.push({ installment: row.installment, amountCents: allocated });
-          remaining -= allocated;
-          if (remaining === 0) break;
-        }
-        if (remaining > 0) {
-          return { status: 422, body: error64("PAYMENT_EXCEEDS_TOTAL", "\u4ED8\u6B3E\u91D1\u984D\u8D85\u904E\u767C\u7968\u5C1A\u53EF\u6536\u91D1\u984D\u3002") };
-        }
-      } else {
-        allocations.push({
-          installment: parsed.data.installment,
-          amountCents: parsed.data.amountCents
-        });
       }
       const [occupied] = await tx.select({ total: sql`coalesce(sum(${payments.amountCents}), 0)::int` }).from(payments).where(
         and(
@@ -37165,40 +37146,39 @@ paymentsRoute.post(
         )
       ).limit(1);
       if (!version3) return { status: 409, body: error64("INVOICE_VERSION_NOT_FOUND", "\u627E\u4E0D\u5230\u767C\u7968\u7248\u672C\u3002") };
-      const createdPayments = [];
-      for (let index2 = 0; index2 < allocations.length; index2 += 1) {
-        const allocation = allocations[index2];
-        const [created] = await tx.insert(payments).values({
-          invoiceId: invoice.id,
-          versionId: version3.id,
-          installment: allocation.installment,
-          amountCents: allocation.amountCents,
-          method: parsed.data.method,
-          custody: parsed.data.custody,
-          cleared: parsed.data.confirm || parsed.data.cleared,
-          status: parsed.data.confirm ? "valid" : "pending",
-          paidAt: parsed.data.paidAt,
-          reference: parsed.data.reference,
-          notes: parsed.data.notes,
-          proofFileId: parsed.data.proofFileId,
-          createdBy: actor.id,
-          validatedBy: parsed.data.confirm ? actor.id : null,
-          validatedAt: parsed.data.confirm ? /* @__PURE__ */ new Date() : null,
-          idempotencyKey: index2 === 0 ? idempotencyKey : null,
-          idempotencyHash: index2 === 0 ? idempotencyHash : null
-        }).onConflictDoNothing({ target: payments.idempotencyKey }).returning();
-        if (!created) {
-          if (index2 === 0 && idempotencyKey) {
-            const [existing] = await tx.select().from(payments).where(eq(payments.idempotencyKey, idempotencyKey)).limit(1);
-            if (existing && existing.invoiceId === invoice.id && existing.idempotencyHash === idempotencyHash) {
-              return { status: 200, body: existing };
-            }
-          }
-          return { status: 409, body: error64("IDEMPOTENCY_CONFLICT", "\u91CD\u8907\u4ED8\u6B3E\u3002") };
+      const [payment] = await tx.insert(payments).values({
+        invoiceId: invoice.id,
+        versionId: version3.id,
+        installment: parsed.data.installment,
+        amountCents: parsed.data.amountCents,
+        method: parsed.data.method,
+        custody: parsed.data.custody,
+        cleared: parsed.data.confirm || parsed.data.cleared,
+        status: parsed.data.confirm ? "valid" : "pending",
+        paidAt: parsed.data.paidAt,
+        reference: parsed.data.reference,
+        notes: parsed.data.notes,
+        proofFileId: parsed.data.proofFileId,
+        createdBy: actor.id,
+        validatedBy: parsed.data.confirm ? actor.id : null,
+        validatedAt: parsed.data.confirm ? /* @__PURE__ */ new Date() : null,
+        idempotencyKey,
+        idempotencyHash
+      }).onConflictDoNothing({ target: payments.idempotencyKey }).returning();
+      if (!payment && idempotencyKey) {
+        const [existing] = await tx.select().from(payments).where(eq(payments.idempotencyKey, idempotencyKey)).limit(1);
+        if (!existing) return { status: 409, body: error64("IDEMPOTENCY_CONFLICT", "\u91CD\u8907\u4ED8\u6B3E\u3002") };
+        if (existing.invoiceId !== invoice.id) {
+          return { status: 409, body: error64("IDEMPOTENCY_KEY_REUSED", "\u6B64 Idempotency-Key \u5DF2\u7528\u65BC\u5176\u4ED6\u767C\u7968\u3002") };
         }
-        createdPayments.push(created);
+        if (!existing.idempotencyHash) {
+          return { status: 409, body: error64("IDEMPOTENCY_KEY_REUSED", "\u6B64 Idempotency-Key \u70BA\u820A\u8A18\u9304\uFF0C\u8ACB\u4F7F\u7528\u65B0 key\u3002") };
+        }
+        if (existing.idempotencyHash !== idempotencyHash) {
+          return { status: 409, body: error64("IDEMPOTENCY_KEY_REUSED", "\u6B64 Idempotency-Key \u5DF2\u7528\u65BC\u4E0D\u540C\u4ED8\u6B3E\u5167\u5BB9\u3002") };
+        }
+        return { status: 200, body: existing };
       }
-      const payment = createdPayments[0];
       if (!payment) return { status: 409, body: error64("PAYMENT_NOT_CREATED", "\u672A\u80FD\u5EFA\u7ACB\u4ED8\u6B3E\u3002") };
       if (parsed.data.confirm) {
         await applyValidPayment(tx, invoice.id, actor.id, c2.get("requestId"));

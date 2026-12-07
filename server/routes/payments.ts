@@ -293,59 +293,19 @@ paymentsRoute.post(
         .from(invoicePaymentPlan)
         .where(eq(invoicePaymentPlan.invoiceId, invoice.id))
         .orderBy(invoicePaymentPlan.installment);
-      const allocations: Array<{ installment: number; amountCents: number }> = [];
       if (plan.length) {
         const stage = plan.find((row) => row.installment === parsed.data.installment);
         if (!stage) return { status: 422, body: error("INVALID_INSTALLMENT", "此發票沒有這個期數。") };
-        for (const row of plan.filter((item) => item.installment < stage.installment)) {
-          const [paid] = await tx
-            .select({ total: sql<number>`coalesce(sum(${payments.amountCents}), 0)::int` })
-            .from(payments)
-            .where(
-              and(
-                eq(payments.invoiceId, invoice.id),
-                eq(payments.installment, row.installment),
-                eq(payments.status, "valid"),
-              ),
-            );
-          if (Number(paid?.total ?? 0) < row.amountCents) {
-            return { status: 422, body: error("PRIOR_INSTALLMENT_UNPAID", "請先收足上一期款項。") };
-          }
-        }
-        const occupiedRows = await tx
-          .select({
-            installment: payments.installment,
-            total: sql<number>`coalesce(sum(${payments.amountCents}), 0)::int`,
-          })
+        const priorDueCents = plan
+          .filter((row) => row.installment < stage.installment)
+          .reduce((sum, row) => sum + row.amountCents, 0);
+        const [validTotal] = await tx
+          .select({ total: sql<number>`coalesce(sum(${payments.amountCents}), 0)::int` })
           .from(payments)
-          .where(
-            and(
-              eq(payments.invoiceId, invoice.id),
-              sql`${payments.status} in ('valid','pending')`,
-            ),
-          )
-          .groupBy(payments.installment);
-        const occupiedByStage = new Map(
-          occupiedRows.map((row) => [row.installment, Number(row.total)]),
-        );
-        let remaining = parsed.data.amountCents;
-        for (const row of plan.filter((item) => item.installment >= stage.installment)) {
-          const used = occupiedByStage.get(row.installment) ?? 0;
-          const capacity = Math.max(0, row.amountCents - used);
-          if (capacity === 0) continue;
-          const allocated = Math.min(capacity, remaining);
-          allocations.push({ installment: row.installment, amountCents: allocated });
-          remaining -= allocated;
-          if (remaining === 0) break;
+          .where(and(eq(payments.invoiceId, invoice.id), eq(payments.status, "valid")));
+        if (Number(validTotal?.total ?? 0) < priorDueCents) {
+          return { status: 422, body: error("PRIOR_INSTALLMENT_UNPAID", "請先收足上一期款項。") };
         }
-        if (remaining > 0) {
-          return { status: 422, body: error("PAYMENT_EXCEEDS_TOTAL", "付款金額超過發票尚可收金額。") };
-        }
-      } else {
-        allocations.push({
-          installment: parsed.data.installment,
-          amountCents: parsed.data.amountCents,
-        });
       }
       const [occupied] = await tx
         .select({ total: sql<number>`coalesce(sum(${payments.amountCents}), 0)::int` })
@@ -384,48 +344,47 @@ paymentsRoute.post(
         )
         .limit(1);
       if (!version) return { status: 409, body: error("INVOICE_VERSION_NOT_FOUND", "找不到發票版本。") };
-      const createdPayments = [];
-      for (let index = 0; index < allocations.length; index += 1) {
-        const allocation = allocations[index];
-        const [created] = await tx
-          .insert(payments)
-          .values({
-            invoiceId: invoice.id,
-            versionId: version.id,
-            installment: allocation.installment,
-            amountCents: allocation.amountCents,
-            method: parsed.data.method,
-            custody: parsed.data.custody,
-            cleared: parsed.data.confirm || parsed.data.cleared,
-            status: parsed.data.confirm ? "valid" : "pending",
-            paidAt: parsed.data.paidAt,
-            reference: parsed.data.reference,
-            notes: parsed.data.notes,
-            proofFileId: parsed.data.proofFileId,
-            createdBy: actor.id,
-            validatedBy: parsed.data.confirm ? actor.id : null,
-            validatedAt: parsed.data.confirm ? new Date() : null,
-            idempotencyKey: index === 0 ? idempotencyKey : null,
-            idempotencyHash: index === 0 ? idempotencyHash : null,
-          })
-          .onConflictDoNothing({ target: payments.idempotencyKey })
-          .returning();
-        if (!created) {
-          if (index === 0 && idempotencyKey) {
-            const [existing] = await tx
-              .select()
-              .from(payments)
-              .where(eq(payments.idempotencyKey, idempotencyKey))
-              .limit(1);
-            if (existing && existing.invoiceId === invoice.id && existing.idempotencyHash === idempotencyHash) {
-              return { status: 200, body: existing };
-            }
-          }
-          return { status: 409, body: error("IDEMPOTENCY_CONFLICT", "重複付款。") };
+      const [payment] = await tx
+        .insert(payments)
+        .values({
+          invoiceId: invoice.id,
+          versionId: version.id,
+          installment: parsed.data.installment,
+          amountCents: parsed.data.amountCents,
+          method: parsed.data.method,
+          custody: parsed.data.custody,
+          cleared: parsed.data.confirm || parsed.data.cleared,
+          status: parsed.data.confirm ? "valid" : "pending",
+          paidAt: parsed.data.paidAt,
+          reference: parsed.data.reference,
+          notes: parsed.data.notes,
+          proofFileId: parsed.data.proofFileId,
+          createdBy: actor.id,
+          validatedBy: parsed.data.confirm ? actor.id : null,
+          validatedAt: parsed.data.confirm ? new Date() : null,
+          idempotencyKey,
+          idempotencyHash,
+        })
+        .onConflictDoNothing({ target: payments.idempotencyKey })
+        .returning();
+      if (!payment && idempotencyKey) {
+        const [existing] = await tx
+          .select()
+          .from(payments)
+          .where(eq(payments.idempotencyKey, idempotencyKey))
+          .limit(1);
+        if (!existing) return { status: 409, body: error("IDEMPOTENCY_CONFLICT", "重複付款。") };
+        if (existing.invoiceId !== invoice.id) {
+          return { status: 409, body: error("IDEMPOTENCY_KEY_REUSED", "此 Idempotency-Key 已用於其他發票。") };
         }
-        createdPayments.push(created);
+        if (!existing.idempotencyHash) {
+          return { status: 409, body: error("IDEMPOTENCY_KEY_REUSED", "此 Idempotency-Key 為舊記錄，請使用新 key。") };
+        }
+        if (existing.idempotencyHash !== idempotencyHash) {
+          return { status: 409, body: error("IDEMPOTENCY_KEY_REUSED", "此 Idempotency-Key 已用於不同付款內容。") };
+        }
+        return { status: 200, body: existing };
       }
-      const payment = createdPayments[0];
       if (!payment) return { status: 409, body: error("PAYMENT_NOT_CREATED", "未能建立付款。") };
       if (parsed.data.confirm) {
         await applyValidPayment(tx, invoice.id, actor.id, c.get("requestId"));

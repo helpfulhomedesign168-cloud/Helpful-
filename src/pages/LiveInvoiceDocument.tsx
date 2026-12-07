@@ -6,6 +6,11 @@ import { apiRequest, ApiError, type InvoiceDetailData } from "../api/client";
 import { Button, Empty } from "../components/ui";
 import { money } from "../domain/types";
 
+function displayQuantity(value: string) {
+  const number = Number(value);
+  return Number.isFinite(number) ? String(number) : value;
+}
+
 function displayDate(value: string) {
   const [year, month, day] = value.slice(0, 10).split("-");
   return year ? `${day} / ${month} / ${year}` : "—";
@@ -59,7 +64,7 @@ export function LiveInvoiceDocument() {
               <tr key={line.id}>
                 <td>{index + 1}</td>
                 <td><strong>{line.name}</strong>{line.position && <small>{line.position}</small>}{line.notes && <small className="document-line-notes">{line.notes}</small>}{line.productStyleText && <small>{line.productStyleText}</small>}</td>
-                <td>{line.quantity} {line.unit}</td>
+                <td>{displayQuantity(line.quantity)} {line.unit}</td>
                 <td className="numeric">{money(line.unitPriceCents / 100)}</td>
                 <td className="numeric">{money(line.amountCents / 100)}</td>
               </tr>

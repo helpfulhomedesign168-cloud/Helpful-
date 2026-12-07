@@ -228,7 +228,7 @@ async function invoiceDetail(id: string) {
     .select()
     .from(payments)
     .where(eq(payments.invoiceId, id))
-    .orderBy(payments.installment);
+    .orderBy(payments.createdAt, payments.installment);
   const invoiceReceipts = await db
     .select({ id: receipts.id, paymentId: receipts.paymentId })
     .from(receipts)
@@ -236,28 +236,37 @@ async function invoiceDetail(id: string) {
     .where(eq(payments.invoiceId, id));
   const validPayments = invoicePayments.filter((payment) => payment.status === "valid");
   const pendingPayments = invoicePayments.filter((payment) => payment.status === "pending");
+  function allocatePayments(source: typeof validPayments) {
+    const amounts = new Map<number, number>();
+    const ids = new Map<number, string[]>();
+    for (const payment of source) {
+      let remaining = payment.amountCents;
+      for (const stage of plan) {
+        if (remaining <= 0) break;
+        const already = amounts.get(stage.installment) ?? 0;
+        const allocated = Math.min(Math.max(0, stage.amountCents - already), remaining);
+        if (allocated <= 0) continue;
+        amounts.set(stage.installment, already + allocated);
+        ids.set(stage.installment, [...(ids.get(stage.installment) ?? []), payment.id]);
+        remaining -= allocated;
+      }
+    }
+    return { amounts, ids };
+  }
+  const validAllocation = allocatePayments(validPayments);
+  const pendingAllocation = allocatePayments(pendingPayments);
   const installments = plan.map((stage, index) => {
     const priorPaid = plan.slice(0, index).every((prior) =>
-      validPayments
-        .filter((payment) => payment.installment === prior.installment)
-        .reduce((sum, payment) => sum + payment.amountCents, 0) >= prior.amountCents,
+      (validAllocation.amounts.get(prior.installment) ?? 0) >= prior.amountCents,
     );
-    const received = validPayments
-      .filter((payment) => payment.installment === stage.installment)
-      .reduce((sum, payment) => sum + payment.amountCents, 0);
-    const pending = pendingPayments
-      .filter((payment) => payment.installment === stage.installment)
-      .reduce((sum, payment) => sum + payment.amountCents, 0);
-    const paymentIds = validPayments
-      .filter((payment) => payment.installment === stage.installment)
-      .map((payment) => payment.id);
+    const received = validAllocation.amounts.get(stage.installment) ?? 0;
+    const pending = pendingAllocation.amounts.get(stage.installment) ?? 0;
+    const paymentIds = validAllocation.ids.get(stage.installment) ?? [];
     const receiptIds = invoiceReceipts
       .filter((receipt) => paymentIds.includes(receipt.paymentId))
       .map((receipt) => receipt.id);
-    const hasUnreceipted = validPayments.some(
-      (payment) =>
-        payment.installment === stage.installment &&
-        !invoiceReceipts.some((receipt) => receipt.paymentId === payment.id),
+    const hasUnreceipted = paymentIds.some(
+      (paymentId) => !invoiceReceipts.some((receipt) => receipt.paymentId === paymentId),
     );
     const status = !priorPaid
       ? "locked"
