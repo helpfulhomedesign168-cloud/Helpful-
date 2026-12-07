@@ -24,7 +24,7 @@ import {
 } from "lucide-react";
 import { getAttachmentBlob, useApp } from "../context";
 import { useAuth } from "../auth";
-import { apiRequest, apiUpload, type InvoiceDetailData } from "../api/client";
+import { apiRequest, apiUpload, ApiError, type InvoiceDetailData } from "../api/client";
 import { exportDirectInvoiceExcel } from "../exportDirectInvoiceExcel";
 import {
   Customer,
@@ -1108,6 +1108,31 @@ export function QuoteEditor() {
         id: profile.customer.id,
       }));
   }
+  async function saveCustomerAndContinue() {
+    if (customer.name.trim() && customer.phone.trim()) {
+      if (live && accessToken) {
+        try {
+          const body = JSON.stringify({
+            name: customer.name,
+            phone: customer.phone,
+            whatsapp: customer.whatsapp || undefined,
+            address: customer.address || undefined,
+            district: customer.district || undefined,
+          });
+          const saved = customer.id
+            ? await apiRequest<{ id: string }>(`/customers/${customer.id}`, accessToken, { method: "PATCH", body })
+            : await apiRequest<{ id: string }>("/customers", accessToken, { method: "POST", body });
+          setCustomer((current) => ({ ...current, id: saved.id }));
+        } catch (error) {
+          window.alert(error instanceof ApiError ? error.message : "客戶資料未能自動儲存，但仍可繼續開單。");
+        }
+      } else {
+        saveCustomerToModule();
+      }
+    }
+    setWizardStep(2);
+  }
+
   function saveInvoiceAmendment() {
     if (!existingInvoice) return;
     const updated = run(
@@ -1749,16 +1774,6 @@ export function QuoteEditor() {
                   <Button onClick={() => setCustomers(true)}>
                     選擇現有客戶
                   </Button>
-                  {directInvoice && (
-                    <Button
-                      disabled={
-                        !customer.name.trim() || !customer.phone.trim()
-                      }
-                      onClick={saveCustomerToModule}
-                    >
-                      儲存到客戶模組
-                    </Button>
-                  )}
                 </div>
               )
             }
@@ -2559,7 +2574,7 @@ export function QuoteEditor() {
             </Button>
           )}
           {wizardStep === 1 ? (
-            <Button variant="primary" onClick={() => setWizardStep(2)}>
+            <Button variant="primary" onClick={() => void saveCustomerAndContinue()}>
               下一步 <ArrowRight size={18} />
             </Button>
           ) : wizardStep === 2 && directInvoice ? (
