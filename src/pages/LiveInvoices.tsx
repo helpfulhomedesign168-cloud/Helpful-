@@ -356,7 +356,7 @@ export function LiveInvoiceDetail() {
   const totalRemainingCents = Math.max(0, invoice.totalCents - totalOccupiedCents);
   const paymentAmountCents = Math.round((Number(paymentAmount) || 0) * 100);
   const paymentOverTotal = paymentAmountCents > totalRemainingCents;
-  const paymentTone = percent >= 100 ? "complete" : percent >= 50 ? "half" : percent > 0 ? "started" : "empty";
+  const paymentTone = percent >= 100 ? "tone-complete" : percent >= 50 ? "tone-half" : percent > 0 ? "tone-started" : "tone-empty";
   const nextStage = invoice.paymentStatus?.installments.find(
     (stage) => stage.status !== "locked" && stage.amountCents > stage.receivedCents + stage.pendingCents,
   );

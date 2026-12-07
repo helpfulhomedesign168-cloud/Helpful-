@@ -12932,3 +12932,13 @@ textarea::placeholder {
 .payment-progress-fill.started { background: #f2c94c; }
 .payment-progress-fill.half { background: #f2994a; }
 .payment-progress-fill.complete { background: #35d26f; }
+
+/* Tone classes are namespaced: "empty" would collide with the global .empty state. */
+.payment-progress-track.tone-empty { background: #dedede; }
+.payment-progress-track.tone-started { background: #f8e7ae; }
+.payment-progress-track.tone-half { background: #f8d7b0; }
+.payment-progress-track.tone-complete { background: #ccefd9; }
+.payment-progress-fill.tone-empty { background: #cbd5e1; }
+.payment-progress-fill.tone-started { background: #f2c94c; }
+.payment-progress-fill.tone-half { background: #f2994a; }
+.payment-progress-fill.tone-complete { background: #35d26f; }
