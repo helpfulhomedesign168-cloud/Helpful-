@@ -36,6 +36,7 @@ const lineSchema = z.object({
   manualAmountCents: z.number().int().positive().optional(),
   manualAmountReason: z.string().trim().min(3).max(300).optional(),
   productStyleText: z.string().trim().max(500).optional(),
+  notes: z.string().trim().max(1000).optional(),
 });
 
 const paymentPlanRowSchema = z.object({
@@ -300,6 +301,7 @@ async function invoiceDetail(id: string) {
       priceAdjustmentCents: Number((line.metadata as Record<string, unknown> | null)?.priceAdjustmentCents ?? 0),
       priceAdjustmentReason: (line.metadata as Record<string, unknown> | null)?.manualAmountReason ?? null,
       productStyleText: line.productStyleText,
+      notes: (line.metadata as Record<string, unknown> | null)?.notes ?? null,
     })),
     paymentStatus: {
       validPaidCents,
@@ -622,12 +624,15 @@ invoicesRoute.post(
           amountCents: line.amountCents,
           sortOrder: index,
           productStyleText: line.productStyleText ?? null,
-          metadata: line._priceAdjustmentCents !== 0
+          metadata: line._priceAdjustmentCents !== 0 || line.notes?.trim()
             ? {
-                priceAdjustmentCents: line._priceAdjustmentCents,
-                manualAmountReason: line._manualReason,
-                computedAmountCents: line._computedAmountCents,
-                overriddenBy: actorId,
+                ...(line._priceAdjustmentCents !== 0 ? {
+                  priceAdjustmentCents: line._priceAdjustmentCents,
+                  manualAmountReason: line._manualReason,
+                  computedAmountCents: line._computedAmountCents,
+                  overriddenBy: actorId,
+                } : {}),
+                ...(line.notes?.trim() ? { notes: line.notes.trim() } : {}),
               }
             : null,
         })),
@@ -853,12 +858,15 @@ invoicesRoute.post(
           amountCents: line.amountCents,
           sortOrder: index,
           productStyleText: line.productStyleText ?? null,
-          metadata: line._priceAdjustmentCents !== 0
+          metadata: line._priceAdjustmentCents !== 0 || line.notes?.trim()
             ? {
-                priceAdjustmentCents: line._priceAdjustmentCents,
-                manualAmountReason: line._manualReason,
-                computedAmountCents: line._computedAmountCents,
-                overriddenBy: actorId,
+                ...(line._priceAdjustmentCents !== 0 ? {
+                  priceAdjustmentCents: line._priceAdjustmentCents,
+                  manualAmountReason: line._manualReason,
+                  computedAmountCents: line._computedAmountCents,
+                  overriddenBy: actorId,
+                } : {}),
+                ...(line.notes?.trim() ? { notes: line.notes.trim() } : {}),
               }
             : null,
         })),

@@ -1206,6 +1206,7 @@ export function QuoteEditor() {
             amountCents: amounts[index],
             manualAmountCents: line.manualAmountCents,
             manualAmountReason: line.manualReason,
+            notes: [line.itemSnapshot.details, line.notes].filter(Boolean).join(" · ") || undefined,
             productStyleText: line.productStyle
               ? `${line.productStyle.factoryName} · ${line.productStyle.seriesName} · ${line.productStyle.productCode}`
               : undefined,
@@ -1397,7 +1398,7 @@ export function QuoteEditor() {
       code: "FREE",
       name,
       category: "自由項目",
-      details: "手動輸入，不依天書價目",
+      details: "",
       unit: freeForm.unit.trim() || "項",
       price: amount / quantity,
       measure: "fixed",
@@ -2327,7 +2328,7 @@ export function QuoteEditor() {
                               : line.itemSnapshot.measure === "length"
                                 ? `${line.length} ${line.dimensionUnit}`
                                 : line.itemSnapshot.measure === "fixed"
-                                  ? "一式"
+                                  ? "1項"
                                   : `${line.quantity} ${line.itemSnapshot.unit}`;
                           return (
                             <tr key={line.id}>
@@ -2338,6 +2339,9 @@ export function QuoteEditor() {
                                   {line.position}
                                   {line.style ? " · " + line.style : ""}
                                 </small>
+                                {line.itemSnapshot.details && <small>{line.itemSnapshot.details}</small>}
+                                {line.notes && <small>{line.notes}</small>}
+                                {line.productStyle && <small>{line.productStyle.factoryName} · {line.productStyle.seriesName} · {line.productStyle.productCode}</small>}
                               </td>
                               <td>
                                 {range}
@@ -3190,7 +3194,7 @@ export function QuoteDetail() {
                             : l.itemSnapshot.measure === "length"
                               ? `${l.length} ${l.dimensionUnit}`
                               : l.itemSnapshot.measure === "fixed"
-                                ? "一式"
+                                ? "1項"
                                 : `${l.quantity} ${l.itemSnapshot.unit}`}
                           {(l.itemSnapshot.measure === "area" ||
                             l.itemSnapshot.measure === "length") && (

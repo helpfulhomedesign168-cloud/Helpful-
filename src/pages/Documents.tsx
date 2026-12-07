@@ -394,7 +394,7 @@ export function Documents() {
                           : l.itemSnapshot.measure === "length"
                             ? `${l.length} ${l.dimensionUnit}`
                             : l.itemSnapshot.measure === "fixed"
-                              ? "一式"
+                              ? "1項"
                               : `${l.quantity} ${l.itemSnapshot.unit}`}
                         {a?.minApplied && <small>按最低收費計算</small>}
                       </td>

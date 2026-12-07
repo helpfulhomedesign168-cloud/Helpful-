@@ -22,6 +22,7 @@ type StaffOption = { id: string; name: string; role: string };
 type ServiceOption = { id: string; code: string; name: string; category: string; unit: string; priceCents: number; metadata?: { details?: string; notes?: string } | null };
 
 type EditLine = {
+  notes?: string;
   productStyleText?: string | null;
   manualAmountCents?: number;
   manualReason?: string;
@@ -108,6 +109,7 @@ export function LiveInvoiceEdit() {
             unitPrice: String(line.unitPriceCents / 100),
             manualAmountCents: (line.priceAdjustmentCents ?? 0) !== 0 ? line.amountCents : undefined,
             manualReason: line.priceAdjustmentReason ?? undefined,
+            notes: line.notes ?? undefined,
           })),
         );
       })
@@ -253,6 +255,7 @@ export function LiveInvoiceEdit() {
               ),
               manualAmountCents: line.manualAmountCents,
               manualAmountReason: line.manualReason,
+              notes: line.notes || undefined,
             })),
             reason: reason.trim(),
           }),

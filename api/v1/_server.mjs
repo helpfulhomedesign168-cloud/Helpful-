@@ -36220,7 +36220,8 @@ var lineSchema = external_exports.object({
   amountOverrideReason: external_exports.string().trim().max(300).optional(),
   manualAmountCents: external_exports.number().int().positive().optional(),
   manualAmountReason: external_exports.string().trim().min(3).max(300).optional(),
-  productStyleText: external_exports.string().trim().max(500).optional()
+  productStyleText: external_exports.string().trim().max(500).optional(),
+  notes: external_exports.string().trim().max(1e3).optional()
 });
 var paymentPlanRowSchema = external_exports.object({
   label: external_exports.string().trim().min(1).max(60),
@@ -36413,7 +36414,8 @@ async function invoiceDetail(id) {
       amountCents: line2.amountCents,
       priceAdjustmentCents: Number(line2.metadata?.priceAdjustmentCents ?? 0),
       priceAdjustmentReason: line2.metadata?.manualAmountReason ?? null,
-      productStyleText: line2.productStyleText
+      productStyleText: line2.productStyleText,
+      notes: line2.metadata?.notes ?? null
     })),
     paymentStatus: {
       validPaidCents,
@@ -36669,11 +36671,14 @@ invoicesRoute.post(
             amountCents: line2.amountCents,
             sortOrder: index2,
             productStyleText: line2.productStyleText ?? null,
-            metadata: line2._priceAdjustmentCents !== 0 ? {
-              priceAdjustmentCents: line2._priceAdjustmentCents,
-              manualAmountReason: line2._manualReason,
-              computedAmountCents: line2._computedAmountCents,
-              overriddenBy: actorId
+            metadata: line2._priceAdjustmentCents !== 0 || line2.notes?.trim() ? {
+              ...line2._priceAdjustmentCents !== 0 ? {
+                priceAdjustmentCents: line2._priceAdjustmentCents,
+                manualAmountReason: line2._manualReason,
+                computedAmountCents: line2._computedAmountCents,
+                overriddenBy: actorId
+              } : {},
+              ...line2.notes?.trim() ? { notes: line2.notes.trim() } : {}
             } : null
           }))
         );
@@ -36853,11 +36858,14 @@ invoicesRoute.post(
           amountCents: line2.amountCents,
           sortOrder: index2,
           productStyleText: line2.productStyleText ?? null,
-          metadata: line2._priceAdjustmentCents !== 0 ? {
-            priceAdjustmentCents: line2._priceAdjustmentCents,
-            manualAmountReason: line2._manualReason,
-            computedAmountCents: line2._computedAmountCents,
-            overriddenBy: actorId
+          metadata: line2._priceAdjustmentCents !== 0 || line2.notes?.trim() ? {
+            ...line2._priceAdjustmentCents !== 0 ? {
+              priceAdjustmentCents: line2._priceAdjustmentCents,
+              manualAmountReason: line2._manualReason,
+              computedAmountCents: line2._computedAmountCents,
+              overriddenBy: actorId
+            } : {},
+            ...line2.notes?.trim() ? { notes: line2.notes.trim() } : {}
           } : null
         }))
       );

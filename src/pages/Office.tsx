@@ -2801,7 +2801,7 @@ function OrderPanel({ order }: { order: WorkOrder }) {
                         : line.itemSnapshot.measure === "length"
                           ? `${line.length} ${line.dimensionUnit}`
                           : line.itemSnapshot.measure === "fixed"
-                            ? "一式"
+                            ? "1項"
                             : `${line.quantity} ${line.itemSnapshot.unit}`}
                     </td>
                     <td>{resource?.name ?? "—"}</td>

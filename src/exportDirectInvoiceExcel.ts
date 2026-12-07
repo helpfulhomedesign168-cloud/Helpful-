@@ -30,7 +30,7 @@ const rangeText = (line: QuoteLine) => {
   if (service.measure === "area")
     return `${line.length} × ${line.width} ${line.dimensionUnit}`;
   if (service.measure === "length") return `${line.length} ${line.dimensionUnit}`;
-  if (service.measure === "fixed") return "一式";
+  if (service.measure === "fixed") return "1項";
   return `${line.quantity} ${service.unit}`;
 };
 

@@ -121,6 +121,7 @@ export type InvoiceDetailData = InvoiceSummary & {
     priceAdjustmentCents?: number;
     priceAdjustmentReason?: string | null;
     productStyleText?: string | null;
+    notes?: string | null;
   }[];
   version: { id: string; versionNo: number; reason: string | null; createdAt: string };
   paymentStatus?: {

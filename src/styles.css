@@ -13098,3 +13098,10 @@ textarea::placeholder {
 .payment-plan-row input[type="number"] { width: 110px; }
 .payment-plan-row span { color: #64748b; font-size: 13px; }
 .payment-plan-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; }
+
+.document-line-notes {
+  margin-top: 3px !important;
+  color: #5f6b7a !important;
+  font-size: inherit;
+  font-weight: 400;
+}

@@ -313,7 +313,7 @@ function DemoMunicipalOrderDetail() {
                           : line.itemSnapshot.measure === "length"
                             ? `${line.length} ${line.dimensionUnit}`
                             : line.itemSnapshot.measure === "fixed"
-                              ? "一式"
+                              ? "1項"
                               : `${line.quantity} ${line.itemSnapshot.unit}`;
                       return (
                         <tr key={line.id}>
