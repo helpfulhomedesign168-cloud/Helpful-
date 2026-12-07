@@ -27,6 +27,8 @@ const imageBase64 = (buffer: ArrayBuffer) => {
 };
 const rangeText = (line: QuoteLine) => {
   const service = line.itemSnapshot;
+  if (service.measure === "area" && ["清拆", "泥水"].includes(service.category))
+    return `${Number(line.quantity)} 平方呎`;
   if (service.measure === "area")
     return `${line.length} × ${line.width} ${line.dimensionUnit}`;
   if (service.measure === "length") return `${line.length} ${line.dimensionUnit}`;
