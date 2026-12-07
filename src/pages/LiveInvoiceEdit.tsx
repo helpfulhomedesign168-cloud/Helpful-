@@ -220,6 +220,7 @@ export function LiveInvoiceEdit() {
             team: team || null,
             isAdditional,
             categories,
+            paymentPlan: invoice.paymentStatus?.installments?.map((stage) => ({ label: stage.label, percentage: stage.percentage })),
             expectedVersion: invoice.currentVersion,
             discountRate: Number(invoice.discountRate ?? 1),
             grant: categories.includes("grant-80k")
