@@ -13004,3 +13004,11 @@ textarea::placeholder {
 .invoice-print-large .quotation-footer {
   font-size: 14px;
 }
+
+/* /documents/* must remain printable even though the handoff preview hides all other print content. */
+@media print {
+  .document-page,
+  .document-page * {
+    visibility: visible;
+  }
+}
