@@ -1227,7 +1227,7 @@ export function QuoteEditor() {
           lines: lines.map((line, index) => ({
             name: line.itemSnapshot.name,
             position: line.position,
-            quantity: line.quantity,
+            quantity: pricing.lineAmounts.find((amount) => amount.id === line.id)?.billedQty ?? line.quantity,
             unit: line.itemSnapshot.unit,
             unitPriceCents: Math.round(line.itemSnapshot.price * 100),
             amountCents: amounts[index],

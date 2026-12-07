@@ -108,7 +108,7 @@ export function LiveInvoiceEdit() {
             name: line.name,
             position: line.position ?? "",
             productStyleText: line.productStyleText ?? null,
-            quantity: line.quantity,
+            quantity: String(Number(line.quantity)),
             unit: line.unit,
             unitPrice: String(line.unitPriceCents / 100),
             manualAmountCents: (line.priceAdjustmentCents ?? 0) !== 0 ? line.amountCents : undefined,
