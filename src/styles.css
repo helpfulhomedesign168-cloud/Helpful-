@@ -12788,3 +12788,139 @@ textarea::placeholder {
     padding: 16px;
   }
 }
+
+/* Collection timeline on invoice detail */
+.payment-section-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.payment-progress {
+  margin: 12px 0 6px;
+}
+.payment-progress-track {
+  height: 22px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #dedede;
+}
+.payment-progress-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #35d26f;
+  transition: width 240ms ease;
+}
+.payment-stage-markers {
+  position: relative;
+  height: 82px;
+  margin-top: 6px;
+}
+.payment-stage-marker {
+  position: absolute;
+  top: 0;
+  width: max-content;
+  max-width: 220px;
+  transform: translateX(-50%);
+  text-align: center;
+  white-space: normal;
+}
+.payment-stage-marker.last {
+  transform: translateX(-100%);
+  text-align: right;
+}
+.payment-stage-tick {
+  display: block;
+  width: 1px;
+  height: 18px;
+  margin: 0 auto 8px;
+  background: #313642;
+}
+.payment-stage-name {
+  display: block;
+  color: #30353d;
+  font-size: 13px;
+  line-height: 1.35;
+}
+.payment-stage-name strong {
+  color: #111827;
+}
+.payment-stage-state {
+  display: inline-flex;
+  margin-top: 5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #eef3f9;
+  color: #61708a;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.payment-stage-state.done {
+  background: #e4f4ff;
+  color: #286b9e;
+}
+.payment-ledger-list {
+  margin-top: 12px;
+  border-top: 1px solid #eef1f5;
+}
+.payment-ledger-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 16px 18px;
+  border-bottom: 1px solid #eef1f5;
+  background: #fafafa;
+}
+.payment-ledger-row:last-child {
+  border-bottom: 0;
+  border-radius: 0 0 10px 10px;
+}
+.payment-ledger-main {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  min-width: 0;
+}
+.payment-ledger-main > strong {
+  color: #0f172a;
+  font-size: 24px;
+}
+.payment-ledger-main > small {
+  flex-basis: 100%;
+  color: #667085;
+  font-size: 13px;
+}
+.payment-ledger-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-shrink: 0;
+}
+.payment-proof-thumb {
+  display: block;
+  width: 58px;
+  height: 72px;
+  overflow: hidden;
+  border: 1px solid #d9dee8;
+  border-radius: 4px;
+  background: #fff;
+}
+.payment-proof-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+@media (max-width: 700px) {
+  .payment-ledger-row {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .payment-stage-marker {
+    max-width: 150px;
+  }
+  .payment-stage-name {
+    font-size: 11px;
+  }
+}

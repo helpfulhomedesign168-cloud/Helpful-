@@ -356,6 +356,19 @@ export function LiveInvoiceDetail() {
   const totalRemainingCents = Math.max(0, invoice.totalCents - totalOccupiedCents);
   const paymentAmountCents = Math.round((Number(paymentAmount) || 0) * 100);
   const paymentOverTotal = paymentAmountCents > totalRemainingCents;
+  const nextStage = invoice.paymentStatus?.installments.find(
+    (stage) => stage.status !== "locked" && stage.amountCents > stage.receivedCents + stage.pendingCents,
+  );
+  function openPayment(stage: { installment: number; amountCents: number; receivedCents: number; pendingCents: number }) {
+    setPaymentStage(stage.installment);
+    setPaymentAmount(String(Math.max(0, stage.amountCents - stage.receivedCents - stage.pendingCents) / 100));
+    setPaymentDate(todayLocal());
+    setProofFileId("");
+    setProofName("");
+    setPaymentNotice("");
+    setPaymentOpen(true);
+  }
+
   return (
     <>
       <div className="page-head">
@@ -415,24 +428,45 @@ export function LiveInvoiceDetail() {
             </tbody>
           </table>
         </div>
-        {canViewPayments && <Section title="收款狀況及收據" action={<Badge strong={invoice.paymentStatus?.completed}>{invoice.paymentStatus?.completed ? "已收清" : "收款進行中"}</Badge>}>
+        {canViewPayments && <Section title="收款狀況及收據" action={
+          <div className="payment-section-actions">
+            <CategoryChips categories={invoice.categories as never} />
+            {["invoice_clerk", "admin"].includes(user?.role ?? "") && nextStage && <Button onClick={() => openPayment(nextStage)}><Plus size={18} /> 登記收款</Button>}
+          </div>
+        }>
           <p className="muted">每筆付款先核對為有效款，之後可獨立發出收據；付款證明只在開單／會計工作區可見。</p>
           {paymentNotice && <p className="muted">{paymentNotice}</p>}
-          <div className="installment-list">
-            {(invoice.paymentStatus?.installments ?? []).map((stage) => {
-              const stagePayments = payments.filter((payment) => payment.installment === stage.installment);
-              const remaining = Math.max(0, stage.amountCents - stage.receivedCents - stage.pendingCents);
-              const canAdd = ["invoice_clerk", "admin"].includes(user?.role ?? "") && stage.status !== "locked" && remaining > 0;
-              const statusLabel = stage.status === "locked" ? "待前一期收足" : stage.status === "under_review" ? "待核對" : stage.status === "ready_receipt" ? "可發收據" : stage.status === "receipted" ? "已收妥" : "待收款";
-              return (
-                <article className="installment-card" key={stage.installment}>
-                  <header><div><span>第{stage.installment}期 · {stage.percentage}%</span><h3>{stage.label}</h3></div><Badge strong={stage.status === "receipted" || stage.status === "ready_receipt"}>{statusLabel}</Badge></header>
-                  <div className="installment-amounts"><div><span>本期應收</span><strong>{money(stage.amountCents / 100)}</strong></div><div><span>已核</span><strong>{money(stage.receivedCents / 100)}</strong></div><div><span>累計至本期</span><strong>{money(stage.cumulativeCents / 100)}</strong></div></div>
-                  {stagePayments.length ? <div className="payment-ledger">{stagePayments.map((payment) => <div className="payment-row" key={payment.id}><div><strong>{money(payment.amountCents / 100)}</strong><small>{payment.paidAt} · {METHOD_NAMES[payment.method as keyof typeof METHOD_NAMES] || payment.method} · {payment.reference || "未填參考"}</small></div><div className="table-actions"><Badge strong={payment.status === "valid"}>{payment.status === "valid" ? "已核" : payment.status === "pending" ? "待核對" : "已退回"}</Badge>{payment.proofUrl && <a className="text-button" href={payment.proofUrl} target="_blank" rel="noreferrer">付款證明</a>}{canIssueReceipt && payment.status === "valid" && !receipts[payment.id] && <Button variant="ghost" onClick={() => issueReceipt(payment.id)}>出收據</Button>}{receipts[payment.id] && <Button variant="ghost" onClick={() => nav(`/documents/receipt/${receipts[payment.id].id}`)}>{receipts[payment.id].number} · 查看收據</Button>}</div></div>)}</div> : <p className="muted">尚未登記此期款。</p>}
-                  {canAdd && <Button className="installment-add" variant="primary" onClick={() => { setPaymentStage(stage.installment); setPaymentAmount(String(remaining / 100)); setPaymentDate(todayLocal()); setProofFileId(""); setProofName(""); setPaymentNotice(""); setPaymentOpen(true); }}><Plus size={20} /> 登記第{stage.installment}期款</Button>}
-                </article>
-              );
-            })}
+          <div className="payment-progress">
+            <div className="payment-progress-track" role="progressbar" aria-valuenow={Math.min(100, percent)} aria-valuemin={0} aria-valuemax={100}>
+              <span className="payment-progress-fill" style={{ width: `${Math.min(100, percent)}%` }} />
+            </div>
+            <div className="payment-stage-markers">
+              {(invoice.paymentStatus?.installments ?? []).map((stage, index, all) => {
+                const left = invoice.totalCents ? (stage.cumulativeCents / invoice.totalCents) * 100 : 0;
+                const status = stage.status === "locked" ? "待前一期" : stage.status === "under_review" ? "待核對" : stage.status === "ready_receipt" ? "可發收據" : stage.status === "receipted" ? "已達成" : "待收款";
+                return <div className={`payment-stage-marker ${index === all.length - 1 ? "last" : ""}`} key={stage.installment} style={{ left: `${left}%` }}>
+                  <span className="payment-stage-tick" />
+                  <span className="payment-stage-name">第{stage.installment}期 {stage.label} <strong>{stage.percentage}%</strong></span>
+                  <span className={`payment-stage-state ${stage.status === "receipted" ? "done" : ""}`}>{status}</span>
+                </div>;
+              })}
+            </div>
+          </div>
+          <div className="payment-ledger-list">
+            {payments.length === 0 ? <p className="muted">尚未登記任何收款。</p> : payments.map((payment) => (
+              <div className="payment-ledger-row" key={payment.id}>
+                <div className="payment-ledger-main">
+                  <strong>{money(payment.amountCents / 100)}</strong>
+                  <Badge strong={payment.status === "valid"}>{payment.status === "valid" ? "已核" : payment.status === "pending" ? "待核對" : "已退回"}</Badge>
+                  <small>第{payment.installment}期 · {payment.paidAt} · {METHOD_NAMES[payment.method as keyof typeof METHOD_NAMES] || payment.method} · {payment.reference || "未填參考"}</small>
+                </div>
+                <div className="payment-ledger-actions">
+                  {payment.proofUrl && <a className="payment-proof-thumb" href={payment.proofUrl} target="_blank" rel="noreferrer" aria-label="查看付款證明"><img src={payment.proofUrl} alt="付款證明" /></a>}
+                  {canIssueReceipt && payment.status === "valid" && !receipts[payment.id] && <Button variant="ghost" onClick={() => issueReceipt(payment.id)}>出收據</Button>}
+                  {receipts[payment.id] && <Button variant="ghost" onClick={() => nav(`/documents/receipt/${receipts[payment.id].id}`)}>{receipts[payment.id].number} · 查看收據</Button>}
+                </div>
+              </div>
+            ))}
           </div>
         </Section>}
         {refundOpen && (
