@@ -1364,7 +1364,8 @@ export function QuoteEditor() {
         position: "",
         length: 0,
         width: 0,
-        dimensionUnit: "呎" as const,
+        height: 0,
+        dimensionUnit: "寸" as const,
         quantity: 1,
         style: "",
         notes: "等待工程部報價",
@@ -1432,7 +1433,8 @@ export function QuoteEditor() {
         position: s.scope ?? "",
         length: 0,
         width: 0,
-        dimensionUnit: "呎",
+        height: 0,
+        dimensionUnit: "寸",
         quantity: 1,
         style: s.allowPending ? "待選" : "",
         notes: "",
@@ -1472,7 +1474,8 @@ export function QuoteEditor() {
       position: "",
       length: 0,
       width: 0,
-      dimensionUnit: "呎",
+      height: 0,
+      dimensionUnit: "寸",
       quantity,
       style: "",
       notes: freeForm.notes.trim(),
@@ -1500,6 +1503,7 @@ export function QuoteEditor() {
       dimensionUnit: unit,
       length: line.length ? roundDimension(line.length * factor) : 0,
       width: line.width ? roundDimension(line.width * factor) : 0,
+      height: line.height ? roundDimension(line.height * factor) : 0,
     });
   }
   const linkedSource = linkedPrompt
@@ -1525,7 +1529,8 @@ export function QuoteEditor() {
         position: service.scope ?? "",
         length: 0,
         width: 0,
-        dimensionUnit: "呎" as const,
+        height: 0,
+        dimensionUnit: "寸" as const,
         quantity: 1,
         style: service.allowPending ? "待選" : "",
         notes: "",
@@ -1889,47 +1894,22 @@ export function QuoteEditor() {
                       <div className={`form-grid line-inputs ${directInvoice ? "direct-line-inputs" : ""}`}>
                         {s.measure === "area" || s.measure === "length" ? (
                           <>
-                            <Field
-                              label={
-                                s.measure === "area" ? "闊度" : "長度／尺數"
-                              }
-                              required
-                            >
-                              <input
-                                type="number"
-                                min="0"
-                                step="0.01"
-                                value={l.length || ""}
-                                onChange={(e) =>
-                                  update(i, { length: Number(e.target.value) })
-                                }
-                              />
-                            </Field>
-                            {s.measure === "area" && (
-                              <Field label="高度" required>
-                                <input
-                                  type="number"
-                                  min="0"
-                                  step="0.01"
-                                  value={l.width || ""}
-                                  onChange={(e) =>
-                                    update(i, { width: Number(e.target.value) })
-                                  }
-                                />
-                              </Field>
+                            {s.measure === "area" && ["清拆", "泥水"].includes(s.category) ? (
+                              <>
+                                <Field label="長度" required><input type="number" min="0" step="0.01" value={l.length || ""} onChange={(e) => update(i, { length: Number(e.target.value) })} /></Field>
+                                <Field label="闊度" required><input type="number" min="0" step="0.01" value={l.width || ""} onChange={(e) => update(i, { width: Number(e.target.value) })} /></Field>
+                                <Field label="高度" required><input type="number" min="0" step="0.01" value={l.height || ""} onChange={(e) => update(i, { height: Number(e.target.value) })} /></Field>
+                              </>
+                            ) : (
+                              <>
+                                <Field label={s.measure === "area" ? "闊度" : "長度／尺數"} required><input type="number" min="0" step="0.01" value={l.length || ""} onChange={(e) => update(i, { length: Number(e.target.value) })} /></Field>
+                                {s.measure === "area" && <Field label="高度" required><input type="number" min="0" step="0.01" value={l.width || ""} onChange={(e) => update(i, { width: Number(e.target.value) })} /></Field>}
+                              </>
                             )}
                             <Field label="單位">
-                              <select
-                                value={l.dimensionUnit}
-                                onChange={(event) =>
-                                  changeDimensionUnit(
-                                    i,
-                                    event.target.value as "呎" | "寸",
-                                  )
-                                }
-                              >
+                              <select value={l.dimensionUnit} onChange={(event) => changeDimensionUnit(i, event.target.value as "呎" | "寸")}>
                                 <option value="呎">呎</option>
-                                <option value="寸">寸</option>
+                                <option value="寸">吋</option>
                               </select>
                             </Field>
                           </>
@@ -1987,7 +1967,9 @@ export function QuoteEditor() {
                       {s.measure === "area" || s.measure === "length" ? (
                         <div className="measurement-conversion">
                           {s.measure === "area"
-                            ? `闊度 ${l.length || 0} × 高度 ${l.width || 0} ${l.dimensionUnit} = ${roundDimension(feetNumber(l.length, l.dimensionUnit))} × ${roundDimension(feetNumber(l.width, l.dimensionUnit))} ${s.unit}`
+                            ? (["清拆", "泥水"].includes(s.category)
+                              ? `長度 ${l.length || 0} × 闊度 ${l.width || 0} × 高度 ${l.height || 0} ${l.dimensionUnit} = ${roundDimension(feetNumber(l.length, l.dimensionUnit))} × ${roundDimension(feetNumber(l.width, l.dimensionUnit))} ${s.unit}（高度作記錄）`
+                              : `闊度 ${l.length || 0} × 高度 ${l.width || 0} ${l.dimensionUnit} = ${roundDimension(feetNumber(l.length, l.dimensionUnit))} × ${roundDimension(feetNumber(l.width, l.dimensionUnit))} ${s.unit}`)
                             : `輸入 ${l.length || 0} ${l.dimensionUnit} = ${roundDimension(feetNumber(l.length, l.dimensionUnit))} ${s.unit}`}
                           {a?.billedQty
                             ? ` · 計費 ${a.billedQty} ${s.unit}`

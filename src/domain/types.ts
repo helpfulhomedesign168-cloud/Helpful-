@@ -162,6 +162,7 @@ export interface QuoteLine {
   position: string;
   length: number;
   width: number;
+  height?: number;
   dimensionUnit: "呎" | "寸";
   quantity: number;
   style: string;
