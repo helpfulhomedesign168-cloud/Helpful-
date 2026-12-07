@@ -48,6 +48,8 @@ export function LiveInvoiceEdit() {
   const [staffOptions, setStaffOptions] = useState<StaffOption[]>([]);
   const [services, setServices] = useState<ServiceOption[]>([]);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [freeLineOpen, setFreeLineOpen] = useState(false);
+  const [freeForm, setFreeForm] = useState({ name: "", quantity: "1", unit: "項", price: "" });
   const [serviceSearch, setServiceSearch] = useState("");
   const [serviceCategory, setServiceCategory] = useState("全部");
   const [manualLineIndex, setManualLineIndex] = useState<number | null>(null);
@@ -171,6 +173,26 @@ export function LiveInvoiceEdit() {
     setPickerOpen(false);
     setServiceSearch("");
     setServiceCategory("全部");
+  }
+
+  function addFreeLine() {
+    const name = freeForm.name.trim();
+    const quantity = Number(freeForm.quantity) || 1;
+    const amount = Number(freeForm.price) || 0;
+    if (!name || quantity <= 0 || amount <= 0) return;
+    setLines((current) => [...current, {
+      key: crypto.randomUUID(),
+      name,
+      position: "",
+      quantity: String(quantity),
+      unit: freeForm.unit.trim() || "項",
+      unitPrice: String(amount / quantity),
+      manualAmountCents: Math.round(amount * 100),
+      manualReason: "自由項目",
+      productStyleText: null,
+    }]);
+    setFreeForm({ name: "", quantity: "1", unit: "項", price: "" });
+    setFreeLineOpen(false);
   }
 
   async function save(event: React.FormEvent) {
@@ -340,6 +362,10 @@ export function LiveInvoiceEdit() {
         )}
         {pickerOpen && (
           <Dialog wide title="新增工程項目" onClose={() => setPickerOpen(false)}>
+            <div className="service-free-entry">
+              <div><strong>天書搵唔到？</strong><small>可以直接輸入工程描述及成交價，天書只作參考。</small></div>
+              <Button type="button" onClick={() => { setPickerOpen(false); setFreeLineOpen(true); }}>自由輸入項目</Button>
+            </div>
             <input aria-label="搜尋工程名稱" value={serviceSearch} onChange={(e) => setServiceSearch(e.target.value)} placeholder="搜尋工程名稱" />
             <div className="category-chips service-picker-chips">
               {serviceCategories.map((category) => <button type="button" key={category} className={serviceCategory === category ? "selected" : ""} onClick={() => setServiceCategory(category)}>{category}</button>)}
@@ -350,6 +376,21 @@ export function LiveInvoiceEdit() {
                 <span className="numeric">{money(service.priceCents / 100)}<small>／{service.unit}</small></span>
               </button>)}
               {filteredServices.length === 0 && <p className="muted">找不到工程項目。</p>}
+            </div>
+          </Dialog>
+        )}
+        {freeLineOpen && (
+          <Dialog title="自由輸入工程項目" onClose={() => setFreeLineOpen(false)}>
+            <p className="dialog-intro">不一定要對應天書項目；直接按手寫單輸入成交價。</p>
+            <Field label="工程描述" required><input value={freeForm.name} onChange={(e) => setFreeForm({ ...freeForm, name: e.target.value })} placeholder="例如：廚房加造吊櫃連石英石" autoFocus /></Field>
+            <div className="form-grid three">
+              <Field label="數量" required><input type="number" min="0.01" step="0.01" value={freeForm.quantity} onChange={(e) => setFreeForm({ ...freeForm, quantity: e.target.value })} /></Field>
+              <Field label="單位" required><input value={freeForm.unit} onChange={(e) => setFreeForm({ ...freeForm, unit: e.target.value })} /></Field>
+              <Field label="成交價（整項總額）" required><input type="number" min="0.01" step="0.01" value={freeForm.price} onChange={(e) => setFreeForm({ ...freeForm, price: e.target.value })} /></Field>
+            </div>
+            <div className="dialog-actions">
+              <Button type="button" onClick={() => setFreeLineOpen(false)}>取消</Button>
+              <Button type="button" variant="primary" disabled={!freeForm.name.trim() || Number(freeForm.price) <= 0 || Number(freeForm.quantity) <= 0} onClick={addFreeLine}>加入項目</Button>
             </div>
           </Dialog>
         )}
