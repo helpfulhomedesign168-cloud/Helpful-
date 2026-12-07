@@ -219,7 +219,7 @@ export async function exportDirectInvoiceExcel(input: Input) {
   row += 1;
   const bank = merge(row, 1, 5);
   bank.value =
-    "客戶入帳戶口  HELPFUL HOME DESIGN LIMITED      中國銀行 012 866 2028 1718      匯豐銀行 004 521 363952 838      富邦銀行 128 865 02105259";
+    "客戶入帳戶口  HELPFUL HOME DESIGN LIMITED      富邦銀行 128 865 02105259";
   bank.font = { name: "Noto Sans TC", size: 8, color: { argb: "FF475467" } };
   bank.alignment = { wrapText: true };
   bank.border = { top: border.top };
