@@ -12759,3 +12759,4 @@ textarea::placeholder {
 }
 .payment-stage-limit strong { color: #1e293b; }
 .payment-stage-limit .form-error { display: inline; margin: 0; }
+.payment-stage-divider { color: #cbd5e1; }
