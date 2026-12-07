@@ -1916,7 +1916,7 @@ export function QuoteEditor() {
                             : ""}
                         </div>
                       ) : null}
-                      {s.needsProductStyle !== false && (
+                      {s.category === "產品" && (
                       <div className="quote-product-style">
                         <span className="field-label">產品款式</span>
                         {l.productStyle ? (
