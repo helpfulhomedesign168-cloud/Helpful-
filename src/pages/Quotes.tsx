@@ -1972,17 +1972,6 @@ export function QuoteEditor() {
                 })}
               </div>
             )}
-            {lines.length > 0 && !directInvoice && (
-              <div className="quote-add-bottom">
-                <Button
-                  aria-label="新增工程項目"
-                  onClick={() => setPicker(true)}
-                >
-                  <Plus size={20} />
-                  新增工程
-                </Button>
-              </div>
-            )}
             {wizard && (
               <div className="quote-step2-summary">
                 {!directInvoice && (
@@ -2036,6 +2025,17 @@ export function QuoteEditor() {
                   <span>成交金額</span>
                   <strong>{money(effectiveTotalCents / 100)}</strong>
                 </div>
+              </div>
+            )}
+            {lines.length > 0 && (
+              <div className="quote-add-bottom">
+                <Button
+                  aria-label="新增工程項目"
+                  onClick={() => setPicker(true)}
+                >
+                  <Plus size={20} />
+                  新增工程
+                </Button>
               </div>
             )}
           </Section>
