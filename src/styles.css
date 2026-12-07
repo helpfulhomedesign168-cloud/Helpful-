@@ -13107,3 +13107,16 @@ textarea::placeholder {
 }
 
 .free-note-field { grid-column: 1 / -1; }
+
+/* Slightly larger invoice line notes/details. */
+.direct-invoice-document .document-table small {
+  font-size: 13px;
+  line-height: 1.5;
+}
+.invoice-detail-panel .live-work-table small {
+  font-size: 12px;
+  line-height: 1.5;
+}
+.invoice-print-large .document-table small {
+  font-size: 22px;
+}
