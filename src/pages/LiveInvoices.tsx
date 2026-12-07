@@ -356,6 +356,7 @@ export function LiveInvoiceDetail() {
   const totalRemainingCents = Math.max(0, invoice.totalCents - totalOccupiedCents);
   const paymentAmountCents = Math.round((Number(paymentAmount) || 0) * 100);
   const paymentOverTotal = paymentAmountCents > totalRemainingCents;
+  const paymentTone = percent >= 100 ? "complete" : percent >= 50 ? "half" : percent > 0 ? "started" : "empty";
   const nextStage = invoice.paymentStatus?.installments.find(
     (stage) => stage.status !== "locked" && stage.amountCents > stage.receivedCents + stage.pendingCents,
   );
@@ -437,8 +438,8 @@ export function LiveInvoiceDetail() {
           <p className="muted">每筆付款先核對為有效款，之後可獨立發出收據；付款證明只在開單／會計工作區可見。</p>
           {paymentNotice && <p className="muted">{paymentNotice}</p>}
           <div className="payment-progress">
-            <div className="payment-progress-track" role="progressbar" aria-valuenow={Math.min(100, percent)} aria-valuemin={0} aria-valuemax={100}>
-              <span className="payment-progress-fill" style={{ width: `${Math.min(100, percent)}%` }} />
+            <div className={`payment-progress-track ${paymentTone}`} role="progressbar" aria-valuenow={Math.min(100, percent)} aria-valuemin={0} aria-valuemax={100}>
+              <span className={`payment-progress-fill ${paymentTone}`} style={{ width: `${Math.min(100, percent)}%` }} />
             </div>
             <div className="payment-stage-markers">
               {(invoice.paymentStatus?.installments ?? []).map((stage, index, all) => {

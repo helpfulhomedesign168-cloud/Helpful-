@@ -12924,3 +12924,11 @@ textarea::placeholder {
     font-size: 11px;
   }
 }
+
+/* Payment progress colour by collection state. */
+.payment-progress-track.started { background: #f8e7ae; }
+.payment-progress-track.half { background: #f8d7b0; }
+.payment-progress-track.complete { background: #ccefd9; }
+.payment-progress-fill.started { background: #f2c94c; }
+.payment-progress-fill.half { background: #f2994a; }
+.payment-progress-fill.complete { background: #35d26f; }
