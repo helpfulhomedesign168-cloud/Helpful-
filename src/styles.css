@@ -12983,24 +12983,24 @@ textarea::placeholder {
   font-size: 21px;
 }
 .invoice-print-large .document-totals > div {
-  font-size: 24px;
+  font-size: 18px;
 }
 .invoice-print-large .document-totals .total {
-  font-size: 31.5px;
+  font-size: 26px;
 }
 .invoice-print-large .quotation-bank > div {
-  font-size: 13.5px;
+  font-size: 12px;
 }
 .invoice-print-large .document-terms h3 {
-  font-size: 25.5px;
+  font-size: 20px;
 }
 .invoice-print-large .document-terms p {
-  font-size: 22.5px;
-  line-height: 1.55;
+  font-size: 16px;
+  line-height: 1.6;
 }
 .invoice-print-large .document-sign {
-  font-size: 24px;
+  font-size: 18px;
 }
 .invoice-print-large .quotation-footer {
-  font-size: 19.5px;
+  font-size: 14px;
 }
