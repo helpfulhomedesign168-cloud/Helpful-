@@ -28,3 +28,10 @@ User requested a clean system after real-order testing.
 ```text
 backups/helpful-full-reset-2026-12-07T07-40-01-799Z.json
 ```
+
+## Second reset (same day)
+
+```text
+backup: backups/helpful-full-reset-2026-12-07T08-47-50-533Z.json
+customers / invoices / payments / orders / files / audits / sequences: 0
+```
