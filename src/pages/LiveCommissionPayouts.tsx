@@ -20,6 +20,7 @@ export function LiveCommissionPayouts() {
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState("");
   const canManage = ["admin", "finance_supervisor"].includes(user?.role ?? "");
+  const hasActiveBatch = rows.some((row) => row.period === month && row.basis === basis && ["draft", "approved", "paid"].includes(row.status));
 
   async function load() {
     try { setRows(await apiRequest<Payout[]>("/commission-payouts", accessToken)); }
@@ -56,7 +57,7 @@ export function LiveCommissionPayouts() {
         <div className="business-order-toolbar commission-payout-toolbar">
           <label className="business-order-field">月份<input type="month" value={month} onChange={(e) => setMonth(e.target.value)} /></label>
           <label className="business-order-field">基準<select value={basis} onChange={(e) => setBasis(e.target.value as "invoice" | "collected")}><option value="invoice">Invoice（Accrual）</option><option value="collected">Collected（Cash）</option></select></label>
-          {canManage && <Button variant="primary" onClick={() => void create()} disabled={busy === "create"}>{busy === "create" ? "建立中…" : "建立批次"}</Button>}
+          {canManage && <Button variant="primary" onClick={() => void create()} disabled={busy === "create" || hasActiveBatch}>{busy === "create" ? "建立中…" : hasActiveBatch ? "已有批次" : "建立批次"}</Button>}
         </div>
         {error && <p className="commission-flash error">{error}</p>}
         {notice && <p className="commission-flash success">{notice}</p>}

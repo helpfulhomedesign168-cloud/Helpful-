@@ -13323,7 +13323,8 @@ textarea::placeholder {
 
 
 .commission-payout-toolbar .business-order-field select {
-  min-width: 190px;
+  min-width: 230px;
+  width: 230px;
 }
 .commission-flash {
   margin: 12px 18px;
