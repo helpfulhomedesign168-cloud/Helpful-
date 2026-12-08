@@ -64,7 +64,7 @@ export function LiveCashflow() {
           </section>
           <section className="list-panel accounting-jobs">
             <div className="accounting-section-head"><div><h2>按保管人</h2><p>現金收入拆分</p></div></div>
-            <div className="table-scroll"><table className="accounting-job-table"><thead><tr><th>保管人</th><th className="numeric">現金收入</th></tr></thead><tbody>{data.byCustody.map((row) => <tr key={row.custody}><td>{row.custody === "sales" ? "Sales 保管" : "公司"}</td><td className="numeric">{money(row.cashInCents / 100)}</td></tr>)}</tbody></table></div>
+            <div className="table-scroll"><table className="report-table"><thead><tr><th>保管人</th><th className="numeric">現金收入</th></tr></thead><tbody>{data.byCustody.map((row) => <tr key={row.custody}><td>{row.custody === "sales" ? "Sales 保管" : "公司"}</td><td className="numeric">{money(row.cashInCents / 100)}</td></tr>)}</tbody></table></div>
           </section>
         </>
       )}
