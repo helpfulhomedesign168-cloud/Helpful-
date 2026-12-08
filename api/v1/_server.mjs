@@ -39207,6 +39207,8 @@ reportsRoute.get(
       createdByName: createdByUser.name,
       completedByName: completedByUser.name
     }).from(cancellationCases).innerJoin(invoices, eq(cancellationCases.invoiceId, invoices.id)).leftJoin(customers, eq(invoices.customerId, customers.id)).leftJoin(createdByUser, eq(cancellationCases.createdBy, createdByUser.id)).leftJoin(completedByUser, eq(cancellationCases.completedBy, completedByUser.id)).where(and(...conditions)).orderBy(desc(cancellationCases.completedAt), desc(cancellationCases.createdAt));
+    const completedRows = rows.filter((row) => row.status === "completed");
+    const pendingRows = rows.filter((row) => row.status !== "completed");
     return c2.json({
       from: range.from,
       to: range.to,
@@ -39214,7 +39216,11 @@ reportsRoute.get(
       summary: {
         count: rows.length,
         refundAmountCents: rows.reduce((sum, row) => sum + row.refundAmountCents, 0),
-        deductionsCents: rows.reduce((sum, row) => sum + row.deductionsCents, 0)
+        deductionsCents: rows.reduce((sum, row) => sum + row.deductionsCents, 0),
+        completedCount: completedRows.length,
+        completedRefundAmountCents: completedRows.reduce((sum, row) => sum + row.refundAmountCents, 0),
+        pendingCount: pendingRows.length,
+        pendingRefundAmountCents: pendingRows.reduce((sum, row) => sum + row.refundAmountCents, 0)
       },
       rows
     });

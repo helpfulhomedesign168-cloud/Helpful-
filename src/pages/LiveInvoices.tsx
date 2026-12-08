@@ -360,6 +360,23 @@ export function LiveInvoiceDetail() {
   const nextStage = invoice.paymentStatus?.installments.find(
     (stage) => stage.status !== "locked" && stage.amountCents > stage.receivedCents + stage.pendingCents,
   );
+  async function openRefund() {
+    if (!accessToken || !invoice) return;
+    setRefundError("");
+    try {
+      const cases = await apiRequest<Array<{ id: string; invoiceId: string }>>("/cancellation-cases", accessToken);
+      const existing = cases.find((item) => item.invoiceId === invoice.id);
+      if (existing) {
+        nav(`/cancellation-cases/${existing.id}`);
+        return;
+      }
+      setRefundOpen(true);
+    } catch (e) {
+      setRefundError(e instanceof ApiError ? e.message : "未能讀取退款個案。");
+      setRefundOpen(true);
+    }
+  }
+
   function openPayment(stage: { installment: number; amountCents: number; receivedCents: number; pendingCents: number }) {
     setPaymentStage(stage.installment);
     setPaymentAmount(String(Math.max(0, stage.amountCents - stage.receivedCents - stage.pendingCents) / 100));
@@ -394,7 +411,7 @@ export function LiveInvoiceDetail() {
             {exporting ? "匯出中…" : "匯出 Excel"}
           </Button>
           {["finance", "finance_supervisor", "admin"].includes(user?.role ?? "") && (
-            <Button variant="secondary" onClick={() => setRefundOpen(true)}>
+            <Button variant="secondary" onClick={() => void openRefund()}>
               退款
             </Button>
           )}
@@ -498,6 +515,19 @@ export function LiveInvoiceDetail() {
                 setRefundOpen(false);
                 nav(`/cancellation-cases/${created.id}`);
               } catch (e) {
+                if (e instanceof ApiError && e.code === "CASE_EXISTS") {
+                  try {
+                    const cases = await apiRequest<Array<{ id: string; invoiceId: string }>>("/cancellation-cases", accessToken);
+                    const existing = cases.find((item) => item.invoiceId === invoice.id);
+                    if (existing) {
+                      setRefundOpen(false);
+                      nav(`/cancellation-cases/${existing.id}`);
+                      return;
+                    }
+                  } catch {
+                    // Fall through to the original error.
+                  }
+                }
                 setRefundError(e instanceof ApiError ? e.message : "未能建立退款個案。");
               } finally {
                 setRefundSaving(false);

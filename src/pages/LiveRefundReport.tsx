@@ -6,7 +6,7 @@ import { money } from "../domain/types";
 
 type RefundData = {
   from: string; to: string; timezone: string;
-  summary: { count: number; refundAmountCents: number; deductionsCents: number };
+  summary: { count: number; refundAmountCents: number; deductionsCents: number; completedCount: number; completedRefundAmountCents: number; pendingCount: number; pendingRefundAmountCents: number };
   rows: Array<{ caseId: string; invoiceId: string; invoiceNumber: string; customerName: string | null; status: string; completedAt: string | null; createdAt: string; refundAmountCents: number; deductionsCents: number; bankName: string | null; transferReference: string | null; createdByName: string | null; completedByName: string | null }>;
 };
 function today() { return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Hong_Kong" }).format(new Date()); }
@@ -16,7 +16,7 @@ export function LiveRefundReport() {
   const { accessToken } = useAuth();
   const [from, setFrom] = useState(`${today().slice(0, 7)}-01`);
   const [to, setTo] = useState(today);
-  const [status, setStatus] = useState<"completed" | "all">("completed");
+  const [status, setStatus] = useState<"completed" | "all">("all");
   const [data, setData] = useState<RefundData | null>(null);
   const [error, setError] = useState("");
   useEffect(() => {
@@ -26,17 +26,18 @@ export function LiveRefundReport() {
   }, [accessToken, from, to, status]);
   return (
     <>
-      <PageHead eyebrow="會計 · 退款" title="退款報表" description="Default 只顯示已完成退款；切換「全部」可查看待處理個案。" />
-      <div className="accounting-kpis three">
+      <PageHead eyebrow="會計 · 退款" title="退款報表" description="預設顯示全部退款，包括待處理個案；可切換只看已完成。" />
+      <div className="accounting-kpis">
         <div className="accounting-kpi primary"><span>退款個案</span><strong>{data?.summary.count ?? 0}</strong><small>{data ? `${data.from} 至 ${data.to}` : "正在讀取…"}</small></div>
-        <div className="accounting-kpi"><span>退款金額</span><strong>{money((data?.summary.refundAmountCents ?? 0) / 100)}</strong><small>completed cases</small></div>
+        <div className="accounting-kpi"><span>已完成退款</span><strong>{money((data?.summary.completedRefundAmountCents ?? 0) / 100)}</strong><small>{data?.summary.completedCount ?? 0} 個完成個案</small></div>
+        <div className="accounting-kpi"><span>待處理退款</span><strong>{money((data?.summary.pendingRefundAmountCents ?? 0) / 100)}</strong><small>{data?.summary.pendingCount ?? 0} 個待處理個案</small></div>
         <div className="accounting-kpi"><span>扣減</span><strong>{money((data?.summary.deductionsCents ?? 0) / 100)}</strong><small>獨立披露，不自動淨額</small></div>
       </div>
       <div className="list-panel business-order-panel">
         <div className="business-order-toolbar">
           <label className="business-order-field">由<input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
           <label className="business-order-field">至<input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
-          <label className="business-order-field">狀態<select aria-label="退款狀態" value={status} onChange={(e) => setStatus(e.target.value as "completed" | "all")}><option value="completed">已完成</option><option value="all">全部</option></select></label>
+          <label className="business-order-field">狀態<select aria-label="退款狀態" value={status} onChange={(e) => setStatus(e.target.value as "completed" | "all")}><option value="all">全部</option><option value="completed">已完成</option></select></label>
         </div>
         {error ? <Empty title="未能讀取退款報表" description={error} /> : !data ? <p className="muted">正在讀取退款報表…</p> : (
           <div className="table-scroll"><table className="report-table">
