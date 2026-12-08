@@ -38,16 +38,11 @@ export function LiveCashflow() {
 
   return (
     <>
-      <PageHead eyebrow="會計 · 現金基礎" title="現金收入" actions={
-        <div className="list-toolbar">
-          <label>由 <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
-          <label>至 <input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
-          <select aria-label="現金流分組" value={groupBy} onChange={(e) => setGroupBy(e.target.value as "month" | "day")}>
-            <option value="month">按月</option>
-            <option value="day">按日</option>
-          </select>
-        </div>
-      } />
+      <PageHead
+        eyebrow="會計 · 現金基礎"
+        title="現金收入"
+        description="按客戶實際付款日期及退款完成日期計算，時區為 Asia/Hong_Kong。"
+      />
       {error ? <Empty title="未能讀取現金流" description={error} /> : !data ? <p className="muted">正在讀取現金流…</p> : (
         <>
           <div className="accounting-kpis">
@@ -56,16 +51,20 @@ export function LiveCashflow() {
             <div className="accounting-kpi net"><span>淨現金</span><strong>{money(data.summary.netCashCents / 100)}</strong><small>現金收入 − 退款支出</small></div>
             <div className="accounting-kpi"><span>已出收據（Memo）</span><strong>{money(data.summary.receiptsIssuedCents / 100)}</strong><small>不計入現金流</small></div>
           </div>
-          <section className="list-panel">
-            <div className="accounting-section-head"><div><h2>現金收支</h2><p>{data.from} 至 {data.to} · {data.timezone}</p></div></div>
+          <section className="list-panel business-order-panel">
+            <div className="business-order-toolbar">
+              <label className="business-order-field">由<input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+              <label className="business-order-field">至<input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+              <label className="business-order-field">分組<select aria-label="現金流分組" value={groupBy} onChange={(e) => setGroupBy(e.target.value as "month" | "day")}><option value="month">按月</option><option value="day">按日</option></select></label>
+            </div>
             <div className="table-scroll"><table className="accounting-job-table">
               <thead><tr><th>期間</th><th className="numeric">現金收入</th><th className="numeric">退款支出</th><th className="numeric">淨現金</th></tr></thead>
               <tbody>{data.byPeriod.length === 0 ? <tr><td colSpan={4}>此期間未有現金流。</td></tr> : data.byPeriod.map((row) => <tr key={row.period}><td>{row.period}</td><td className="numeric">{money(row.cashInCents / 100)}</td><td className="numeric">{money(row.refundsOutCents / 100)}</td><td className="numeric"><strong>{money(row.netCashCents / 100)}</strong></td></tr>)}</tbody>
             </table></div>
           </section>
-          <section className="list-panel">
+          <section className="list-panel accounting-jobs">
             <div className="accounting-section-head"><div><h2>按保管人</h2><p>現金收入拆分</p></div></div>
-            <div className="table-scroll"><table><thead><tr><th>保管人</th><th className="numeric">現金收入</th></tr></thead><tbody>{data.byCustody.map((row) => <tr key={row.custody}><td>{row.custody === "sales" ? "Sales 保管" : "公司"}</td><td className="numeric">{money(row.cashInCents / 100)}</td></tr>)}</tbody></table></div>
+            <div className="table-scroll"><table className="accounting-job-table"><thead><tr><th>保管人</th><th className="numeric">現金收入</th></tr></thead><tbody>{data.byCustody.map((row) => <tr key={row.custody}><td>{row.custody === "sales" ? "Sales 保管" : "公司"}</td><td className="numeric">{money(row.cashInCents / 100)}</td></tr>)}</tbody></table></div>
           </section>
         </>
       )}

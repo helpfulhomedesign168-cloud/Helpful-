@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../auth";
 import { apiRequest, ApiError } from "../api/client";
-import { Button, Empty, PageHead, Search } from "../components/ui";
+import { Empty, PageHead, Pagination, Search } from "../components/ui";
 import { money } from "../domain/types";
 
 type ReceiptRow = {
@@ -34,17 +34,22 @@ export function LiveReceiptRegister() {
   const totalPages = Math.max(1, Math.ceil((data?.total ?? 0) / (data?.pageSize ?? 20)));
   return (
     <>
-      <PageHead eyebrow="會計 · 收據" title="收據登記冊" />
-      <div className="list-panel">
+      <PageHead eyebrow="會計 · 收據" title="收據登記冊" description="按發出日期查看已出收據；只顯示收據編號、Invoice、客戶名稱及收款方式。" />
+      <div className="list-panel business-order-panel">
         <div className="list-toolbar">
-          <Search value={q} onChange={setQ} placeholder="搜尋收據、Invoice 或客戶" />
-          <label>由 <input type="date" value={from} onChange={(e) => { setFrom(e.target.value); setPage(1); }} /></label>
-          <label>至 <input type="date" value={to} onChange={(e) => { setTo(e.target.value); setPage(1); }} /></label>
+          <Search value={q} onChange={(value) => { setQ(value); setPage(1); }} placeholder="搜尋收據、Invoice 或客戶" />
+        </div>
+        <div className="business-order-toolbar">
+          <label className="business-order-field">由<input type="date" value={from} onChange={(e) => { setFrom(e.target.value); setPage(1); }} /></label>
+          <label className="business-order-field">至<input type="date" value={to} onChange={(e) => { setTo(e.target.value); setPage(1); }} /></label>
         </div>
         {error ? <Empty title="未能讀取收據" description={error} /> : !data ? <p className="muted">正在讀取收據…</p> : (
           <>
-            <div className="business-order-summary"><div><span>收據數</span><strong>{data.total}</strong></div><div><span>總金額</span><strong>{money(data.totalAmountCents / 100)}</strong></div></div>
-            {data.items.length === 0 ? <Empty title="找不到收據" /> : <div className="table-scroll"><table>
+            <div className="business-order-summary">
+              <div><span>收據數</span><strong>{data.total}</strong></div>
+              <div><span>總金額</span><strong>{money(data.totalAmountCents / 100)}</strong></div>
+            </div>
+            {data.items.length === 0 ? <Empty title="找不到收據" /> : <div className="table-scroll"><table className="accounting-job-table">
               <thead><tr><th>收據編號</th><th>發出日期</th><th>客戶</th><th>Invoice</th><th className="numeric">金額</th><th>方式</th><th>發出人</th></tr></thead>
               <tbody>{data.items.map((row) => <tr key={row.id}>
                 <td><button type="button" className="text-button" onClick={() => nav(`/documents/receipt/${row.id}`)}><strong>{row.number}</strong></button></td>
@@ -52,7 +57,7 @@ export function LiveReceiptRegister() {
                 <td className="numeric">{money(row.amountCents / 100)}</td><td>{METHOD_LABELS[row.method] ?? row.method}</td><td>{row.issuedByName}</td>
               </tr>)}</tbody>
             </table></div>}
-            <div className="pagination"><Button disabled={page <= 1} onClick={() => setPage((value) => value - 1)}>上一頁</Button><span>第 {page} / {totalPages} 頁</span><Button disabled={page >= totalPages} onClick={() => setPage((value) => value + 1)}>下一頁</Button></div>
+            <Pagination page={page} pages={totalPages} total={data.total} onChange={setPage} />
           </>
         )}
       </div>

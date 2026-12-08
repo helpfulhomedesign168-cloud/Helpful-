@@ -6563,6 +6563,7 @@ textarea {
   color: #7b8375;
   font-size: 11px;
 }
+.business-order-field input,
 .business-order-field select {
   min-width: 104px;
   min-height: 40px;
