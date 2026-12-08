@@ -27,7 +27,7 @@ export function LiveRefundReport() {
   return (
     <>
       <PageHead eyebrow="會計 · 退款" title="退款報表" description="Default 只顯示已完成退款；切換「全部」可查看待處理個案。" />
-      <div className="accounting-kpis">
+      <div className="accounting-kpis three">
         <div className="accounting-kpi primary"><span>退款個案</span><strong>{data?.summary.count ?? 0}</strong><small>{data ? `${data.from} 至 ${data.to}` : "正在讀取…"}</small></div>
         <div className="accounting-kpi"><span>退款金額</span><strong>{money((data?.summary.refundAmountCents ?? 0) / 100)}</strong><small>completed cases</small></div>
         <div className="accounting-kpi"><span>扣減</span><strong>{money((data?.summary.deductionsCents ?? 0) / 100)}</strong><small>獨立披露，不自動淨額</small></div>
@@ -39,7 +39,7 @@ export function LiveRefundReport() {
           <label className="business-order-field">狀態<select aria-label="退款狀態" value={status} onChange={(e) => setStatus(e.target.value as "completed" | "all")}><option value="completed">已完成</option><option value="all">全部</option></select></label>
         </div>
         {error ? <Empty title="未能讀取退款報表" description={error} /> : !data ? <p className="muted">正在讀取退款報表…</p> : (
-          <div className="table-scroll"><table className="accounting-job-table">
+          <div className="table-scroll"><table className="report-table">
             <thead><tr><th>個案</th><th>Invoice</th><th>客戶</th><th>狀態</th><th>完成日期</th><th className="numeric">退款</th><th className="numeric">扣減</th><th>銀行</th><th>轉賬參考</th></tr></thead>
             <tbody>{data.rows.length === 0 ? <tr><td colSpan={9}>此期間未有退款。</td></tr> : data.rows.map((row) => <tr key={row.caseId}>
               <td>{row.completedByName ?? row.createdByName ?? "—"}</td><td>{row.invoiceNumber}</td><td>{row.customerName ?? "—"}</td><td>{STATUS_LABELS[row.status] ?? row.status}</td><td>{row.completedAt?.slice(0, 10) ?? "—"}</td><td className="numeric">{money(row.refundAmountCents / 100)}</td><td className="numeric">{money(row.deductionsCents / 100)}</td><td>{row.bankName ?? "—"}</td><td>{row.transferReference ?? "—"}</td>

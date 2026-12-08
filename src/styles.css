@@ -13267,3 +13267,27 @@ textarea::placeholder {
 @media (max-width: 680px) {
   .invoice-summary-grid.compact { grid-template-columns: 1fr; }
 }
+
+
+/* Accounting R1 report tables: use the design-system table without the
+   wide business-order minimum width. */
+.report-table {
+  min-width: 0;
+}
+.accounting-kpis.three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.business-order-summary.two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+@media (max-width: 1100px) {
+  .accounting-kpis.three {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 680px) {
+  .accounting-kpis.three,
+  .business-order-summary.two {
+    grid-template-columns: 1fr;
+  }
+}

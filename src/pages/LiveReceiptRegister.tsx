@@ -45,11 +45,11 @@ export function LiveReceiptRegister() {
         </div>
         {error ? <Empty title="未能讀取收據" description={error} /> : !data ? <p className="muted">正在讀取收據…</p> : (
           <>
-            <div className="business-order-summary">
+            <div className="business-order-summary two">
               <div><span>收據數</span><strong>{data.total}</strong></div>
               <div><span>總金額</span><strong>{money(data.totalAmountCents / 100)}</strong></div>
             </div>
-            {data.items.length === 0 ? <Empty title="找不到收據" /> : <div className="table-scroll"><table className="accounting-job-table">
+            {data.items.length === 0 ? <Empty title="找不到收據" /> : <div className="table-scroll"><table className="report-table">
               <thead><tr><th>收據編號</th><th>發出日期</th><th>客戶</th><th>Invoice</th><th className="numeric">金額</th><th>方式</th><th>發出人</th></tr></thead>
               <tbody>{data.items.map((row) => <tr key={row.id}>
                 <td><button type="button" className="text-button" onClick={() => nav(`/documents/receipt/${row.id}`)}><strong>{row.number}</strong></button></td>

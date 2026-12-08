@@ -57,7 +57,7 @@ export function LiveCashflow() {
               <label className="business-order-field">至<input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
               <label className="business-order-field">分組<select aria-label="現金流分組" value={groupBy} onChange={(e) => setGroupBy(e.target.value as "month" | "day")}><option value="month">按月</option><option value="day">按日</option></select></label>
             </div>
-            <div className="table-scroll"><table className="accounting-job-table">
+            <div className="table-scroll"><table className="report-table">
               <thead><tr><th>期間</th><th className="numeric">現金收入</th><th className="numeric">退款支出</th><th className="numeric">淨現金</th></tr></thead>
               <tbody>{data.byPeriod.length === 0 ? <tr><td colSpan={4}>此期間未有現金流。</td></tr> : data.byPeriod.map((row) => <tr key={row.period}><td>{row.period}</td><td className="numeric">{money(row.cashInCents / 100)}</td><td className="numeric">{money(row.refundsOutCents / 100)}</td><td className="numeric"><strong>{money(row.netCashCents / 100)}</strong></td></tr>)}</tbody>
             </table></div>
