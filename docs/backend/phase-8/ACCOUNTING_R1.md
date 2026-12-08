@@ -46,3 +46,12 @@ Scope implemented: ACC-001 to ACC-006. No schema migration and no invoice status
 - `tsc`, `api:typecheck`, Vitest (55 tests) pass.
 - Local read-only API smoke: summary, accounting, cashflow, refunds, receipts and invoice detail all returned 200.
 - Permission smoke: cs 403 for reports/receipts; invoice_clerk 200 receipts/403 reports; finance_supervisor 200 both.
+
+
+## Follow-up fixes after UAT
+
+- Refund completion now persists the visible form before calling `complete`; uploads preserve unsaved form fields.
+- Completed refund cases lock all fields and show a read-only completed status.
+- Invoice detail's refund button opens an existing pending/completed case instead of showing `CASE_EXISTS`.
+- Refund report defaults to `status=all` and shows completed/pending counts and amounts; completed-only remains available.
+- R1 report pages use the existing `PageHead`, `list-panel`, `business-order-toolbar`, `accounting-kpis`, `report-table` and `Pagination` design-system patterns.

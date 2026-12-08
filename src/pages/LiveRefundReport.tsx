@@ -41,7 +41,7 @@ export function LiveRefundReport() {
         </div>
         {error ? <Empty title="未能讀取退款報表" description={error} /> : !data ? <p className="muted">正在讀取退款報表…</p> : (
           <div className="table-scroll"><table className="report-table">
-            <thead><tr><th>個案</th><th>Invoice</th><th>客戶</th><th>狀態</th><th>完成日期</th><th className="numeric">退款</th><th className="numeric">扣減</th><th>銀行</th><th>轉賬參考</th></tr></thead>
+            <thead><tr><th>處理人</th><th>Invoice</th><th>客戶</th><th>狀態</th><th>完成日期</th><th className="numeric">退款</th><th className="numeric">扣減</th><th>銀行</th><th>轉賬參考</th></tr></thead>
             <tbody>{data.rows.length === 0 ? <tr><td colSpan={9}>此期間未有退款。</td></tr> : data.rows.map((row) => <tr key={row.caseId}>
               <td>{row.completedByName ?? row.createdByName ?? "—"}</td><td>{row.invoiceNumber}</td><td>{row.customerName ?? "—"}</td><td>{STATUS_LABELS[row.status] ?? row.status}</td><td>{row.completedAt?.slice(0, 10) ?? "—"}</td><td className="numeric">{money(row.refundAmountCents / 100)}</td><td className="numeric">{money(row.deductionsCents / 100)}</td><td>{row.bankName ?? "—"}</td><td>{row.transferReference ?? "—"}</td>
             </tr>)}</tbody>
