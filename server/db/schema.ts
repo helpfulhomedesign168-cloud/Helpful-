@@ -155,6 +155,7 @@ export const invoices = pgTable("invoices", {
   parentInvoiceId: uuid("parent_invoice_id").references((): AnyPgColumn => invoices.id, { onDelete: "set null" }),
   supervisorName: text("supervisor_name"),
   idempotencyKey: text("idempotency_key").unique(),
+  idempotencyHash: text("idempotency_hash"),
   grantApplicationNumber: text("grant_application_number"),
   grantApprovedAmountCents: integer("grant_approved_amount_cents"),
   totalCents: integer("total_cents").notNull(),

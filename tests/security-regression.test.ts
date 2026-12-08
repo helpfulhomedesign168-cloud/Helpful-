@@ -79,3 +79,29 @@ describe("service prerequisite gating", () => {
     expect(canSelectService({}, [])).toBe(true);
   });
 });
+
+import { resolvePaymentPlan } from "../server/routes/invoices";
+
+describe("payment plan allocation", () => {
+  it("keeps every installment non-negative for tiny totals", () => {
+    const plan = resolvePaymentPlan(
+      ["self-pay"],
+      5,
+      Array.from({ length: 10 }, (_, index) => ({
+        label: `x${index + 1}`,
+        percentage: 10,
+      })),
+    );
+    expect(plan.every((row) => row.amountCents >= 0)).toBe(true);
+    expect(plan.reduce((sum, row) => sum + row.amountCents, 0)).toBe(5);
+  });
+
+  it("preserves exact custom amounts", () => {
+    const plan = resolvePaymentPlan(["group-buy"], 1000, [
+      { label: "A", amountCents: 333 },
+      { label: "B", amountCents: 333 },
+      { label: "C", amountCents: 334 },
+    ]);
+    expect(plan.map((row) => row.amountCents)).toEqual([333, 333, 334]);
+  });
+});

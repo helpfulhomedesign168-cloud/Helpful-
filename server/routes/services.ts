@@ -40,7 +40,14 @@ servicesRoute.post(
     if (!parsed.success) {
       return c.json({ error: { code: "VALIDATION_ERROR", message: "工程項目資料不正確。" } }, 400);
     }
-    const [created] = await getDb().insert(services).values(parsed.data).returning();
+    const [maxSort] = await getDb()
+      .select({ value: sql<number>`coalesce(max(${services.sortOrder}), 0)::int` })
+      .from(services)
+      .where(eq(services.category, parsed.data.category));
+    const [created] = await getDb()
+      .insert(services)
+      .values({ ...parsed.data, sortOrder: Number(maxSort?.value ?? 0) + 1 })
+      .returning();
     return c.json(created, 201);
   },
 );
@@ -122,9 +129,12 @@ serviceCategoriesRoute.post(
     if (!parsed.success) {
       return c.json({ error: { code: "VALIDATION_ERROR", message: "分類名稱不正確。" } }, 400);
     }
+    const [maxSort] = await getDb()
+      .select({ value: sql<number>`coalesce(max(${serviceCategories.sortOrder}), 0)::int` })
+      .from(serviceCategories);
     const [created] = await getDb()
       .insert(serviceCategories)
-      .values({ name: parsed.data.name })
+      .values({ name: parsed.data.name, sortOrder: Number(maxSort?.value ?? 0) + 1 })
       .onConflictDoNothing()
       .returning();
     if (!created) {

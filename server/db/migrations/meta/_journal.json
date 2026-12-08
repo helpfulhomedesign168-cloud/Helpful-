@@ -260,6 +260,34 @@
       "when": 1796352220615,
       "tag": "0036_oval_dreaming_celestial",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1796400000000,
+      "tag": "0037_invoice_handwriting",
+      "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1796400001000,
+      "tag": "0038_custom_category_order",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1796400002000,
+      "tag": "0039_normalize_commission_numeric_guard",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1796400003000,
+      "tag": "0040_invoice_idempotency_hash",
+      "breakpoints": true
     }
   ]
 }

@@ -337,10 +337,17 @@ cancellationsRoute.post(
         .update(cancellationCases)
         .set({
           status: "awaiting_transfer",
+          completedAt: null,
+          completedBy: null,
           updatedAt: new Date(),
         })
         .where(eq(cancellationCases.id, item.id))
         .returning();
+      const [invoice] = await tx.select().from(invoices).where(eq(invoices.id, item.invoiceId)).limit(1);
+      if (invoice) {
+        const nextStatus = invoice.validPaidCents >= invoice.totalCents ? "paid" : invoice.validPaidCents > 0 ? "partially_paid" : "issued";
+        await tx.update(invoices).set({ status: nextStatus, updatedAt: new Date() }).where(eq(invoices.id, invoice.id));
+      }
       await tx.insert(auditLogs).values({
         actorId: c.get("user").id,
         action: "cancellation_case_reopened",

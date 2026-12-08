@@ -216,6 +216,11 @@ export function LiveInvoiceEdit() {
     setSaving(true);
     setError("");
     try {
+      const existingStages = invoice.paymentStatus?.installments ?? [];
+      const existingPlanTotal = existingStages.reduce((sum, stage) => sum + stage.amountCents, 0);
+      const planPayload = existingPlanTotal === totalCents
+        ? existingStages.map((stage) => ({ label: stage.label, amountCents: stage.amountCents }))
+        : existingStages.map((stage) => ({ label: stage.label, percentage: stage.percentage }));
       const updated = await apiRequest<InvoiceDetailData>(
         `/invoices/${id}/amendments`,
         accessToken,
@@ -227,8 +232,9 @@ export function LiveInvoiceEdit() {
             supervisorName: supervisorName.trim() || undefined,
             team: team || null,
             isAdditional,
+            parentInvoiceId: invoice.parentInvoiceId ?? null,
             categories,
-            paymentPlan: invoice.paymentStatus?.installments?.map((stage) => ({ label: stage.label, percentage: stage.percentage })),
+            paymentPlan: planPayload,
             expectedVersion: invoice.currentVersion,
             discountRate: Number(invoice.discountRate ?? 1),
             grant: categories.includes("grant-80k")

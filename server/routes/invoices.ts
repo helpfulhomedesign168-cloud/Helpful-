@@ -1,5 +1,6 @@
 import { Hono } from "hono";
-import { and, desc, eq, ilike, inArray, isNotNull, or, sql } from "drizzle-orm";
+import { createHash } from "node:crypto";
+import { and, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { getDb } from "../db/client";
@@ -24,9 +25,16 @@ import { LinePriceError, normalizeLineAmounts } from "../invoiceAmounts";
 import type { AppEnv } from "../auth";
 import { requireAuth } from "../auth";
 import { requireCapability } from "../guards";
-import { signedPaymentProof } from "../storage";
+import { hasCapability } from "../permissions";
+import { deletePaymentProof, signedPaymentProof } from "../storage";
 
 const categorySchema = z.enum(["self-pay", "grant-80k", "group-buy"]);
+
+export class PaymentPlanError extends Error {
+  constructor(public code: "PLAN_AMOUNT_INVALID" | "PLAN_MODE_MIXED" | "PLAN_PERCENTAGE_INVALID") {
+    super(code);
+  }
+}
 
 const lineSchema = z.object({
   serviceId: z.string().uuid().optional(),
@@ -47,7 +55,7 @@ const lineSchema = z.object({
 
 const paymentPlanRowSchema = z.object({
   label: z.string().trim().min(1).max(60),
-  percentage: z.number().positive().max(100).optional(),
+  percentage: z.number().int().positive().max(100).optional(),
   amountCents: z.number().int().positive().optional(),
 }).refine((row) => row.percentage !== undefined || row.amountCents !== undefined, {
   message: "每期需要百分比或金額。",
@@ -92,6 +100,11 @@ const error = (code: string, message: string) => ({
 class VersionConflictError extends Error {}
 
 class InvoiceLockedError extends Error {}
+
+const planErrorResponse = (caught: unknown) => {
+  if (!(caught instanceof PaymentPlanError)) return null;
+  return { code: caught.code, message: "付款計劃不正確。" };
+};
 
 type Category = "self-pay" | "grant-80k" | "group-buy";
 const PLAN_DEFINITIONS: Record<Category, Array<{ label: string; percentage: number }>> = {
@@ -147,7 +160,7 @@ export function resolvePaymentPlan(
   const useAmounts = custom.every((row) => row.amountCents !== undefined);
   if (useAmounts) {
     const total = custom.reduce((sum, row) => sum + (row.amountCents ?? 0), 0);
-    if (total !== totalCents) throw new Error("PLAN_AMOUNT_INVALID");
+    if (total !== totalCents) throw new PaymentPlanError("PLAN_AMOUNT_INVALID");
     let used = 0;
     let percentageUsed = 0;
     return custom.map((row, index) => {
@@ -167,19 +180,26 @@ export function resolvePaymentPlan(
     });
   }
   if (!custom.every((row) => row.percentage !== undefined)) {
-    throw new Error("PLAN_MODE_MIXED");
+    throw new PaymentPlanError("PLAN_MODE_MIXED");
   }
   const totalPercentage = custom.reduce((sum, row) => sum + (row.percentage ?? 0), 0);
   if (Math.abs(totalPercentage - 100) > 0.001) {
-    throw new Error("PLAN_PERCENTAGE_INVALID");
+    throw new PaymentPlanError("PLAN_PERCENTAGE_INVALID");
+  }
+  const exact = custom.map((row) => (totalCents * (row.percentage ?? 0)) / 100);
+  const amounts = exact.map((value) => Math.floor(value));
+  let remainder = totalCents - amounts.reduce((sum, value) => sum + value, 0);
+  const order = exact
+    .map((value, index) => ({ index, fraction: value - Math.floor(value) }))
+    .sort((a, b) => b.fraction - a.fraction || a.index - b.index);
+  for (let i = 0; i < order.length && remainder > 0; i += 1) {
+    amounts[order[i].index] += 1;
+    remainder -= 1;
   }
   let used = 0;
   return custom.map((row, index) => {
     const percentage = row.percentage ?? 0;
-    const amountCents =
-      index === custom.length - 1
-        ? totalCents - used
-        : Math.round((totalCents * percentage) / 100);
+    const amountCents = Math.max(0, amounts[index] ?? 0);
     used += amountCents;
     return {
       installment: index + 1,
@@ -191,7 +211,7 @@ export function resolvePaymentPlan(
   });
 }
 
-async function ensureAutoServices(tx: any, lines: any[]) {
+async function ensureAutoServices(tx: any, lines: any[], actorId: string, invoiceId: string) {
   const ids = new Map<number, string>();
   const needsCategory = await tx
     .select({ name: serviceCategories.name })
@@ -207,13 +227,17 @@ async function ensureAutoServices(tx: any, lines: any[]) {
     const [existing] = await tx
       .select({ id: services.id })
       .from(services)
-      .where(and(eq(services.category, "自訂"), eq(services.name, line.name)))
+      .where(and(eq(services.category, "自訂"), eq(services.name, line.name), eq(services.unit, line.unit)))
       .limit(1);
     if (existing) {
       ids.set(index, existing.id);
       continue;
     }
     const quantity = Number(line.quantity) > 0 ? Number(line.quantity) : 1;
+    const [maxSort] = await tx
+      .select({ value: sql<number>`coalesce(max(${services.sortOrder}), 0)::int` })
+      .from(services)
+      .where(eq(services.category, "自訂"));
     const [created] = await tx
       .insert(services)
       .values({
@@ -222,7 +246,7 @@ async function ensureAutoServices(tx: any, lines: any[]) {
         category: "自訂",
         unit: line.unit,
         priceCents: Math.round(line.amountCents / quantity),
-        sortOrder: 0,
+        sortOrder: Number(maxSort?.value ?? 0) + 1,
         measure: "fixed",
         costMode: "ratio",
         published: true,
@@ -243,6 +267,13 @@ async function ensureAutoServices(tx: any, lines: any[]) {
         },
       })
       .returning({ id: services.id });
+    await tx.insert(auditLogs).values({
+      actorId,
+      action: "service_auto_created",
+      entityType: "service",
+      entityId: created.id,
+      after: { name: line.name, category: "自訂", unit: line.unit, priceCents: line.amountCents, invoiceId },
+    });
     ids.set(index, created.id);
   }
   return ids;
@@ -383,7 +414,7 @@ async function invoiceDetail(id: string) {
   const [refunded] = await db
     .select({ total: sql<number>`coalesce(sum(${cancellationCases.refundAmountCents}), 0)::int` })
     .from(cancellationCases)
-    .where(and(eq(cancellationCases.invoiceId, id), or(eq(cancellationCases.status, "completed"), isNotNull(cancellationCases.completedAt))));
+    .where(and(eq(cancellationCases.invoiceId, id), eq(cancellationCases.status, "completed")));
   const refundedCents = Number(refunded?.total ?? 0);
   return {
     ...rows[0],
@@ -430,6 +461,7 @@ invoicesRoute.delete(
   requireCapability("invoice.amend"),
   async (c) => {
     const id = c.req.param("id");
+    let deletedStorageKeys: string[] = [];
     const outcome = await getDb().transaction(async (tx) => {
       const [invoice] = await tx.select().from(invoices).where(eq(invoices.id, id)).for("update");
       if (!invoice) return { status: 404, body: error("NOT_FOUND", "找不到發票。") };
@@ -446,6 +478,12 @@ invoicesRoute.delete(
       if (refund) return { status: 409, body: error("INVOICE_HAS_REFUND", "此發票已有退款個案，不可刪除。") };
       const [custom] = await tx.select({ id: customWorkRequests.id }).from(customWorkRequests).where(eq(customWorkRequests.invoiceId, id)).limit(1);
       if (custom) return { status: 409, body: error("INVOICE_HAS_CUSTOM_WORK", "此發票有自訂工程申請，不可刪除。") };
+      const deletedFiles = await tx
+        .select({ id: files.id, storageKey: files.storageKey })
+        .from(files)
+        .where(and(eq(files.ownerId, id), inArray(files.ownerType, ["invoice", "invoice_handwriting"])));
+      await tx.delete(files).where(and(eq(files.ownerId, id), inArray(files.ownerType, ["invoice", "invoice_handwriting"])));
+      deletedStorageKeys = deletedFiles.map((file) => file.storageKey);
       await tx.delete(invoiceLines).where(inArray(invoiceLines.versionId, tx.select({ id: invoiceVersions.id }).from(invoiceVersions).where(eq(invoiceVersions.invoiceId, id))));
       await tx.delete(invoicePaymentPlan).where(eq(invoicePaymentPlan.invoiceId, id));
       await tx.delete(invoiceVersions).where(eq(invoiceVersions.invoiceId, id));
@@ -460,6 +498,9 @@ invoicesRoute.delete(
       });
       return { status: 200, body: { ok: true } };
     });
+    if (outcome.status === 200) {
+      await Promise.all(deletedStorageKeys.map((key) => deletePaymentProof(key).catch(() => {})));
+    }
     return c.json(outcome.body as never, outcome.status as never);
   },
 );
@@ -470,12 +511,22 @@ invoicesRoute.get(
   requireCapability("invoice.read"),
   async (c) => {
     const db = getDb();
+    const user = c.get("user");
     const parentInvoice = alias(invoices, "parent_invoice");
     const q = c.req.query("q")?.trim();
     const status = c.req.query("status");
     const limit = Math.min(Number(c.req.query("limit") ?? 50) || 50, 100);
     const conditions = [];
     if (status) conditions.push(eq(invoices.status, status as never));
+    if (user.role === "cs") {
+      const owned = await db
+        .select({ invoiceId: workOrders.invoiceId })
+        .from(workOrders)
+        .where(eq(workOrders.csOwnerId, user.id));
+      const ids = owned.map((row) => row.invoiceId);
+      if (ids.length === 0) return c.json([]);
+      conditions.push(inArray(invoices.id, ids));
+    }
     if (q) {
       conditions.push(
         or(
@@ -509,6 +560,9 @@ invoicesRoute.get(
       .where(conditions.length ? and(...conditions) : undefined)
       .orderBy(desc(invoices.createdAt))
       .limit(limit);
+    if (!hasCapability(user.role, "payment.read")) {
+      return c.json(rows.map((row) => ({ ...row, validPaidCents: 0 })));
+    }
     return c.json(rows);
   },
 );
@@ -518,8 +572,30 @@ invoicesRoute.get(
   requireAuth,
   requireCapability("invoice.read"),
   async (c) => {
-    const detail = await invoiceDetail(c.req.param("id"));
+    const user = c.get("user");
+    const id = c.req.param("id");
+    if (user.role === "cs") {
+      const [owned] = await getDb()
+        .select({ id: workOrders.id })
+        .from(workOrders)
+        .where(and(eq(workOrders.invoiceId, id), eq(workOrders.csOwnerId, user.id)))
+        .limit(1);
+      if (!owned) return c.json(error("NOT_FOUND", "找不到發票。"), 404);
+    }
+    const detail = await invoiceDetail(id);
     if (!detail) return c.json(error("NOT_FOUND", "找不到發票。"), 404);
+    if (!hasCapability(user.role, "payment.read")) {
+      return c.json({
+        ...detail,
+        validPaidCents: 0,
+        refundedCents: 0,
+        netPaidCents: 0,
+        handwrittenTotalCents: null,
+        handwrittenProofUrl: null,
+        financialsRedacted: true,
+        paymentStatus: undefined,
+      });
+    }
     return c.json(detail);
   },
 );
@@ -635,6 +711,14 @@ invoicesRoute.post(
     if (totalCents <= 0) {
       return c.json(error("INVALID_TOTAL", "發票金額必須大於 0。"), 422);
     }
+    let resolvedPlan;
+    try {
+      resolvedPlan = resolvePaymentPlan(input.categories, totalCents, input.paymentPlan);
+    } catch (caught) {
+      const planError = planErrorResponse(caught);
+      if (planError) return c.json(error(planError.code, planError.message), 422);
+      throw caught;
+    }
     const actorId = c.get("user").id;
     const nextVersion = current.currentVersion + 1;
     try {
@@ -686,7 +770,10 @@ invoicesRoute.post(
           discountRate: String(input.discountRate ?? Number(current.discountRate)),
           team: input.team ?? null,
           isAdditional: input.isAdditional ?? false,
-          parentInvoiceId: input.parentInvoiceId ?? null,
+          parentInvoiceId:
+            input.parentInvoiceId !== undefined
+              ? input.parentInvoiceId
+              : current.parentInvoiceId,
           grantApplicationNumber: hasGrant
             ? input.grant?.applicationNumber
             : null,
@@ -714,14 +801,17 @@ invoicesRoute.post(
             supervisorName: input.supervisorName,
             team: input.team ?? null,
             isAdditional: input.isAdditional ?? false,
-            parentInvoiceId: input.parentInvoiceId ?? null,
+            parentInvoiceId:
+              input.parentInvoiceId !== undefined
+                ? input.parentInvoiceId
+                : current.parentInvoiceId,
             categories: input.categories,
             grant: input.grant ?? null,
             customer: input.customer,
           },
         })
         .returning({ id: invoiceVersions.id });
-      const autoServiceIds = await ensureAutoServices(tx, amounts);
+      const autoServiceIds = await ensureAutoServices(tx, amounts, actorId, invoiceId);
       await tx.insert(invoiceLines).values(
         amounts.map((line, index) => ({
           versionId: version[0].id,
@@ -752,7 +842,7 @@ invoicesRoute.post(
         .delete(invoicePaymentPlan)
         .where(eq(invoicePaymentPlan.invoiceId, invoiceId));
       await tx.insert(invoicePaymentPlan).values(
-        resolvePaymentPlan(input.categories, totalCents, input.paymentPlan).map((row) => ({
+        resolvedPlan.map((row) => ({
           invoiceId,
           ...row,
         })),
@@ -845,19 +935,32 @@ invoicesRoute.post(
     }
 
     const idempotencyKey = c.req.header("Idempotency-Key")?.trim();
+    const actorId = c.get("user").id;
+    const idempotencyHash = idempotencyKey
+      ? createHash("sha256").update(JSON.stringify({ actorId, input })).digest("hex")
+      : null;
     if (idempotencyKey) {
       const existing = await getDb()
-        .select({ id: invoices.id })
+        .select({ id: invoices.id, createdBy: invoices.createdBy, hash: invoices.idempotencyHash })
         .from(invoices)
         .where(eq(invoices.idempotencyKey, idempotencyKey))
         .limit(1);
       if (existing[0]) {
+        if (existing[0].createdBy !== actorId || existing[0].hash !== idempotencyHash) {
+          return c.json(error("IDEMPOTENCY_KEY_REUSED", "此 Idempotency-Key 已用於其他內容。"), 409);
+        }
         const detail = await invoiceDetail(existing[0].id);
         return c.json(detail, 200);
       }
     }
-
-    const actorId = c.get("user").id;
+    let resolvedPlan;
+    try {
+      resolvedPlan = resolvePaymentPlan(input.categories, totalCents, input.paymentPlan);
+    } catch (caught) {
+      const planError = planErrorResponse(caught);
+      if (planError) return c.json(error(planError.code, planError.message), 422);
+      throw caught;
+    }
     const period = input.date.slice(2, 4) + input.date.slice(5, 7);
     let invoiceId = "";
     await getDb().transaction(async (tx) => {
@@ -879,6 +982,27 @@ invoicesRoute.post(
             updatedAt: new Date(),
           })
           .where(eq(customers.id, customerId));
+        await tx.insert(auditLogs).values({
+          actorId,
+          action: "customer_updated_from_invoice",
+          entityType: "customer",
+          entityId: customerId,
+          before: {
+            name: existingCustomer[0].name,
+            phone: existingCustomer[0].phone,
+            whatsapp: existingCustomer[0].whatsapp,
+            address: existingCustomer[0].address,
+            district: existingCustomer[0].district,
+          },
+          after: {
+            name: input.customer.name,
+            phone: input.customer.phone,
+            whatsapp: input.customer.whatsapp ?? existingCustomer[0].whatsapp,
+            address: input.customer.address ?? existingCustomer[0].address,
+            district: input.customer.district ?? existingCustomer[0].district,
+          },
+          requestId: c.get("requestId"),
+        });
       } else {
         const createdCustomer = await tx
           .insert(customers)
@@ -926,12 +1050,13 @@ invoicesRoute.post(
           validPaidCents: 0,
           createdBy: actorId,
           idempotencyKey,
+          idempotencyHash,
         })
         .returning({ id: invoices.id });
       invoiceId = createdInvoice[0].id;
 
       await tx.insert(invoicePaymentPlan).values(
-        resolvePaymentPlan(input.categories, totalCents, input.paymentPlan).map((row) => ({
+        resolvedPlan.map((row) => ({
           invoiceId,
           ...row,
         })),
@@ -958,7 +1083,7 @@ invoicesRoute.post(
         })
         .returning({ id: invoiceVersions.id });
 
-      const autoServiceIds = await ensureAutoServices(tx, amounts);
+      const autoServiceIds = await ensureAutoServices(tx, amounts, actorId, invoiceId);
       await tx.insert(invoiceLines).values(
         amounts.map((line, index) => ({
           versionId: version[0].id,
