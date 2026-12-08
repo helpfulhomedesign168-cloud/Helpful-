@@ -36597,7 +36597,8 @@ async function invoiceDetail(id) {
       priceAdjustmentReason: line2.metadata?.manualAmountReason ?? null,
       productStyleText: line2.productStyleText,
       notes: line2.metadata?.notes ?? null,
-      showReasonOnInvoice: Boolean(line2.metadata?.showReasonOnInvoice)
+      showReasonOnInvoice: Boolean(line2.metadata?.showReasonOnInvoice),
+      autoCreateService: Boolean(line2.metadata?.autoCreateService)
     })),
     paymentStatus: {
       validPaidCents,
@@ -36939,7 +36940,7 @@ invoicesRoute.post(
             amountCents: line2.amountCents,
             sortOrder: index2,
             productStyleText: line2.productStyleText ?? null,
-            metadata: line2._priceAdjustmentCents !== 0 || line2.notes?.trim() ? {
+            metadata: line2._priceAdjustmentCents !== 0 || line2.notes?.trim() || line2.autoCreateService ? {
               ...line2._priceAdjustmentCents !== 0 ? {
                 priceAdjustmentCents: line2._priceAdjustmentCents,
                 manualAmountReason: line2._manualReason,
@@ -36947,7 +36948,8 @@ invoicesRoute.post(
                 overriddenBy: actorId
               } : {},
               ...line2.notes?.trim() ? { notes: line2.notes.trim() } : {},
-              ...line2.showReasonOnInvoice && line2._manualReason ? { showReasonOnInvoice: true } : {}
+              ...line2.showReasonOnInvoice && line2._manualReason ? { showReasonOnInvoice: true } : {},
+              ...line2.autoCreateService ? { autoCreateService: true } : {}
             } : null
           }))
         );
@@ -37177,7 +37179,7 @@ invoicesRoute.post(
             amountCents: line2.amountCents,
             sortOrder: index2,
             productStyleText: line2.productStyleText ?? null,
-            metadata: line2._priceAdjustmentCents !== 0 || line2.notes?.trim() ? {
+            metadata: line2._priceAdjustmentCents !== 0 || line2.notes?.trim() || line2.autoCreateService ? {
               ...line2._priceAdjustmentCents !== 0 ? {
                 priceAdjustmentCents: line2._priceAdjustmentCents,
                 manualAmountReason: line2._manualReason,
@@ -37185,7 +37187,8 @@ invoicesRoute.post(
                 overriddenBy: actorId
               } : {},
               ...line2.notes?.trim() ? { notes: line2.notes.trim() } : {},
-              ...line2.showReasonOnInvoice && line2._manualReason ? { showReasonOnInvoice: true } : {}
+              ...line2.showReasonOnInvoice && line2._manualReason ? { showReasonOnInvoice: true } : {},
+              ...line2.autoCreateService ? { autoCreateService: true } : {}
             } : null
           }))
         );
