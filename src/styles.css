@@ -13320,3 +13320,26 @@ textarea::placeholder {
   font-size: 11px;
   line-height: 1.5;
 }
+
+
+.commission-payout-toolbar .business-order-field select {
+  min-width: 190px;
+}
+.commission-flash {
+  margin: 12px 18px;
+  padding: 10px 13px;
+  border: 1px solid #c8cfbb;
+  border-radius: 7px;
+  background: #f4f6ef;
+  color: #4e5748;
+  font-size: 13px;
+}
+.commission-flash.error {
+  border-color: #e0c4ba;
+  background: #fbf5f1;
+  color: #774134;
+}
+.commission-detail-panel > .accounting-section-head {
+  padding: 18px 20px 0;
+  margin-bottom: 12px;
+}
