@@ -11,6 +11,7 @@ type Input = {
   lines: QuoteLine[];
   pricing: Pricing;
   paymentPlan: InvoiceInstallment[];
+  discountCents?: number;
 };
 
 const moneyFormat = '"HK$"#,##0.00';
@@ -209,8 +210,9 @@ export async function exportDirectInvoiceExcel(input: Input) {
     row += 1;
   };
   addTotal("工程小計", input.pricing.subtotal);
-  addTotal("折扣  原價", 0);
-  addTotal("成交總額", input.pricing.total, true);
+  const discount = (input.discountCents ?? 0) / 100;
+  if (discount > 0) addTotal("總折扣", -discount);
+  addTotal("成交總額", input.pricing.total - discount, true);
   input.paymentPlan.forEach((stage) =>
     addTotal(
       `第${stage.installment}期 · ${stage.label} ${stage.percentage}%`,
