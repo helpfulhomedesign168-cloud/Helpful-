@@ -36271,6 +36271,17 @@ function hktDate(value2) {
 function hktPeriod(value2, groupBy) {
   return groupBy === "month" ? hktDate(value2).slice(0, 7) : hktDate(value2);
 }
+function agingBucket(ageDays) {
+  if (ageDays <= 30) return "0-30";
+  if (ageDays <= 60) return "31-60";
+  if (ageDays <= 90) return "61-90";
+  return "90+";
+}
+function agingDays(asOf, invoiceDate) {
+  const asOfTime = (/* @__PURE__ */ new Date(`${asOf}T00:00:00Z`)).getTime();
+  const invoiceTime = (/* @__PURE__ */ new Date(`${invoiceDate}T00:00:00Z`)).getTime();
+  return Math.max(0, Math.floor((asOfTime - invoiceTime) / 864e5));
+}
 
 // server/routes/invoices.ts
 var categorySchema2 = external_exports.enum(["self-pay", "grant-80k", "group-buy"]);
@@ -39145,9 +39156,9 @@ reportsRoute.get(
     )).orderBy(invoices.createdAt);
     const rows = invoiceRows.map((invoice) => {
       const outstandingCents = Math.max(0, invoice.totalCents - invoice.validPaidCents);
-      const invoiceDate = /* @__PURE__ */ new Date(`${hktDate(invoice.createdAt)}T00:00:00Z`);
-      const ageDays = Math.max(0, Math.floor((asOfDate.getTime() - invoiceDate.getTime()) / 864e5));
-      const bucket = ageDays <= 30 ? "0-30" : ageDays <= 60 ? "31-60" : ageDays <= 90 ? "61-90" : "90+";
+      const invoiceDate = hktDate(invoice.createdAt);
+      const ageDays = agingDays(asOf, invoiceDate);
+      const bucket = agingBucket(ageDays);
       return {
         id: invoice.id,
         number: invoice.number,
@@ -40373,7 +40384,7 @@ customWorkRoute.patch(
         }
         const [invoice] = await tx.select().from(invoices).where(eq(invoices.id, request.invoiceId)).for("update");
         if (!invoice) return { status: 404, body: { error: { code: "NOT_FOUND", message: "\u627E\u4E0D\u5230\u767C\u7968\u3002" } } };
-        if (invoice.status === "refunded" || invoice.status === "voided") {
+        if (["refunded", "partially_refunded", "voided"].includes(invoice.status)) {
           return { status: 409, body: { error: { code: "INVOICE_CLOSED", message: "\u5DF2\u95DC\u9589\u7684\u767C\u7968\u4E0D\u53EF\u52A0\u5165\u81EA\u8A02\u5DE5\u7A0B\u3002" } } };
         }
         const [paymentCount] = await tx.select({ count: sql`count(*)::int` }).from(payments).where(and(eq(payments.invoiceId, invoice.id), sql`${payments.status} in ('valid','pending')`));

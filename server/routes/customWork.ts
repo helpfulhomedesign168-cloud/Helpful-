@@ -294,7 +294,7 @@ customWorkRoute.patch(
           .where(eq(invoices.id, request.invoiceId))
           .for("update");
         if (!invoice) return { status: 404, body: { error: { code: "NOT_FOUND", message: "找不到發票。" } } };
-        if (invoice.status === "refunded" || invoice.status === "voided") {
+        if (["refunded", "partially_refunded", "voided"].includes(invoice.status)) {
           return { status: 409, body: { error: { code: "INVOICE_CLOSED", message: "已關閉的發票不可加入自訂工程。" } } };
         }
         const [paymentCount] = await tx
