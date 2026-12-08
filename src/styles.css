@@ -13242,3 +13242,14 @@ textarea::placeholder {
 .payment-plan-segment-paid.tone-half { background: #f2994a; }
 .payment-plan-segment-paid.tone-complete { background: #35d26f; }
 .payment-plan-segment-pending { background: #93c5fd; }
+
+.invoice-summary-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.invoice-balance-card strong.balance-outstanding { color: #c2410c; }
+.invoice-balance-card strong.balance-settled { color: #15803d; }
+.invoice-balance-card small { display: block; margin-top: 4px; color: #7b8492; font-size: 12px; }
+@media (max-width: 1100px) {
+  .invoice-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 680px) {
+  .invoice-summary-grid { grid-template-columns: 1fr; }
+}
