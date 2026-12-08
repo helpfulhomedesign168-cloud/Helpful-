@@ -42,6 +42,15 @@ try {
   if (!execute) {
     console.log("dry-run: no changes");
   } else {
+    const storageFiles = files.filter((f) => ["invoice", "invoice_handwriting", "work_order", "cancellation_case"].includes(f.owner_type));
+    let storageDeleted = 0;
+    for (const file of storageFiles) {
+      if (!(await deleteStorageKey(file.owner_type, file.storage_key))) {
+        throw new Error(`Storage cleanup failed for ${file.storage_key}; database was not changed`);
+      }
+      storageDeleted += 1;
+    }
+    console.log("storage deleted", storageDeleted);
     await sql.begin(async (tx) => {
       await tx`delete from municipal_order_lines`;
       await tx`delete from municipal_orders`;
@@ -63,14 +72,7 @@ try {
       await tx`delete from number_sequences`;
       await tx`delete from files where owner_type in ('invoice','invoice_handwriting','work_order','cancellation_case')`;
     });
-    let deleted = 0;
-    let failed = 0;
-    for (const file of files.filter((f) => ["invoice", "invoice_handwriting", "work_order", "cancellation_case"].includes(f.owner_type))) {
-      if (await deleteStorageKey(file.owner_type, file.storage_key)) deleted += 1;
-      else failed += 1;
-    }
     console.log("transactional data deleted");
-    console.log("storage deleted", deleted, "failed", failed);
   }
 } finally {
   await sql.end({ timeout: 2 });

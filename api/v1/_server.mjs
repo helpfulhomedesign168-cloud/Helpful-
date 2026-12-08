@@ -35212,20 +35212,30 @@ var createSchema = external_exports.object({
   address: external_exports.string().trim().max(300).optional(),
   district: external_exports.string().trim().max(80).optional()
 });
+async function csCustomerIds(csOwnerId) {
+  const rows = await getDb().selectDistinct({ customerId: invoices.customerId }).from(workOrders).innerJoin(invoices, eq(workOrders.invoiceId, invoices.id)).where(eq(workOrders.csOwnerId, csOwnerId));
+  return rows.map((row) => row.customerId);
+}
+function canAccessCustomer(user, customerId, ownedIds) {
+  return user.role !== "cs" || ownedIds.includes(customerId);
+}
 var customersRoute = new Hono3();
 customersRoute.get(
   "/",
   requireAuth,
   requireCapability("customer.read"),
   async (c2) => {
+    const user = c2.get("user");
     const q = c2.req.query("q")?.trim();
     const limit3 = Math.min(Number(c2.req.query("limit") ?? 25) || 25, 100);
-    const rows = await getDb().select().from(customers).where(
-      q ? or(
-        ilike(customers.name, `%${q}%`),
-        ilike(customers.phone, `%${q}%`)
-      ) : void 0
-    ).orderBy(asc(customers.name)).limit(limit3);
+    const conditions = [];
+    if (q) conditions.push(or(ilike(customers.name, `%${q}%`), ilike(customers.phone, `%${q}%`)));
+    if (user.role === "cs") {
+      const ids2 = await csCustomerIds(user.id);
+      if (ids2.length === 0) return c2.json([]);
+      conditions.push(inArray(customers.id, ids2));
+    }
+    const rows = await getDb().select().from(customers).where(conditions.length ? and(...conditions) : void 0).orderBy(asc(customers.name)).limit(limit3);
     return c2.json(rows);
   }
 );
@@ -35299,6 +35309,11 @@ customersRoute.get(
   requireAuth,
   requireCapability("invoice.read"),
   async (c2) => {
+    const user = c2.get("user");
+    if (user.role === "cs") {
+      const ids2 = await csCustomerIds(user.id);
+      if (!ids2.includes(c2.req.param("id"))) return c2.json({ error: { code: "NOT_FOUND", message: "\u627E\u4E0D\u5230\u5BA2\u6236\u3002" } }, 404);
+    }
     const rows = await getDb().select({
       id: invoices.id,
       number: invoices.number,
@@ -35308,6 +35323,9 @@ customersRoute.get(
       validPaidCents: invoices.validPaidCents,
       createdAt: invoices.createdAt
     }).from(invoices).where(eq(invoices.customerId, c2.req.param("id"))).orderBy(desc(invoices.createdAt));
+    if (!hasCapability(user.role, "payment.read")) {
+      return c2.json(rows.map((row) => ({ ...row, validPaidCents: 0 })));
+    }
     return c2.json(rows);
   }
 );
@@ -35316,6 +35334,10 @@ customersRoute.get(
   requireAuth,
   requireCapability("customer.read"),
   async (c2) => {
+    const user = c2.get("user");
+    if (user.role === "cs" && !canAccessCustomer(user, c2.req.param("id"), await csCustomerIds(user.id))) {
+      return c2.json({ error: { code: "NOT_FOUND", message: "\u627E\u4E0D\u5230\u5BA2\u6236\u3002" } }, 404);
+    }
     const rows = await getDb().select().from(customers).where(eq(customers.id, c2.req.param("id"))).limit(1);
     if (!rows[0]) {
       return c2.json(
@@ -36277,6 +36299,15 @@ var amendSchema = createSchema3.extend({
   reason: external_exports.string().trim().min(3).max(500),
   expectedVersion: external_exports.number().int().positive()
 });
+function canonicalize(value2) {
+  if (Array.isArray(value2)) return value2.map(canonicalize);
+  if (value2 && typeof value2 === "object") {
+    return Object.fromEntries(
+      Object.entries(value2).sort(([a], [b]) => a.localeCompare(b)).map(([key2, item]) => [key2, canonicalize(item)])
+    );
+  }
+  return value2;
+}
 var error63 = (code, message2) => ({
   error: { code, message: message2 }
 });
@@ -36564,6 +36595,19 @@ async function invoiceDetail(id) {
     }
   };
 }
+function redactInvoiceForRole(detail, role) {
+  if (hasCapability(role, "payment.read")) return detail;
+  return {
+    ...detail,
+    validPaidCents: 0,
+    refundedCents: 0,
+    netPaidCents: 0,
+    handwrittenTotalCents: null,
+    handwrittenProofUrl: null,
+    financialsRedacted: true,
+    paymentStatus: void 0
+  };
+}
 var invoicesRoute = new Hono3();
 invoicesRoute.delete(
   "/:id",
@@ -36676,19 +36720,7 @@ invoicesRoute.get(
     }
     const detail = await invoiceDetail(id);
     if (!detail) return c2.json(error63("NOT_FOUND", "\u627E\u4E0D\u5230\u767C\u7968\u3002"), 404);
-    if (!hasCapability(user.role, "payment.read")) {
-      return c2.json({
-        ...detail,
-        validPaidCents: 0,
-        refundedCents: 0,
-        netPaidCents: 0,
-        handwrittenTotalCents: null,
-        handwrittenProofUrl: null,
-        financialsRedacted: true,
-        paymentStatus: void 0
-      });
-    }
-    return c2.json(detail);
+    return c2.json(redactInvoiceForRole(detail, user.role));
   }
 );
 invoicesRoute.post(
@@ -36808,6 +36840,27 @@ invoicesRoute.post(
           district: input2.customer.district ?? currentCustomer[0].district,
           updatedAt: /* @__PURE__ */ new Date()
         }).where(eq(customers.id, current.customerId));
+        await tx.insert(auditLogs).values({
+          actorId,
+          action: "customer_updated_from_invoice_amend",
+          entityType: "customer",
+          entityId: current.customerId,
+          before: {
+            name: currentCustomer[0].name,
+            phone: currentCustomer[0].phone,
+            whatsapp: currentCustomer[0].whatsapp,
+            address: currentCustomer[0].address,
+            district: currentCustomer[0].district
+          },
+          after: {
+            name: input2.customer.name,
+            phone: input2.customer.phone,
+            whatsapp: input2.customer.whatsapp ?? currentCustomer[0].whatsapp,
+            address: input2.customer.address ?? currentCustomer[0].address,
+            district: input2.customer.district ?? currentCustomer[0].district
+          },
+          requestId: c2.get("requestId")
+        });
         const [updatedInvoice] = await tx.update(invoices).set({
           categories: input2.categories,
           salesName: input2.salesName,
@@ -36903,7 +36956,7 @@ invoicesRoute.post(
       throw caught;
     }
     const detail = await invoiceDetail(invoiceId);
-    return c2.json(detail, 201);
+    return c2.json(redactInvoiceForRole(detail, c2.get("user").role), 201);
   }
 );
 invoicesRoute.post(
@@ -36953,7 +37006,7 @@ invoicesRoute.post(
     }
     const idempotencyKey = c2.req.header("Idempotency-Key")?.trim();
     const actorId = c2.get("user").id;
-    const idempotencyHash = idempotencyKey ? createHash("sha256").update(JSON.stringify({ actorId, input: input2 })).digest("hex") : null;
+    const idempotencyHash = idempotencyKey ? createHash("sha256").update(JSON.stringify(canonicalize({ actorId, input: input2 }))).digest("hex") : null;
     if (idempotencyKey) {
       const existing = await getDb().select({ id: invoices.id, createdBy: invoices.createdBy, hash: invoices.idempotencyHash }).from(invoices).where(eq(invoices.idempotencyKey, idempotencyKey)).limit(1);
       if (existing[0]) {
@@ -36961,7 +37014,7 @@ invoicesRoute.post(
           return c2.json(error63("IDEMPOTENCY_KEY_REUSED", "\u6B64 Idempotency-Key \u5DF2\u7528\u65BC\u5176\u4ED6\u5167\u5BB9\u3002"), 409);
         }
         const detail2 = await invoiceDetail(existing[0].id);
-        return c2.json(detail2, 200);
+        return c2.json(redactInvoiceForRole(detail2, c2.get("user").role), 200);
       }
     }
     let resolvedPlan;
@@ -36974,143 +37027,155 @@ invoicesRoute.post(
     }
     const period = input2.date.slice(2, 4) + input2.date.slice(5, 7);
     let invoiceId = "";
-    await getDb().transaction(async (tx) => {
-      const existingCustomer = await tx.select().from(customers).where(eq(customers.phone, input2.customer.phone)).limit(1);
-      let customerId;
-      if (existingCustomer[0]) {
-        customerId = existingCustomer[0].id;
-        await tx.update(customers).set({
-          name: input2.customer.name,
-          whatsapp: input2.customer.whatsapp ?? existingCustomer[0].whatsapp,
-          address: input2.customer.address ?? existingCustomer[0].address,
-          district: input2.customer.district ?? existingCustomer[0].district,
-          updatedAt: /* @__PURE__ */ new Date()
-        }).where(eq(customers.id, customerId));
-        await tx.insert(auditLogs).values({
-          actorId,
-          action: "customer_updated_from_invoice",
-          entityType: "customer",
-          entityId: customerId,
-          before: {
-            name: existingCustomer[0].name,
-            phone: existingCustomer[0].phone,
-            whatsapp: existingCustomer[0].whatsapp,
-            address: existingCustomer[0].address,
-            district: existingCustomer[0].district
-          },
-          after: {
+    try {
+      await getDb().transaction(async (tx) => {
+        const existingCustomer = await tx.select().from(customers).where(eq(customers.phone, input2.customer.phone)).limit(1);
+        let customerId;
+        if (existingCustomer[0]) {
+          customerId = existingCustomer[0].id;
+          await tx.update(customers).set({
             name: input2.customer.name,
-            phone: input2.customer.phone,
             whatsapp: input2.customer.whatsapp ?? existingCustomer[0].whatsapp,
             address: input2.customer.address ?? existingCustomer[0].address,
-            district: input2.customer.district ?? existingCustomer[0].district
-          },
-          requestId: c2.get("requestId")
-        });
-      } else {
-        const createdCustomer = await tx.insert(customers).values({
-          ...input2.customer,
-          createdBy: actorId
-        }).returning({ id: customers.id });
-        customerId = createdCustomer[0].id;
-      }
-      const [sequence] = await tx.insert(numberSequences).values({ key: "invoice", period, nextValue: 2 }).onConflictDoUpdate({
-        target: [numberSequences.key, numberSequences.period],
-        set: { nextValue: sql`${numberSequences.nextValue} + 1` }
-      }).returning({ nextValue: numberSequences.nextValue });
-      const allocated = sequence.nextValue - 1;
-      const number5 = `DINV${period}${String(allocated).padStart(4, "0")}`;
-      const createdInvoice = await tx.insert(invoices).values({
-        number: number5,
-        customerId,
-        status: "issued",
-        currentVersion: 1,
-        categories: input2.categories,
-        salesName: input2.salesName,
-        supervisorName: input2.supervisorName,
-        discountRate: String(input2.discountRate ?? 1),
-        team: input2.team ?? null,
-        isAdditional: input2.isAdditional ?? false,
-        parentInvoiceId: input2.parentInvoiceId ?? null,
-        grantApplicationNumber: hasGrant ? input2.grant?.applicationNumber : null,
-        grantApprovedAmountCents: hasGrant ? input2.grant?.approvedAmountCents : null,
-        totalCents,
-        handwrittenTotalCents: input2.handwrittenTotalCents ?? null,
-        validPaidCents: 0,
-        createdBy: actorId,
-        idempotencyKey,
-        idempotencyHash
-      }).returning({ id: invoices.id });
-      invoiceId = createdInvoice[0].id;
-      await tx.insert(invoicePaymentPlan).values(
-        resolvedPlan.map((row) => ({
-          invoiceId,
-          ...row
-        }))
-      );
-      const version3 = await tx.insert(invoiceVersions).values({
-        invoiceId,
-        versionNo: 1,
-        reason: "\u5EFA\u7ACB\u767C\u7968",
-        createdBy: actorId,
-        snapshot: {
-          date: input2.date,
+            district: input2.customer.district ?? existingCustomer[0].district,
+            updatedAt: /* @__PURE__ */ new Date()
+          }).where(eq(customers.id, customerId));
+          await tx.insert(auditLogs).values({
+            actorId,
+            action: "customer_updated_from_invoice",
+            entityType: "customer",
+            entityId: customerId,
+            before: {
+              name: existingCustomer[0].name,
+              phone: existingCustomer[0].phone,
+              whatsapp: existingCustomer[0].whatsapp,
+              address: existingCustomer[0].address,
+              district: existingCustomer[0].district
+            },
+            after: {
+              name: input2.customer.name,
+              phone: input2.customer.phone,
+              whatsapp: input2.customer.whatsapp ?? existingCustomer[0].whatsapp,
+              address: input2.customer.address ?? existingCustomer[0].address,
+              district: input2.customer.district ?? existingCustomer[0].district
+            },
+            requestId: c2.get("requestId")
+          });
+        } else {
+          const createdCustomer = await tx.insert(customers).values({
+            ...input2.customer,
+            createdBy: actorId
+          }).returning({ id: customers.id });
+          customerId = createdCustomer[0].id;
+        }
+        const [sequence] = await tx.insert(numberSequences).values({ key: "invoice", period, nextValue: 2 }).onConflictDoUpdate({
+          target: [numberSequences.key, numberSequences.period],
+          set: { nextValue: sql`${numberSequences.nextValue} + 1` }
+        }).returning({ nextValue: numberSequences.nextValue });
+        const allocated = sequence.nextValue - 1;
+        const number5 = `DINV${period}${String(allocated).padStart(4, "0")}`;
+        const createdInvoice = await tx.insert(invoices).values({
+          number: number5,
+          customerId,
+          status: "issued",
+          currentVersion: 1,
+          categories: input2.categories,
           salesName: input2.salesName,
           supervisorName: input2.supervisorName,
+          discountRate: String(input2.discountRate ?? 1),
           team: input2.team ?? null,
           isAdditional: input2.isAdditional ?? false,
           parentInvoiceId: input2.parentInvoiceId ?? null,
-          categories: input2.categories,
-          grant: input2.grant ?? null,
-          customer: input2.customer
-        }
-      }).returning({ id: invoiceVersions.id });
-      const autoServiceIds = await ensureAutoServices(tx, amounts, actorId, invoiceId);
-      await tx.insert(invoiceLines).values(
-        amounts.map((line2, index2) => ({
-          versionId: version3[0].id,
-          serviceId: line2.serviceId ?? autoServiceIds.get(index2),
-          name: line2.name,
-          position: line2.position,
-          quantity: String(line2.quantity),
-          unit: line2.unit,
-          unitPriceCents: line2.unitPriceCents,
-          amountCents: line2.amountCents,
-          sortOrder: index2,
-          productStyleText: line2.productStyleText ?? null,
-          metadata: line2._priceAdjustmentCents !== 0 || line2.notes?.trim() ? {
-            ...line2._priceAdjustmentCents !== 0 ? {
-              priceAdjustmentCents: line2._priceAdjustmentCents,
-              manualAmountReason: line2._manualReason,
-              computedAmountCents: line2._computedAmountCents,
-              overriddenBy: actorId
-            } : {},
-            ...line2.notes?.trim() ? { notes: line2.notes.trim() } : {},
-            ...line2.showReasonOnInvoice && line2._manualReason ? { showReasonOnInvoice: true } : {}
-          } : null
-        }))
-      );
-      await tx.insert(auditLogs).values({
-        actorId,
-        action: "invoice_created",
-        entityType: "invoice",
-        entityId: invoiceId,
-        after: {
-          number: number5,
+          grantApplicationNumber: hasGrant ? input2.grant?.applicationNumber : null,
+          grantApprovedAmountCents: hasGrant ? input2.grant?.approvedAmountCents : null,
           totalCents,
-          categories: input2.categories,
-          overrides: amounts.filter((line2) => line2._priceAdjustmentCents !== 0).map((line2) => ({
-            reason: line2._manualReason,
-            computedAmountCents: line2._computedAmountCents,
-            amountCents: line2.amountCents,
-            priceAdjustmentCents: line2._priceAdjustmentCents
+          handwrittenTotalCents: input2.handwrittenTotalCents ?? null,
+          validPaidCents: 0,
+          createdBy: actorId,
+          idempotencyKey,
+          idempotencyHash
+        }).returning({ id: invoices.id });
+        invoiceId = createdInvoice[0].id;
+        await tx.insert(invoicePaymentPlan).values(
+          resolvedPlan.map((row) => ({
+            invoiceId,
+            ...row
           }))
-        },
-        requestId: c2.get("requestId")
+        );
+        const version3 = await tx.insert(invoiceVersions).values({
+          invoiceId,
+          versionNo: 1,
+          reason: "\u5EFA\u7ACB\u767C\u7968",
+          createdBy: actorId,
+          snapshot: {
+            date: input2.date,
+            salesName: input2.salesName,
+            supervisorName: input2.supervisorName,
+            team: input2.team ?? null,
+            isAdditional: input2.isAdditional ?? false,
+            parentInvoiceId: input2.parentInvoiceId ?? null,
+            categories: input2.categories,
+            grant: input2.grant ?? null,
+            customer: input2.customer
+          }
+        }).returning({ id: invoiceVersions.id });
+        const autoServiceIds = await ensureAutoServices(tx, amounts, actorId, invoiceId);
+        await tx.insert(invoiceLines).values(
+          amounts.map((line2, index2) => ({
+            versionId: version3[0].id,
+            serviceId: line2.serviceId ?? autoServiceIds.get(index2),
+            name: line2.name,
+            position: line2.position,
+            quantity: String(line2.quantity),
+            unit: line2.unit,
+            unitPriceCents: line2.unitPriceCents,
+            amountCents: line2.amountCents,
+            sortOrder: index2,
+            productStyleText: line2.productStyleText ?? null,
+            metadata: line2._priceAdjustmentCents !== 0 || line2.notes?.trim() ? {
+              ...line2._priceAdjustmentCents !== 0 ? {
+                priceAdjustmentCents: line2._priceAdjustmentCents,
+                manualAmountReason: line2._manualReason,
+                computedAmountCents: line2._computedAmountCents,
+                overriddenBy: actorId
+              } : {},
+              ...line2.notes?.trim() ? { notes: line2.notes.trim() } : {},
+              ...line2.showReasonOnInvoice && line2._manualReason ? { showReasonOnInvoice: true } : {}
+            } : null
+          }))
+        );
+        await tx.insert(auditLogs).values({
+          actorId,
+          action: "invoice_created",
+          entityType: "invoice",
+          entityId: invoiceId,
+          after: {
+            number: number5,
+            totalCents,
+            categories: input2.categories,
+            overrides: amounts.filter((line2) => line2._priceAdjustmentCents !== 0).map((line2) => ({
+              reason: line2._manualReason,
+              computedAmountCents: line2._computedAmountCents,
+              amountCents: line2.amountCents,
+              priceAdjustmentCents: line2._priceAdjustmentCents
+            }))
+          },
+          requestId: c2.get("requestId")
+        });
       });
-    });
+    } catch (caught) {
+      if (caught.code === "23505" && idempotencyKey) {
+        const [existing] = await getDb().select({ id: invoices.id, createdBy: invoices.createdBy, hash: invoices.idempotencyHash }).from(invoices).where(eq(invoices.idempotencyKey, idempotencyKey)).limit(1);
+        if (existing && existing.createdBy === actorId && existing.hash === idempotencyHash) {
+          const detail2 = await invoiceDetail(existing.id);
+          return c2.json(redactInvoiceForRole(detail2, c2.get("user").role), 200);
+        }
+        return c2.json(error63("IDEMPOTENCY_KEY_REUSED", "\u6B64 Idempotency-Key \u5DF2\u7528\u65BC\u5176\u4ED6\u5167\u5BB9\u3002"), 409);
+      }
+      throw caught;
+    }
     const detail = await invoiceDetail(invoiceId);
-    return c2.json(detail, 201);
+    return c2.json(redactInvoiceForRole(detail, c2.get("user").role), 201);
   }
 );
 
@@ -37640,6 +37705,9 @@ workOrdersRoute.get(
       phone: customers.phone,
       district: customers.district
     }).from(workOrders).innerJoin(invoices, eq(workOrders.invoiceId, invoices.id)).innerJoin(customers, eq(invoices.customerId, customers.id)).leftJoin(users, eq(workOrders.csOwnerId, users.id)).where(conditions.length ? and(...conditions) : void 0).orderBy(desc(workOrders.releasedAt)).limit(limit3);
+    if (!hasCapability(user.role, "payment.read")) {
+      return c2.json(rows.map((row) => ({ ...row, validPaidCents: 0 })));
+    }
     return c2.json(rows);
   }
 );
@@ -37648,10 +37716,21 @@ workOrdersRoute.get(
   requireAuth,
   requireCapability("workorder.read"),
   async (c2) => {
+    const user = c2.get("user");
     const detail = await orderDetail(c2.req.param("id"));
     if (!detail) return c2.json(error65("NOT_FOUND", "\u627E\u4E0D\u5230\u5DE5\u7A0B\u55AE\u3002"), 404);
-    if (!canSeeOrder(c2.get("user"), detail)) {
+    if (!canSeeOrder(user, detail)) {
       return c2.json(error65("FORBIDDEN", "\u4F60\u6C92\u6709\u67E5\u770B\u6B64\u5DE5\u7A0B\u7684\u6B0A\u9650\u3002"), 403);
+    }
+    if (!hasCapability(user.role, "payment.read")) {
+      return c2.json({
+        ...detail,
+        invoice: {
+          ...detail.invoice,
+          validPaidCents: 0,
+          grantApprovedAmountCents: null
+        }
+      });
     }
     return c2.json(detail);
   }
@@ -38185,8 +38264,13 @@ staffRoute.get("/", requireAuth, async (c2) => {
   const roles = requested.filter(
     (role) => allowed.includes(role)
   );
-  const canSeeAdmin = user.role === "admin" || hasCapability(user.role, "workorder.assign");
-  const visibleRoles = canSeeAdmin ? roles : roles.filter((role) => role !== "admin");
+  const canAssign = hasCapability(user.role, "workorder.assign");
+  const canCreateInvoice = hasCapability(user.role, "invoice.create");
+  const visibleRoles = roles.filter((role) => {
+    if (role === "admin") return canAssign;
+    if (role === "cs" || role === "cs_supervisor") return canAssign;
+    return canCreateInvoice;
+  });
   if (!visibleRoles.length) return c2.json([]);
   const rows = await getDb().select({ id: users.id, name: users.name, role: users.role }).from(users).where(and(eq(users.active, true), inArray(users.role, visibleRoles))).orderBy(asc(users.name));
   return c2.json(rows);
@@ -38427,6 +38511,9 @@ municipalRoute.get(
       customerName: customers.name,
       customerPhone: customers.phone
     }).from(municipalOrders).innerJoin(invoices, eq(municipalOrders.invoiceId, invoices.id)).innerJoin(customers, eq(invoices.customerId, customers.id)).innerJoin(workOrders, eq(municipalOrders.workOrderId, workOrders.id)).orderBy(desc(municipalOrders.createdAt));
+    if (!hasCapability(c2.get("user").role, "payment.read")) {
+      return c2.json(rows.map((row) => ({ ...row, validPaidCents: 0, grantApprovedAmountCents: null })));
+    }
     return c2.json(rows);
   }
 );
@@ -38486,8 +38573,13 @@ municipalRoute.get(
       )
     ).limit(1);
     const principalLines = principalVersion[0] ? await getDb().select().from(invoiceLines).where(eq(invoiceLines.versionId, principalVersion[0].id)).orderBy(invoiceLines.sortOrder, invoiceLines.id) : [];
-    return c2.json({
+    const user = c2.get("user");
+    const redacted = !hasCapability(user.role, "payment.read") ? {
       ...order2,
+      invoice: { ...order2.invoice, validPaidCents: 0, grantApprovedAmountCents: null }
+    } : order2;
+    return c2.json({
+      ...redacted,
       principalLines: principalLines.map((line2) => ({
         id: line2.id,
         name: line2.name,
@@ -39097,59 +39189,6 @@ paymentProofsRoute.post(
         sizeBytes: file2.size,
         createdBy: c2.get("user").id
       }).returning();
-    } catch (error68) {
-      await deletePaymentProof(storageKey).catch(() => {
-      });
-      throw error68;
-    }
-    return c2.json(
-      {
-        id: inserted.id,
-        filename: inserted.filename,
-        mime: inserted.mime,
-        sizeBytes: inserted.sizeBytes,
-        url: await signedPaymentProof(storageKey)
-      },
-      201
-    );
-  }
-);
-paymentProofsRoute.post(
-  "/:invoiceId/handwriting",
-  requireAuth,
-  requireCapability("invoice.amend"),
-  async (c2) => {
-    const invoiceId = c2.req.param("invoiceId");
-    const [invoice] = await getDb().select({ id: invoices.id }).from(invoices).where(eq(invoices.id, invoiceId)).limit(1);
-    if (!invoice) {
-      return c2.json({ error: { code: "NOT_FOUND", message: "\u627E\u4E0D\u5230\u767C\u7968\u3002" } }, 404);
-    }
-    const body = await c2.req.parseBody();
-    const file2 = body.file;
-    if (!(file2 instanceof File)) {
-      return c2.json({ error: { code: "VALIDATION_ERROR", message: "\u8ACB\u9078\u64C7\u624B\u5BEB\u55AE\u76F8\u7247\u3002" } }, 400);
-    }
-    if (!["image/jpeg", "image/png", "image/webp", "application/pdf"].includes(file2.type)) {
-      return c2.json({ error: { code: "UNSUPPORTED_FILE", message: "\u53EA\u652F\u63F4 JPG\uFF0FPNG\uFF0FWebP\uFF0FPDF\u3002" } }, 415);
-    }
-    if (file2.size > 8 * 1024 * 1024) {
-      return c2.json({ error: { code: "FILE_TOO_LARGE", message: "\u624B\u5BEB\u55AE\u76F8\u7247\u4E0A\u9650 8MB\u3002" } }, 413);
-    }
-    const safeName = file2.name.replace(/[^a-zA-Z0-9._-]/g, "_").slice(-120);
-    const storageKey = `invoices/${invoice.id}/handwriting-${crypto.randomUUID()}-${safeName}`;
-    await uploadPaymentProof(storageKey, await file2.arrayBuffer(), file2.type);
-    let inserted;
-    try {
-      [inserted] = await getDb().insert(files).values({
-        ownerType: "invoice_handwriting",
-        ownerId: invoice.id,
-        storageKey,
-        filename: file2.name.slice(0, 200),
-        mime: file2.type,
-        sizeBytes: file2.size,
-        createdBy: c2.get("user").id
-      }).returning();
-      await getDb().update(invoices).set({ handwrittenProofFileId: inserted.id }).where(eq(invoices.id, invoice.id));
     } catch (error68) {
       await deletePaymentProof(storageKey).catch(() => {
       });

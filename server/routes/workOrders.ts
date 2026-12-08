@@ -19,6 +19,7 @@ import {
 import type { AppEnv } from "../auth";
 import { requireAuth } from "../auth";
 import { requireCapability } from "../guards";
+import { hasCapability } from "../permissions";
 
 const updateSchema = z.object({
   startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
@@ -212,6 +213,9 @@ workOrdersRoute.get(
       .where(conditions.length ? and(...conditions) : undefined)
       .orderBy(desc(workOrders.releasedAt))
       .limit(limit);
+    if (!hasCapability(user.role, "payment.read")) {
+      return c.json(rows.map((row) => ({ ...row, validPaidCents: 0 })));
+    }
     return c.json(rows);
   },
 );
@@ -221,10 +225,21 @@ workOrdersRoute.get(
   requireAuth,
   requireCapability("workorder.read"),
   async (c) => {
+    const user = c.get("user");
     const detail = await orderDetail(c.req.param("id"));
     if (!detail) return c.json(error("NOT_FOUND", "找不到工程單。"), 404);
-    if (!canSeeOrder(c.get("user"), detail)) {
+    if (!canSeeOrder(user, detail)) {
       return c.json(error("FORBIDDEN", "你沒有查看此工程的權限。"), 403);
+    }
+    if (!hasCapability(user.role, "payment.read")) {
+      return c.json({
+        ...detail,
+        invoice: {
+          ...detail.invoice,
+          validPaidCents: 0,
+          grantApprovedAmountCents: null,
+        },
+      });
     }
     return c.json(detail);
   },

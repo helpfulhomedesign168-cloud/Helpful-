@@ -13,3 +13,7 @@ first-preview.png
 .vercel-cli/
 
 .env.production.local
+
+# Local PII backups — never commit
+backups/
+.DS_Store

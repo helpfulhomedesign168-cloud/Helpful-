@@ -15,6 +15,7 @@ import { z } from "zod";
 import type { AppEnv } from "../auth";
 import { requireAuth } from "../auth";
 import { requireCapability } from "../guards";
+import { hasCapability } from "../permissions";
 
 const updateSchema = z.object({
   lines: z
@@ -68,6 +69,9 @@ municipalRoute.get(
       .innerJoin(customers, eq(invoices.customerId, customers.id))
       .innerJoin(workOrders, eq(municipalOrders.workOrderId, workOrders.id))
       .orderBy(desc(municipalOrders.createdAt));
+    if (!hasCapability(c.get("user").role, "payment.read")) {
+      return c.json(rows.map((row) => ({ ...row, validPaidCents: 0, grantApprovedAmountCents: null })));
+    }
     return c.json(rows);
   },
 );
@@ -174,8 +178,15 @@ municipalRoute.get(
           .where(eq(invoiceLines.versionId, principalVersion[0].id))
           .orderBy(invoiceLines.sortOrder, invoiceLines.id)
       : [];
+    const user = c.get("user");
+    const redacted = !hasCapability(user.role, "payment.read")
+      ? {
+          ...order,
+          invoice: { ...order.invoice, validPaidCents: 0, grantApprovedAmountCents: null },
+        }
+      : order;
     return c.json({
-      ...order,
+      ...redacted,
       principalLines: principalLines.map((line) => ({
         id: line.id,
         name: line.name,

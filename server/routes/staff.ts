@@ -18,8 +18,13 @@ staffRoute.get("/", requireAuth, async (c) => {
   const roles = requested.filter((role): role is (typeof allowed)[number] =>
     (allowed as readonly string[]).includes(role),
   );
-  const canSeeAdmin = user.role === "admin" || hasCapability(user.role, "workorder.assign");
-  const visibleRoles = canSeeAdmin ? roles : roles.filter((role) => role !== "admin");
+  const canAssign = hasCapability(user.role, "workorder.assign");
+  const canCreateInvoice = hasCapability(user.role, "invoice.create");
+  const visibleRoles = roles.filter((role) => {
+    if (role === "admin") return canAssign;
+    if (role === "cs" || role === "cs_supervisor") return canAssign;
+    return canCreateInvoice;
+  });
   if (!visibleRoles.length) return c.json([]);
   const rows = await getDb()
     .select({ id: users.id, name: users.name, role: users.role })

@@ -26,6 +26,7 @@ import type { AppEnv } from "../auth";
 import { requireAuth } from "../auth";
 import { requireCapability } from "../guards";
 import { hasCapability } from "../permissions";
+import type { Role } from "../roles";
 import { deletePaymentProof, signedPaymentProof } from "../storage";
 
 const categorySchema = z.enum(["self-pay", "grant-80k", "group-buy"]);
@@ -92,6 +93,18 @@ const amendSchema = createSchema.extend({
   reason: z.string().trim().min(3).max(500),
   expectedVersion: z.number().int().positive(),
 });
+
+function canonicalize(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonicalize);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>)
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([key, item]) => [key, canonicalize(item)]),
+    );
+  }
+  return value;
+}
 
 const error = (code: string, message: string) => ({
   error: { code, message },
@@ -453,6 +466,20 @@ async function invoiceDetail(id: string) {
   };
 }
 
+export function redactInvoiceForRole(detail: any, role: Role) {
+  if (hasCapability(role, "payment.read")) return detail;
+  return {
+    ...detail,
+    validPaidCents: 0,
+    refundedCents: 0,
+    netPaidCents: 0,
+    handwrittenTotalCents: null,
+    handwrittenProofUrl: null,
+    financialsRedacted: true,
+    paymentStatus: undefined,
+  };
+}
+
 export const invoicesRoute = new Hono<AppEnv>();
 
 invoicesRoute.delete(
@@ -584,19 +611,7 @@ invoicesRoute.get(
     }
     const detail = await invoiceDetail(id);
     if (!detail) return c.json(error("NOT_FOUND", "找不到發票。"), 404);
-    if (!hasCapability(user.role, "payment.read")) {
-      return c.json({
-        ...detail,
-        validPaidCents: 0,
-        refundedCents: 0,
-        netPaidCents: 0,
-        handwrittenTotalCents: null,
-        handwrittenProofUrl: null,
-        financialsRedacted: true,
-        paymentStatus: undefined,
-      });
-    }
-    return c.json(detail);
+    return c.json(redactInvoiceForRole(detail, user.role));
   },
 );
 
@@ -761,6 +776,27 @@ invoicesRoute.post(
           updatedAt: new Date(),
         })
         .where(eq(customers.id, current.customerId));
+      await tx.insert(auditLogs).values({
+        actorId,
+        action: "customer_updated_from_invoice_amend",
+        entityType: "customer",
+        entityId: current.customerId,
+        before: {
+          name: currentCustomer[0].name,
+          phone: currentCustomer[0].phone,
+          whatsapp: currentCustomer[0].whatsapp,
+          address: currentCustomer[0].address,
+          district: currentCustomer[0].district,
+        },
+        after: {
+          name: input.customer.name,
+          phone: input.customer.phone,
+          whatsapp: input.customer.whatsapp ?? currentCustomer[0].whatsapp,
+          address: input.customer.address ?? currentCustomer[0].address,
+          district: input.customer.district ?? currentCustomer[0].district,
+        },
+        requestId: c.get("requestId"),
+      });
       const [updatedInvoice] = await tx
         .update(invoices)
         .set({
@@ -877,7 +913,7 @@ invoicesRoute.post(
       throw caught;
     }
     const detail = await invoiceDetail(invoiceId);
-    return c.json(detail, 201);
+    return c.json(redactInvoiceForRole(detail, c.get("user").role), 201);
   },
 );
 
@@ -937,7 +973,7 @@ invoicesRoute.post(
     const idempotencyKey = c.req.header("Idempotency-Key")?.trim();
     const actorId = c.get("user").id;
     const idempotencyHash = idempotencyKey
-      ? createHash("sha256").update(JSON.stringify({ actorId, input })).digest("hex")
+      ? createHash("sha256").update(JSON.stringify(canonicalize({ actorId, input }))).digest("hex")
       : null;
     if (idempotencyKey) {
       const existing = await getDb()
@@ -950,7 +986,7 @@ invoicesRoute.post(
           return c.json(error("IDEMPOTENCY_KEY_REUSED", "此 Idempotency-Key 已用於其他內容。"), 409);
         }
         const detail = await invoiceDetail(existing[0].id);
-        return c.json(detail, 200);
+        return c.json(redactInvoiceForRole(detail, c.get("user").role), 200);
       }
     }
     let resolvedPlan;
@@ -963,6 +999,7 @@ invoicesRoute.post(
     }
     const period = input.date.slice(2, 4) + input.date.slice(5, 7);
     let invoiceId = "";
+    try {
     await getDb().transaction(async (tx) => {
       const existingCustomer = await tx
         .select()
@@ -1130,8 +1167,23 @@ invoicesRoute.post(
         requestId: c.get("requestId"),
       });
     });
+    } catch (caught) {
+      if ((caught as { code?: string }).code === "23505" && idempotencyKey) {
+        const [existing] = await getDb()
+          .select({ id: invoices.id, createdBy: invoices.createdBy, hash: invoices.idempotencyHash })
+          .from(invoices)
+          .where(eq(invoices.idempotencyKey, idempotencyKey))
+          .limit(1);
+        if (existing && existing.createdBy === actorId && existing.hash === idempotencyHash) {
+          const detail = await invoiceDetail(existing.id);
+          return c.json(redactInvoiceForRole(detail, c.get("user").role), 200);
+        }
+        return c.json(error("IDEMPOTENCY_KEY_REUSED", "此 Idempotency-Key 已用於其他內容。"), 409);
+      }
+      throw caught;
+    }
 
     const detail = await invoiceDetail(invoiceId);
-    return c.json(detail, 201);
+    return c.json(redactInvoiceForRole(detail, c.get("user").role), 201);
   },
 );
