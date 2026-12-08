@@ -134,9 +134,6 @@ export function Shell() {
       ]
     : actor.role === "cs" || actor.role === "cs_supervisor"
       ? [
-          ...(actor.role === "cs_supervisor"
-            ? [["/custom-work-requests", "自訂工程請示", FileText]]
-            : []),
           ["/handoff", "工程單", ArrowRightLeft],
           ["/orders", "工程管理", Hammer],
           ["/contractors", "工程師傅", HardHat],
@@ -156,7 +153,6 @@ export function Shell() {
             ["/invoices", "單據管理", Files],
             ["/customers", "客戶", Users],
             ["/municipal-orders", "市政單", FileText],
-            ["/custom-work-requests", "自訂工程請示", FileText],
           ]
       : actor.role === "clerk" || actor.role === "finance_supervisor"
           ? [
@@ -190,8 +186,7 @@ export function Shell() {
               ["/municipal-orders", "市政單", FileText],
               ["/business-orders", "營業單", Files],
               ["/cancellation-cases", "退款", FileText],
-              ["/custom-work-requests", "自訂工程請示", FileText],
-              ["/customers", "客戶", Users],
+                ["/customers", "客戶", Users],
               ["/product-styles", "產品款式", Palette],
               ["/services", "工程價目", Tags],
               ["/quotes", "報價查閱", Files],

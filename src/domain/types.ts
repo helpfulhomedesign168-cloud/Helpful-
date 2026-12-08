@@ -182,6 +182,7 @@ export interface QuoteLine {
   manualAmountCents?: number;
   manualReason?: string;
   showReasonOnInvoice?: boolean;
+  autoCreateService?: boolean;
 }
 export interface Signature {
   date: string;

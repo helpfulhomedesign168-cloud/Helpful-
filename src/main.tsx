@@ -36,7 +36,6 @@ import { DirectInvoices } from "./pages/DirectInvoices";
 import { LiveInvoiceEdit } from "./pages/LiveInvoiceEdit";
 import { AccountingDashboard } from "./pages/AccountingDashboard";
 import { BusinessOrders } from "./pages/BusinessOrders";
-import { CustomWorkRequests } from "./pages/CustomWorkRequests";
 import {
   CancellationCaseDetail,
   CancellationCases,
@@ -218,14 +217,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
                 </Guard>
               }
             />
-            <Route
-              path="/custom-work-requests"
-              element={
-                <Guard roles={["cs", "cs_supervisor", "invoice_clerk", "admin", "admin_staff"]}>
-                  <CustomWorkRequests />
-                </Guard>
-              }
-            />
+            <Route path="/custom-work-requests" element={<Navigate replace to="/" />} />
             <Route
               path="/submissions"
               element={

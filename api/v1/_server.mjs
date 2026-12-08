@@ -36226,7 +36226,8 @@ var lineSchema = external_exports.object({
   manualAmountReason: external_exports.string().trim().min(3).max(300).optional(),
   productStyleText: external_exports.string().trim().max(500).optional(),
   notes: external_exports.string().trim().max(1e3).optional(),
-  showReasonOnInvoice: external_exports.boolean().optional()
+  showReasonOnInvoice: external_exports.boolean().optional(),
+  autoCreateService: external_exports.boolean().optional()
 });
 var paymentPlanRowSchema = external_exports.object({
   label: external_exports.string().trim().min(1).max(60),
@@ -36350,6 +36351,51 @@ function resolvePaymentPlan(categories, totalCents, custom2) {
       cumulativeCents: used
     };
   });
+}
+async function ensureAutoServices(tx, lines) {
+  const ids2 = /* @__PURE__ */ new Map();
+  const needsCategory = await tx.select({ name: serviceCategories.name }).from(serviceCategories).where(eq(serviceCategories.name, "\u81EA\u8A02")).limit(1);
+  if (!needsCategory[0]) {
+    await tx.insert(serviceCategories).values({ name: "\u81EA\u8A02", sortOrder: 1 }).onConflictDoNothing();
+  }
+  for (let index2 = 0; index2 < lines.length; index2 += 1) {
+    const line2 = lines[index2];
+    if (!line2.autoCreateService || line2.serviceId) continue;
+    const [existing] = await tx.select({ id: services.id }).from(services).where(and(eq(services.category, "\u81EA\u8A02"), eq(services.name, line2.name))).limit(1);
+    if (existing) {
+      ids2.set(index2, existing.id);
+      continue;
+    }
+    const quantity = Number(line2.quantity) > 0 ? Number(line2.quantity) : 1;
+    const [created] = await tx.insert(services).values({
+      code: `CUS-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
+      name: line2.name,
+      category: "\u81EA\u8A02",
+      unit: line2.unit,
+      priceCents: Math.round(line2.amountCents / quantity),
+      sortOrder: 0,
+      measure: "fixed",
+      costMode: "ratio",
+      published: true,
+      metadata: {
+        details: line2.notes ?? "",
+        notes: line2.notes ?? "",
+        scope: "",
+        source: "invoice_free_line",
+        minQty: 0,
+        minAmount: 0,
+        increment: 0,
+        minScope: "line",
+        execution: "contractor",
+        costMode: "ratio",
+        options: [],
+        allowPending: false,
+        needsProductStyle: false
+      }
+    }).returning({ id: services.id });
+    ids2.set(index2, created.id);
+  }
+  return ids2;
 }
 async function invoiceDetail(id) {
   const db = getDb();
@@ -36718,10 +36764,11 @@ invoicesRoute.post(
             customer: input2.customer
           }
         }).returning({ id: invoiceVersions.id });
+        const autoServiceIds = await ensureAutoServices(tx, amounts);
         await tx.insert(invoiceLines).values(
           amounts.map((line2, index2) => ({
             versionId: version3[0].id,
-            serviceId: line2.serviceId,
+            serviceId: line2.serviceId ?? autoServiceIds.get(index2),
             name: line2.name,
             position: line2.position,
             quantity: String(line2.quantity),
@@ -36907,10 +36954,11 @@ invoicesRoute.post(
           customer: input2.customer
         }
       }).returning({ id: invoiceVersions.id });
+      const autoServiceIds = await ensureAutoServices(tx, amounts);
       await tx.insert(invoiceLines).values(
         amounts.map((line2, index2) => ({
           versionId: version3[0].id,
-          serviceId: line2.serviceId,
+          serviceId: line2.serviceId ?? autoServiceIds.get(index2),
           name: line2.name,
           position: line2.position,
           quantity: String(line2.quantity),

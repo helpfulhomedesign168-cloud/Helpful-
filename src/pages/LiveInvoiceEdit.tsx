@@ -27,6 +27,7 @@ type EditLine = {
   manualAmountCents?: number;
   manualReason?: string;
   showReasonOnInvoice?: boolean;
+  autoCreateService?: boolean;
   key: string;
   name: string;
   position: string;
@@ -193,6 +194,7 @@ export function LiveInvoiceEdit() {
       unitPrice: String(amount / quantity),
       manualAmountCents: Math.round(amount * 100),
       manualReason: "自由項目",
+      autoCreateService: true,
       notes: freeForm.notes.trim(),
       productStyleText: null,
     }]);
@@ -259,6 +261,7 @@ export function LiveInvoiceEdit() {
               ),
               manualAmountCents: line.manualAmountCents,
               manualAmountReason: line.manualReason,
+              autoCreateService: line.autoCreateService,
               showReasonOnInvoice: line.showReasonOnInvoice,
               notes: line.notes || undefined,
             })),

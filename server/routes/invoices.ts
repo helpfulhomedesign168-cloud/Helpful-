@@ -16,6 +16,8 @@ import {
   numberSequences,
   payments,
   receipts,
+  services,
+  serviceCategories,
   workOrders,
 } from "../db/schema";
 import { LinePriceError, normalizeLineAmounts } from "../invoiceAmounts";
@@ -40,6 +42,7 @@ const lineSchema = z.object({
   productStyleText: z.string().trim().max(500).optional(),
   notes: z.string().trim().max(1000).optional(),
   showReasonOnInvoice: z.boolean().optional(),
+  autoCreateService: z.boolean().optional(),
 });
 
 const paymentPlanRowSchema = z.object({
@@ -186,6 +189,63 @@ export function resolvePaymentPlan(
       cumulativeCents: used,
     };
   });
+}
+
+async function ensureAutoServices(tx: any, lines: any[]) {
+  const ids = new Map<number, string>();
+  const needsCategory = await tx
+    .select({ name: serviceCategories.name })
+    .from(serviceCategories)
+    .where(eq(serviceCategories.name, "自訂"))
+    .limit(1);
+  if (!needsCategory[0]) {
+    await tx.insert(serviceCategories).values({ name: "自訂", sortOrder: 1 }).onConflictDoNothing();
+  }
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index];
+    if (!line.autoCreateService || line.serviceId) continue;
+    const [existing] = await tx
+      .select({ id: services.id })
+      .from(services)
+      .where(and(eq(services.category, "自訂"), eq(services.name, line.name)))
+      .limit(1);
+    if (existing) {
+      ids.set(index, existing.id);
+      continue;
+    }
+    const quantity = Number(line.quantity) > 0 ? Number(line.quantity) : 1;
+    const [created] = await tx
+      .insert(services)
+      .values({
+        code: `CUS-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
+        name: line.name,
+        category: "自訂",
+        unit: line.unit,
+        priceCents: Math.round(line.amountCents / quantity),
+        sortOrder: 0,
+        measure: "fixed",
+        costMode: "ratio",
+        published: true,
+        metadata: {
+          details: line.notes ?? "",
+          notes: line.notes ?? "",
+          scope: "",
+          source: "invoice_free_line",
+          minQty: 0,
+          minAmount: 0,
+          increment: 0,
+          minScope: "line",
+          execution: "contractor",
+          costMode: "ratio",
+          options: [],
+          allowPending: false,
+          needsProductStyle: false,
+        },
+      })
+      .returning({ id: services.id });
+    ids.set(index, created.id);
+  }
+  return ids;
 }
 
 async function invoiceDetail(id: string) {
@@ -661,10 +721,11 @@ invoicesRoute.post(
           },
         })
         .returning({ id: invoiceVersions.id });
+      const autoServiceIds = await ensureAutoServices(tx, amounts);
       await tx.insert(invoiceLines).values(
         amounts.map((line, index) => ({
           versionId: version[0].id,
-          serviceId: line.serviceId,
+          serviceId: line.serviceId ?? autoServiceIds.get(index),
           name: line.name,
           position: line.position,
           quantity: String(line.quantity),
@@ -897,10 +958,11 @@ invoicesRoute.post(
         })
         .returning({ id: invoiceVersions.id });
 
+      const autoServiceIds = await ensureAutoServices(tx, amounts);
       await tx.insert(invoiceLines).values(
         amounts.map((line, index) => ({
           versionId: version[0].id,
-          serviceId: line.serviceId,
+          serviceId: line.serviceId ?? autoServiceIds.get(index),
           name: line.name,
           position: line.position,
           quantity: String(line.quantity),

@@ -1245,6 +1245,7 @@ export function QuoteEditor() {
             amountCents: amounts[index],
             manualAmountCents: line.manualAmountCents,
             manualAmountReason: line.manualReason,
+            autoCreateService: Boolean(line.manual && !line.customWork),
             showReasonOnInvoice: line.showReasonOnInvoice,
             notes: [line.itemSnapshot.details, line.notes].filter(Boolean).join(" · ") || undefined,
             productStyleText: line.productStyle
