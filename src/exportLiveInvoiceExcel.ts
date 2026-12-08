@@ -123,7 +123,7 @@ export async function exportLiveInvoiceExcel(invoice: InvoiceDetailData) {
       index + 1,
       notes ? `${line.name}\n${notes}` : line.name,
       quantityText(line),
-      line.unitPriceCents / 100,
+      (Number(line.quantity) > 0 ? line.amountCents / Number(line.quantity) : line.unitPriceCents) / 100,
       line.amountCents / 100,
     ];
     values.forEach((value, colIndex) => {

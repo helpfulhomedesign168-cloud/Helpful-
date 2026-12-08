@@ -65,7 +65,7 @@ export function LiveInvoiceDocument() {
                 <td>{index + 1}</td>
                 <td><strong>{line.name}</strong>{line.position && <small>{line.position}</small>}{line.notes && <small className="document-line-notes">{line.notes}</small>}{line.productStyleText && <small>{line.productStyleText}</small>}</td>
                 <td>{displayQuantity(line.quantity)} {line.unit}</td>
-                <td className="numeric">{money(line.unitPriceCents / 100)}</td>
+                <td className="numeric">{money((Number(line.quantity) > 0 ? line.amountCents / Number(line.quantity) : line.unitPriceCents) / 100)}</td>
                 <td className="numeric">{money(line.amountCents / 100)}</td>
               </tr>
             ))}

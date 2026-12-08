@@ -421,7 +421,7 @@ export function LiveInvoiceDetail() {
                 <tr key={line.id}>
                   <td><strong>{line.name}</strong>{line.productStyleText && <small>{line.productStyleText}</small>}{line.notes && <small>{line.notes}</small>}</td>
                   <td>{Number.isFinite(Number(line.quantity)) ? String(Number(line.quantity)) : line.quantity} {line.unit}</td>
-                  <td>{money(line.unitPriceCents / 100)}</td>
+                  <td>{money((Number(line.quantity) > 0 ? line.amountCents / Number(line.quantity) : line.unitPriceCents) / 100)}</td>
                   <td className="numeric">{money(line.amountCents / 100)}</td>
                 </tr>
               ))}

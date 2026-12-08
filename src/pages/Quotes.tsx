@@ -2341,10 +2341,10 @@ export function QuoteEditor() {
                       </thead>
                       <tbody>
                         {lines.map((line, index) => {
-                          const amount =
-                            pricing.lineAmounts.find(
-                              (item) => item.id === line.id,
-                            )?.amount ?? 0;
+                          const pricingLine = pricing.lineAmounts.find((item) => item.id === line.id);
+                          const billedQty = Number(pricingLine?.billedQty ?? line.quantity) || 0;
+                          const amountCents = effectiveLineCents(line);
+                          const effectiveUnitPrice = billedQty > 0 ? amountCents / billedQty / 100 : amountCents / 100;
                           const range =
                             line.itemSnapshot.measure === "area" && ["清拆", "泥水"].includes(line.itemSnapshot.category)
                               ? `${Number(line.quantity)} 平方呎`
@@ -2377,10 +2377,10 @@ export function QuoteEditor() {
                                 )}
                               </td>
                               <td className="numeric">
-                                {money(line.itemSnapshot.price)}
+                                {money(effectiveUnitPrice)}
                                 <small>／{line.itemSnapshot.unit}</small>
                               </td>
-                              <td className="numeric">{money(amount)}</td>
+                              <td className="numeric">{money(amountCents / 100)}</td>
                             </tr>
                           );
                         })}
@@ -2392,12 +2392,12 @@ export function QuoteEditor() {
                         <strong>{money(pricing.subtotal)}</strong>
                       </div>
                       <div>
-                        <span>折扣 原價</span>
-                        <strong>−HK$0.00</strong>
+                        <span>折扣／調整</span>
+                        <strong>{money((effectiveTotalCents - Math.round(pricing.subtotal * 100)) / 100)}</strong>
                       </div>
                       <div className="total">
                         <span>成交總額</span>
-                        <strong>{money(pricing.total)}</strong>
+                        <strong>{money(effectiveTotalCents / 100)}</strong>
                       </div>
                       {directPaymentPlan.map((stage) => (
                         <div key={stage.installment}>
