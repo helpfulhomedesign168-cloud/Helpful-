@@ -1,0 +1,296 @@
+import { Hono } from "hono";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { z } from "zod";
+import { getDb } from "../db/client";
+import {
+  auditLogs,
+  cancellationCases,
+  commissionEntries,
+  commissionPayouts,
+  invoices,
+  users,
+} from "../db/schema";
+import type { AppEnv } from "../auth";
+import { requireAuth } from "../auth";
+import { requireCapability } from "../guards";
+import { commissionRowsForMonth } from "../commissionLedger";
+
+const createSchema = z.object({
+  period: z.string().regex(/^\d{4}-\d{2}$/),
+  basis: z.enum(["invoice", "collected"]),
+});
+
+const error = (code: string, message: string) => ({ error: { code, message } });
+
+async function payoutDetail(id: string) {
+  const db = getDb();
+  const [payout] = await db
+    .select({
+      id: commissionPayouts.id,
+      period: commissionPayouts.period,
+      basis: commissionPayouts.basis,
+      status: commissionPayouts.status,
+      totalCommissionCents: commissionPayouts.totalCommissionCents,
+      totalReversalCents: commissionPayouts.totalReversalCents,
+      totalNetCents: commissionPayouts.totalNetCents,
+      createdBy: commissionPayouts.createdBy,
+      approvedBy: commissionPayouts.approvedBy,
+      approvedAt: commissionPayouts.approvedAt,
+      paidAt: commissionPayouts.paidAt,
+      createdAt: commissionPayouts.createdAt,
+    })
+    .from(commissionPayouts)
+    .where(eq(commissionPayouts.id, id))
+    .limit(1);
+  if (!payout) return null;
+  const [createdByUser] = await db
+    .select({ name: users.name })
+    .from(users)
+    .where(eq(users.id, payout.createdBy))
+    .limit(1);
+  const [approvedByUser] = payout.approvedBy
+    ? await db.select({ name: users.name }).from(users).where(eq(users.id, payout.approvedBy)).limit(1)
+    : [];
+  const entries = await db
+    .select({
+      id: commissionEntries.id,
+      invoiceId: commissionEntries.invoiceId,
+      invoiceNumber: invoices.number,
+      beneficiaryName: commissionEntries.beneficiaryName,
+      role: commissionEntries.role,
+      rate: commissionEntries.rate,
+      baseCents: commissionEntries.baseCents,
+      commissionCents: commissionEntries.commissionCents,
+      reversalCents: commissionEntries.reversalCents,
+      netCommissionCents: commissionEntries.netCommissionCents,
+      status: commissionEntries.status,
+    })
+    .from(commissionEntries)
+    .innerJoin(invoices, eq(commissionEntries.invoiceId, invoices.id))
+    .where(eq(commissionEntries.payoutId, id))
+    .orderBy(commissionEntries.beneficiaryName, commissionEntries.role);
+  return {
+    ...payout,
+    createdByName: createdByUser?.name ?? null,
+    approvedByName: approvedByUser?.name ?? null,
+    entries,
+  };
+}
+
+async function refundsChangedSince(payoutId: string, createdAt: Date) {
+  const [row] = await getDb()
+    .select({ id: cancellationCases.id })
+    .from(cancellationCases)
+    .innerJoin(commissionEntries, eq(commissionEntries.invoiceId, cancellationCases.invoiceId))
+    .where(and(
+      eq(commissionEntries.payoutId, payoutId),
+      eq(cancellationCases.status, "completed"),
+      sql`${cancellationCases.updatedAt} > ${createdAt.toISOString()}::timestamptz`,
+    ))
+    .limit(1);
+  return Boolean(row);
+}
+
+export const commissionPayoutsRoute = new Hono<AppEnv>();
+
+commissionPayoutsRoute.get(
+  "/",
+  requireAuth,
+  requireCapability("report.read"),
+  async (c) => {
+    const rows = await getDb()
+      .select({
+        id: commissionPayouts.id,
+        period: commissionPayouts.period,
+        basis: commissionPayouts.basis,
+        status: commissionPayouts.status,
+        totalCommissionCents: commissionPayouts.totalCommissionCents,
+        totalReversalCents: commissionPayouts.totalReversalCents,
+        totalNetCents: commissionPayouts.totalNetCents,
+        createdAt: commissionPayouts.createdAt,
+        approvedAt: commissionPayouts.approvedAt,
+        paidAt: commissionPayouts.paidAt,
+        entryCount: sql<number>`count(${commissionEntries.id})::int`,
+      })
+      .from(commissionPayouts)
+      .leftJoin(commissionEntries, eq(commissionEntries.payoutId, commissionPayouts.id))
+      .groupBy(commissionPayouts.id)
+      .orderBy(desc(commissionPayouts.createdAt));
+    return c.json(rows);
+  },
+);
+
+commissionPayoutsRoute.get(
+  "/:id",
+  requireAuth,
+  requireCapability("report.read"),
+  async (c) => {
+    const detail = await payoutDetail(c.req.param("id"));
+    if (!detail) return c.json(error("NOT_FOUND", "找不到佣金批次。"), 404);
+    return c.json(detail);
+  },
+);
+
+commissionPayoutsRoute.post(
+  "/",
+  requireAuth,
+  requireCapability("commission.payout"),
+  async (c) => {
+    const parsed = createSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json(error("VALIDATION_ERROR", "批次月份或基準不正確。"), 400);
+    const db = getDb();
+    const [existing] = await db
+      .select({ id: commissionPayouts.id })
+      .from(commissionPayouts)
+      .where(and(
+        eq(commissionPayouts.period, parsed.data.period),
+        eq(commissionPayouts.basis, parsed.data.basis),
+        inArray(commissionPayouts.status, ["draft", "approved", "paid"]),
+      ))
+      .limit(1);
+    if (existing) return c.json(error("PAYOUT_EXISTS", "此月份及基準已有佣金批次。"), 409);
+    const { rows, dataQualityWarning } = await commissionRowsForMonth(db, parsed.data.period, parsed.data.basis);
+    if (rows.length === 0) return c.json(error("NO_COMMISSION", "此月份沒有可計算佣金。"), 422);
+    const totals = rows.reduce((summary, row) => ({
+      commission: summary.commission + row.commissionCents,
+      reversal: summary.reversal + row.reversalCents,
+      net: summary.net + row.netCommissionCents,
+    }), { commission: 0, reversal: 0, net: 0 });
+    const payout = await db.transaction(async (tx) => {
+      const [created] = await tx
+        .insert(commissionPayouts)
+        .values({
+          period: parsed.data.period,
+          basis: parsed.data.basis,
+          totalCommissionCents: totals.commission,
+          totalReversalCents: totals.reversal,
+          totalNetCents: totals.net,
+          createdBy: c.get("user").id,
+        })
+        .returning();
+      await tx.insert(commissionEntries).values(rows.map((row) => ({
+        payoutId: created.id,
+        invoiceId: row.invoiceId,
+        beneficiaryName: row.beneficiaryName,
+        role: row.role,
+        rate: String(row.rate),
+        baseCents: row.baseCents,
+        commissionCents: row.commissionCents,
+        reversalCents: row.reversalCents,
+        netCommissionCents: row.netCommissionCents,
+        status: "accrued" as const,
+      })));
+      await tx.insert(auditLogs).values({
+        actorId: c.get("user").id,
+        action: "commission_payout_created",
+        entityType: "commission_payout",
+        entityId: created.id,
+        after: { period: parsed.data.period, basis: parsed.data.basis, ...totals, entryCount: rows.length },
+        requestId: c.get("requestId"),
+      });
+      return created;
+    });
+    return c.json({
+      ...(await payoutDetail(payout.id)),
+      ...(dataQualityWarning ? { dataQualityWarning: "部分 reversal 格式不完整，已跳過。" } : {}),
+    }, 201);
+  },
+);
+
+commissionPayoutsRoute.post(
+  "/:id/approve",
+  requireAuth,
+  requireCapability("commission.payout"),
+  async (c) => {
+    const id = c.req.param("id");
+    const outcome = await getDb().transaction(async (tx) => {
+      const [payout] = await tx.select().from(commissionPayouts).where(eq(commissionPayouts.id, id)).for("update");
+      if (!payout) return { status: 404, body: error("NOT_FOUND", "找不到佣金批次。") };
+      if (payout.status !== "draft") return { status: 409, body: error("INVALID_STATUS", "只有 draft 批次可以批核。") };
+      if (await refundsChangedSince(id, payout.createdAt)) {
+        return { status: 409, body: error("PAYOUT_STALE", "批次建立後有退款更新，請重新建立批次。") };
+      }
+      const [updated] = await tx.update(commissionPayouts).set({
+        status: "approved",
+        approvedBy: c.get("user").id,
+        approvedAt: new Date(),
+        updatedAt: new Date(),
+      }).where(eq(commissionPayouts.id, id)).returning();
+      await tx.update(commissionEntries).set({ status: "payable", updatedAt: new Date() }).where(eq(commissionEntries.payoutId, id));
+      await tx.insert(auditLogs).values({
+        actorId: c.get("user").id,
+        action: "commission_payout_approved",
+        entityType: "commission_payout",
+        entityId: id,
+        before: { status: payout.status },
+        after: { status: updated.status },
+        requestId: c.get("requestId"),
+      });
+      return { status: 200, body: updated };
+    });
+    return c.json(outcome.body as never, outcome.status as never);
+  },
+);
+
+commissionPayoutsRoute.post(
+  "/:id/paid",
+  requireAuth,
+  requireCapability("commission.payout"),
+  async (c) => {
+    const id = c.req.param("id");
+    const outcome = await getDb().transaction(async (tx) => {
+      const [payout] = await tx.select().from(commissionPayouts).where(eq(commissionPayouts.id, id)).for("update");
+      if (!payout) return { status: 404, body: error("NOT_FOUND", "找不到佣金批次。") };
+      if (payout.status !== "approved") return { status: 409, body: error("INVALID_STATUS", "只有已批核批次可以標記已付款。") };
+      if (await refundsChangedSince(id, payout.createdAt)) {
+        return { status: 409, body: error("PAYOUT_STALE", "批次建立後有退款更新，請重新建立批次。") };
+      }
+      const [updated] = await tx.update(commissionPayouts).set({
+        status: "paid",
+        paidAt: new Date(),
+        updatedAt: new Date(),
+      }).where(eq(commissionPayouts.id, id)).returning();
+      await tx.update(commissionEntries).set({ status: "paid", updatedAt: new Date() }).where(eq(commissionEntries.payoutId, id));
+      await tx.insert(auditLogs).values({
+        actorId: c.get("user").id,
+        action: "commission_payout_paid",
+        entityType: "commission_payout",
+        entityId: id,
+        before: { status: payout.status },
+        after: { status: updated.status },
+        requestId: c.get("requestId"),
+      });
+      return { status: 200, body: updated };
+    });
+    return c.json(outcome.body as never, outcome.status as never);
+  },
+);
+
+commissionPayoutsRoute.post(
+  "/:id/cancel",
+  requireAuth,
+  requireCapability("commission.payout"),
+  async (c) => {
+    const id = c.req.param("id");
+    const outcome = await getDb().transaction(async (tx) => {
+      const [payout] = await tx.select().from(commissionPayouts).where(eq(commissionPayouts.id, id)).for("update");
+      if (!payout) return { status: 404, body: error("NOT_FOUND", "找不到佣金批次。") };
+      if (!["draft", "approved"].includes(payout.status)) {
+        return { status: 409, body: error("INVALID_STATUS", "只有 draft / approved 批次可以取消。") };
+      }
+      const [updated] = await tx.update(commissionPayouts).set({ status: "cancelled", updatedAt: new Date() }).where(eq(commissionPayouts.id, id)).returning();
+      await tx.update(commissionEntries).set({ status: "reversed", updatedAt: new Date() }).where(eq(commissionEntries.payoutId, id));
+      await tx.insert(auditLogs).values({
+        actorId: c.get("user").id,
+        action: "commission_payout_cancelled",
+        entityType: "commission_payout",
+        entityId: id,
+        before: { status: payout.status },
+        after: { status: updated.status },
+        requestId: c.get("requestId"),
+      });
+      return { status: 200, body: updated };
+    });
+    return c.json(outcome.body as never, outcome.status as never);
+  },
+);

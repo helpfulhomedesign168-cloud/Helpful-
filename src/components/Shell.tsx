@@ -177,6 +177,7 @@ export function Shell() {
                     ["/refund-report", "退款報表", FileText],
                     ["/ar-aging", "AR Aging", ChartNoAxesCombined],
                     ["/commissions", "佣金報表", ChartNoAxesCombined],
+                    ["/commission-payouts", "佣金批次", ChartNoAxesCombined],
                     ["/audit-logs", "審計紀錄", FileText],
                   ]
                 : []),
@@ -203,6 +204,7 @@ export function Shell() {
               ["/refund-report", "退款報表", FileText],
               ["/ar-aging", "AR Aging", ChartNoAxesCombined],
               ["/commissions", "佣金報表", ChartNoAxesCombined],
+              ["/commission-payouts", "佣金批次", ChartNoAxesCombined],
               ["/cancellation-cases", "退款", FileText],
                 ["/customers", "客戶", Users],
               ["/product-styles", "產品款式", Palette],

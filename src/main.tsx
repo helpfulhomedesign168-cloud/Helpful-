@@ -41,6 +41,7 @@ import { LiveReceiptRegister } from "./pages/LiveReceiptRegister";
 import { LiveRefundReport } from "./pages/LiveRefundReport";
 import { LiveArAging } from "./pages/LiveArAging";
 import { LiveCommissions } from "./pages/LiveCommissions";
+import { LiveCommissionPayouts } from "./pages/LiveCommissionPayouts";
 import {
   CancellationCaseDetail,
   CancellationCases,
@@ -205,6 +206,14 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
               element={
                 <Guard roles={["invoice_clerk", "finance", "finance_supervisor", "admin"]}>
                   <LiveReceiptRegister />
+                </Guard>
+              }
+            />
+            <Route
+              path="/commission-payouts"
+              element={
+                <Guard roles={["finance_supervisor", "admin"]}>
+                  <LiveCommissionPayouts />
                 </Guard>
               }
             />

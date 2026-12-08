@@ -284,6 +284,56 @@ export const payments = pgTable("payments", {
   index("payments_status_idx").on(table.status),
 ]);
 
+export const commissionBasisEnum = pgEnum("commission_basis", ["invoice", "collected"]);
+export const commissionEntryStatusEnum = pgEnum("commission_entry_status", ["accrued", "payable", "paid", "reversed"]);
+export const commissionPayoutStatusEnum = pgEnum("commission_payout_status", ["draft", "approved", "paid", "cancelled"]);
+
+export const commissionPayouts = pgTable(
+  "commission_payouts",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    period: text("period").notNull(),
+    basis: commissionBasisEnum("basis").notNull(),
+    status: commissionPayoutStatusEnum("status").default("draft").notNull(),
+    totalCommissionCents: integer("total_commission_cents").default(0).notNull(),
+    totalReversalCents: integer("total_reversal_cents").default(0).notNull(),
+    totalNetCents: integer("total_net_cents").default(0).notNull(),
+    createdBy: uuid("created_by").notNull().references(() => users.id),
+    approvedBy: uuid("approved_by").references(() => users.id),
+    approvedAt: timestamp("approved_at", { withTimezone: true }),
+    paidAt: timestamp("paid_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (table) => [index("commission_payouts_period_basis_idx").on(table.period, table.basis)],
+);
+
+export const commissionEntries = pgTable(
+  "commission_entries",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    payoutId: uuid("payout_id").notNull().references(() => commissionPayouts.id, { onDelete: "cascade" }),
+    invoiceId: uuid("invoice_id").notNull().references(() => invoices.id),
+    beneficiaryName: text("beneficiary_name").notNull(),
+    role: text("role").notNull(),
+    rate: numeric("rate", { precision: 6, scale: 4 }).notNull(),
+    baseCents: integer("base_cents").notNull(),
+    commissionCents: integer("commission_cents").notNull(),
+    reversalCents: integer("reversal_cents").default(0).notNull(),
+    netCommissionCents: integer("net_commission_cents").notNull(),
+    status: commissionEntryStatusEnum("status").default("accrued").notNull(),
+    ...timestamps,
+  },
+  (table) => [
+    uniqueIndex("commission_entries_payout_invoice_beneficiary_unique").on(
+      table.payoutId,
+      table.invoiceId,
+      table.beneficiaryName,
+      table.role,
+    ),
+    index("commission_entries_payout_idx").on(table.payoutId),
+  ],
+);
+
 export const receipts = pgTable("receipts", {
   id: uuid("id").defaultRandom().primaryKey(),
   number: text("number").notNull().unique(),

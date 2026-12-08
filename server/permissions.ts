@@ -26,6 +26,7 @@ export const CAPABILITIES = [
   "feature_flags.manage",
   "audit.read",
   "report.read",
+  "commission.payout",
 ] as const;
 
 export type Capability = (typeof CAPABILITIES)[number];
@@ -62,6 +63,7 @@ const financeSupervisor: Capability[] = [
   ...finance,
   "audit.read",
   "invoice.delete",
+  "commission.payout",
 ];
 
 const cs: Capability[] = [

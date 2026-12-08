@@ -48,6 +48,9 @@ describe("accounting R1 formulas", () => {
     expect(hasCapability("invoice_clerk", "report.read")).toBe(false);
     expect(hasCapability("cs", "report.read")).toBe(false);
     expect(hasCapability("cs", "payment.read")).toBe(false);
+    expect(hasCapability("finance_supervisor", "commission.payout")).toBe(true);
+    expect(hasCapability("admin", "commission.payout")).toBe(true);
+    expect(hasCapability("finance", "commission.payout")).toBe(false);
   });
 
   it("calculates AR aging bucket boundaries", () => {
