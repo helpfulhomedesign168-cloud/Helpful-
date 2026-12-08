@@ -205,24 +205,29 @@ export function LiveCancellationDetail() {
 
   return (
     <>
-      <div className="page-head"><div><button className="icon-button" onClick={() => nav("/cancellation-cases")} aria-label="返回退款"><ArrowLeft size={20} /></button><p className="eyebrow">退款 · Live API</p><h1>{data.invoice.number}</h1></div><Badge>{STATUS_LABELS[data.case.status] ?? data.case.status}</Badge></div>
+      <PageHead
+        eyebrow={`退款 · ${data.customer.name}`}
+        title={data.invoice.number}
+        actions={<div className="workorder-head-actions"><Button variant="ghost" onClick={() => nav("/cancellation-cases")} aria-label="返回退款"><ArrowLeft size={18} /> 返回退款</Button><Badge strong={data.case.status === "completed"}>{STATUS_LABELS[data.case.status] ?? data.case.status}</Badge></div>}
+      />
       <div className="list-panel">
         <div className="invoice-summary-grid">
           <div><span>客戶</span><strong>{data.customer.name}</strong><small>{data.customer.phone}</small></div>
           <div><span>Invoice 總額</span><strong>{money(data.invoice.totalCents / 100)}</strong></div>
           <div><span>已收金額</span><strong>{money(data.invoice.validPaidCents / 100)}</strong></div>
+          <div><span>退款金額</span><strong>{money((data.case.refundAmountCents ?? 0) / 100)}</strong><small>{STATUS_LABELS[data.case.status] ?? data.case.status}</small></div>
         </div>
         <p className="muted">退款原因：{data.case.reason}</p>
         <form onSubmit={save}>
           <div className="form-grid two">
-            <Field label="狀態"><select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>{Object.entries(STATUS_LABELS).filter(([value]) => value !== "completed").map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></Field>
-            <Field label="退款金額"><input type="number" min="0" step="0.01" value={form.refundAmount} onChange={(e) => setForm({ ...form, refundAmount: e.target.value })} /></Field>
-            <Field label="扣減金額"><input type="number" min="0" step="0.01" value={form.deductions} onChange={(e) => setForm({ ...form, deductions: e.target.value })} /></Field>
-            <Field label="退款原因"><input value={form.refundReason} onChange={(e) => setForm({ ...form, refundReason: e.target.value })} /></Field>
-            <Field label="銀行"><input value={form.bankName} onChange={(e) => setForm({ ...form, bankName: e.target.value })} /></Field>
-            <Field label="戶口名稱"><input value={form.bankAccountName} onChange={(e) => setForm({ ...form, bankAccountName: e.target.value })} /></Field>
-            <Field label="戶口號碼"><input value={form.bankAccountNumber} onChange={(e) => setForm({ ...form, bankAccountNumber: e.target.value })} /></Field>
-            <Field label="轉帳參考"><input value={form.transferReference} onChange={(e) => setForm({ ...form, transferReference: e.target.value })} /></Field>
+            <Field label="狀態">{data.case.status === "completed" ? <input value="已完成" disabled /> : <select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>{Object.entries(STATUS_LABELS).filter(([value]) => value !== "completed").map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>}</Field>
+            <Field label="退款金額"><input type="number" min="0" step="0.01" value={form.refundAmount} disabled={data.case.status === "completed"} onChange={(e) => setForm({ ...form, refundAmount: e.target.value })} /></Field>
+            <Field label="扣減金額"><input type="number" min="0" step="0.01" value={form.deductions} disabled={data.case.status === "completed"} onChange={(e) => setForm({ ...form, deductions: e.target.value })} /></Field>
+            <Field label="退款原因"><input value={form.refundReason} disabled={data.case.status === "completed"} onChange={(e) => setForm({ ...form, refundReason: e.target.value })} /></Field>
+            <Field label="銀行"><input value={form.bankName} disabled={data.case.status === "completed"} onChange={(e) => setForm({ ...form, bankName: e.target.value })} /></Field>
+            <Field label="戶口名稱"><input value={form.bankAccountName} disabled={data.case.status === "completed"} onChange={(e) => setForm({ ...form, bankAccountName: e.target.value })} /></Field>
+            <Field label="戶口號碼"><input value={form.bankAccountNumber} disabled={data.case.status === "completed"} onChange={(e) => setForm({ ...form, bankAccountNumber: e.target.value })} /></Field>
+            <Field label="轉帳參考"><input value={form.transferReference} disabled={data.case.status === "completed"} onChange={(e) => setForm({ ...form, transferReference: e.target.value })} /></Field>
           </div>
           <h2 className="section-title">文件</h2>
           <div className="form-grid three">
