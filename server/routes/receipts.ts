@@ -1,12 +1,93 @@
 import { Hono } from "hono";
-import { eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { getDb } from "../db/client";
 import { customers, invoices, payments, receipts, users } from "../db/schema";
 import type { AppEnv } from "../auth";
 import { requireAuth } from "../auth";
 import { requireCapability } from "../guards";
+import { hktDate, isValidDate } from "../accounting";
 
 export const receiptsRoute = new Hono<AppEnv>();
+
+receiptsRoute.get(
+  "/",
+  requireAuth,
+  requireCapability("payment.read"),
+  async (c) => {
+    const page = Number(c.req.query("page") ?? 1);
+    const pageSize = Number(c.req.query("pageSize") ?? 20);
+    if (!Number.isInteger(page) || page < 1) {
+      return c.json({ error: { code: "VALIDATION_ERROR", message: "page 必須為正整數。" } }, 400);
+    }
+    if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > 100) {
+      return c.json({ error: { code: "VALIDATION_ERROR", message: "pageSize 必須為 1–100。" } }, 400);
+    }
+    const from = c.req.query("from");
+    const to = c.req.query("to");
+    if ((from && !isValidDate(from)) || (to && !isValidDate(to))) {
+      return c.json({ error: { code: "VALIDATION_ERROR", message: "日期格式必須為 YYYY-MM-DD。" } }, 400);
+    }
+    const effectiveFrom = from ?? undefined;
+    const effectiveTo = to ?? (from ? hktDate(new Date()) : undefined);
+    if (effectiveFrom && effectiveTo && effectiveFrom > effectiveTo) {
+      return c.json({ error: { code: "VALIDATION_ERROR", message: "開始日期不可晚於結束日期。" } }, 400);
+    }
+    const invoiceId = c.req.query("invoiceId");
+    const customerId = c.req.query("customerId");
+    const q = c.req.query("q")?.trim();
+    const conditions: ReturnType<typeof and>[] = [];
+    if (effectiveFrom) conditions.push(sql`(${receipts.issuedAt} AT TIME ZONE 'Asia/Hong_Kong')::date >= ${effectiveFrom}::date`);
+    if (effectiveTo) conditions.push(sql`(${receipts.issuedAt} AT TIME ZONE 'Asia/Hong_Kong')::date <= ${effectiveTo}::date`);
+    if (invoiceId) conditions.push(eq(invoices.id, invoiceId));
+    if (customerId) conditions.push(eq(customers.id, customerId));
+    if (q) {
+      conditions.push(sql`(strpos(lower(${receipts.number}), lower(${q})) > 0 OR strpos(lower(${invoices.number}), lower(${q})) > 0 OR strpos(lower(${customers.name}), lower(${q})) > 0)`);
+    }
+    const db = getDb();
+    const base = db
+      .select({
+        id: receipts.id,
+        number: receipts.number,
+        issuedAt: receipts.issuedAt,
+        amountCents: receipts.amountCents,
+        paymentId: payments.id,
+        invoiceId: invoices.id,
+        invoiceNumber: invoices.number,
+        customerName: customers.name,
+        issuedByName: users.name,
+        method: payments.method,
+        paidAt: payments.paidAt,
+      })
+      .from(receipts)
+      .innerJoin(payments, eq(receipts.paymentId, payments.id))
+      .innerJoin(invoices, eq(payments.invoiceId, invoices.id))
+      .innerJoin(customers, eq(invoices.customerId, customers.id))
+      .innerJoin(users, eq(receipts.issuedBy, users.id));
+    const where = conditions.length ? and(...conditions) : undefined;
+    const items = await base
+      .where(where)
+      .orderBy(desc(receipts.issuedAt))
+      .limit(pageSize)
+      .offset((page - 1) * pageSize);
+    const [totalRow] = await db
+      .select({
+        total: sql<number>`count(*)::int`,
+        totalAmountCents: sql<number>`coalesce(sum(${receipts.amountCents}), 0)::int`,
+      })
+      .from(receipts)
+      .innerJoin(payments, eq(receipts.paymentId, payments.id))
+      .innerJoin(invoices, eq(payments.invoiceId, invoices.id))
+      .innerJoin(customers, eq(invoices.customerId, customers.id))
+      .where(where);
+    return c.json({
+      items,
+      page,
+      pageSize,
+      total: Number(totalRow?.total ?? 0),
+      totalAmountCents: Number(totalRow?.totalAmountCents ?? 0),
+    });
+  },
+);
 
 receiptsRoute.get(
   "/:id",

@@ -95,6 +95,8 @@ export type InvoiceDetailData = InvoiceSummary & {
   priceAdjustmentReason?: string | null;
   refundedCents?: number;
   netPaidCents?: number;
+  refundStatus?: "none" | "partial" | "full";
+  outstandingCents?: number;
   supervisorName: string | null;
   grantApplicationNumber: string | null;
   grantApprovedAmountCents: number | null;

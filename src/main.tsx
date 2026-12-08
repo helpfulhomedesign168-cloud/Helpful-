@@ -36,6 +36,9 @@ import { DirectInvoices } from "./pages/DirectInvoices";
 import { LiveInvoiceEdit } from "./pages/LiveInvoiceEdit";
 import { AccountingDashboard } from "./pages/AccountingDashboard";
 import { BusinessOrders } from "./pages/BusinessOrders";
+import { LiveCashflow } from "./pages/LiveCashflow";
+import { LiveReceiptRegister } from "./pages/LiveReceiptRegister";
+import { LiveRefundReport } from "./pages/LiveRefundReport";
 import {
   CancellationCaseDetail,
   CancellationCases,
@@ -174,7 +177,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
             <Route
               path="/accounting-dashboard"
               element={
-                <Guard roles={["finance_supervisor", "admin"]}>
+                <Guard roles={["finance", "finance_supervisor", "admin"]}>
                   <AccountingDashboard />
                 </Guard>
               }
@@ -182,8 +185,32 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
             <Route
               path="/business-orders"
               element={
-                <Guard roles={["finance_supervisor", "admin"]}>
+                <Guard roles={["finance", "finance_supervisor", "admin"]}>
                   <BusinessOrders />
+                </Guard>
+              }
+            />
+            <Route
+              path="/cashflow"
+              element={
+                <Guard roles={["finance", "finance_supervisor", "admin"]}>
+                  <LiveCashflow />
+                </Guard>
+              }
+            />
+            <Route
+              path="/receipts"
+              element={
+                <Guard roles={["invoice_clerk", "finance", "finance_supervisor", "admin"]}>
+                  <LiveReceiptRegister />
+                </Guard>
+              }
+            />
+            <Route
+              path="/refund-report"
+              element={
+                <Guard roles={["finance", "finance_supervisor", "admin"]}>
+                  <LiveRefundReport />
                 </Guard>
               }
             />

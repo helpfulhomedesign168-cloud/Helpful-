@@ -1,0 +1,62 @@
+export const REPORT_TIMEZONE = "Asia/Hong_Kong";
+export const REPORT_TIMEZONE_OFFSET = "+08:00";
+
+export type RefundStatus = "none" | "partial" | "full";
+
+export function refundStatus(validPaidCents: number, refundedCents: number): RefundStatus {
+  if (refundedCents <= 0) return "none";
+  if (validPaidCents <= 0 || refundedCents >= validPaidCents) return "full";
+  return "partial";
+}
+
+export function netCollectedCents(validPaidCents: number, refundedCents: number) {
+  return Math.max(0, validPaidCents - refundedCents);
+}
+
+export function netBilledCents(totalCents: number, refundedCents: number) {
+  return Math.max(0, totalCents - refundedCents);
+}
+
+export function outstandingForStatus(
+  status: string,
+  totalCents: number,
+  validPaidCents: number,
+  refundedCents: number,
+) {
+  if (refundedCents > 0 || status === "refunded" || status === "voided") return 0;
+  return Math.max(0, totalCents - validPaidCents);
+}
+
+export function isValidDate(value: string | undefined): value is string {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+export function validateDateRange(from: string | undefined, to: string | undefined) {
+  if (!isValidDate(from) || !isValidDate(to)) {
+    return { ok: false as const, message: "日期格式必須為 YYYY-MM-DD。" };
+  }
+  if (from > to) {
+    return { ok: false as const, message: "開始日期不可晚於結束日期。" };
+  }
+  return { ok: true as const, from, to };
+}
+
+export function hktDate(value: Date | string) {
+  const date = typeof value === "string" ? new Date(value) : value;
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: REPORT_TIMEZONE,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(date);
+}
+
+export function hktPeriod(value: Date | string, groupBy: "month" | "day") {
+  return groupBy === "month" ? hktDate(value).slice(0, 7) : hktDate(value);
+}
+
+export function escapeLike(value: string) {
+  return value.replace(/[\\%_]/g, "\\$&");
+}

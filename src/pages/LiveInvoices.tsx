@@ -405,7 +405,7 @@ export function LiveInvoiceDetail() {
         <div className={`invoice-summary-grid ${canViewPayments ? "" : "compact"}`}>
           <div><span>成交總額</span><strong>{money(invoice.totalCents / 100)}</strong></div>
           {canViewPayments && <div><span>已核有效收款</span><strong>{money(invoice.validPaidCents / 100)} · {percent}%</strong>{(invoice.refundedCents ?? 0) > 0 && <small>已退款 {money((invoice.refundedCents ?? 0) / 100)} · 淨收 {money((invoice.netPaidCents ?? invoice.validPaidCents) / 100)}</small>}</div>}
-          {canViewPayments && <div className="invoice-balance-card"><span>尚欠餘額</span><strong className={invoice.totalCents > invoice.validPaidCents ? "balance-outstanding" : "balance-settled"}>{money(Math.max(0, invoice.totalCents - invoice.validPaidCents) / 100)}</strong>{invoice.totalCents > invoice.validPaidCents ? <small>未收足</small> : <small>已收清</small>}</div>}
+          {canViewPayments && <div className="invoice-balance-card"><span>尚欠餘額</span><strong className={(invoice.outstandingCents ?? Math.max(0, invoice.totalCents - invoice.validPaidCents)) > 0 ? "balance-outstanding" : "balance-settled"}>{money((invoice.outstandingCents ?? Math.max(0, invoice.totalCents - invoice.validPaidCents)) / 100)}</strong>{(invoice.outstandingCents ?? Math.max(0, invoice.totalCents - invoice.validPaidCents)) > 0 ? <small>未收足</small> : <small>{invoice.refundedCents ? "已退款／已收清" : "已收清"}</small>}</div>}
           <div><span>客戶</span><strong>{invoice.customer.name}</strong><small>{invoice.customer.phone}</small></div>
         </div>
         {invoice.paymentStatus && !invoice.paymentStatus.completed && <p className="release-gate-note">尚未收足：累計有效收款需達 {money(invoice.paymentStatus.csReleaseDueCents / 100)}（成交額50%）。核對付款後會自動建立工程單及通知CS。</p>}

@@ -145,6 +145,10 @@ export function Shell() {
       : actor.role === "finance"
         ? [
             ["/finance", "收款核對", Receipt],
+            ["/accounting-dashboard", "會計總覽", ChartNoAxesCombined],
+            ["/cashflow", "現金收入", Receipt],
+            ["/receipts", "收據登記", FileText],
+            ["/refund-report", "退款報表", FileText],
             ["/invoices", "已開單據", Files],
             ["/cancellation-cases", "退款", FileText],
           ]
@@ -152,6 +156,7 @@ export function Shell() {
         ? [
             ["/quotes/new?direct=1", "建立發票", Receipt],
             ["/invoices", "單據管理", Files],
+            ["/receipts", "收據登記", FileText],
             ["/customers", "客戶", Users],
             ["/municipal-orders", "市政單", FileText],
           ]
@@ -165,6 +170,9 @@ export function Shell() {
                       ChartNoAxesCombined,
                     ],
                     ["/business-orders", "營業單", Files],
+                    ["/cashflow", "現金收入", Receipt],
+                    ["/receipts", "收據登記", FileText],
+                    ["/refund-report", "退款報表", FileText],
                     ["/audit-logs", "審計紀錄", FileText],
                   ]
                 : []),
@@ -186,6 +194,9 @@ export function Shell() {
               ["/suppliers", "供應商", Truck],
               ["/municipal-orders", "市政單", FileText],
               ["/business-orders", "營業單", Files],
+              ["/cashflow", "現金收入", Receipt],
+              ["/receipts", "收據登記", FileText],
+              ["/refund-report", "退款報表", FileText],
               ["/cancellation-cases", "退款", FileText],
                 ["/customers", "客戶", Users],
               ["/product-styles", "產品款式", Palette],

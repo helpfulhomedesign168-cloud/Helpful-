@@ -26,6 +26,7 @@ import type { AppEnv } from "../auth";
 import { requireAuth } from "../auth";
 import { requireCapability } from "../guards";
 import { hasCapability } from "../permissions";
+import { netCollectedCents, outstandingForStatus, refundStatus } from "../accounting";
 import type { Role } from "../roles";
 import { deletePaymentProof, signedPaymentProof } from "../storage";
 
@@ -463,7 +464,9 @@ async function invoiceDetail(id: string) {
     ...rows[0],
     handwrittenProofUrl,
     refundedCents,
-    netPaidCents: Math.max(0, validPaidCents - refundedCents),
+    netPaidCents: netCollectedCents(validPaidCents, refundedCents),
+    refundStatus: refundStatus(validPaidCents, refundedCents),
+    outstandingCents: outstandingForStatus(rows[0].status, rows[0].totalCents, validPaidCents, refundedCents),
     version: {
       id: version.id,
       versionNo: version.versionNo,
@@ -504,6 +507,8 @@ export function redactInvoiceForRole(detail: any, role: Role) {
     validPaidCents: 0,
     refundedCents: 0,
     netPaidCents: 0,
+    refundStatus: "none",
+    outstandingCents: 0,
     handwrittenTotalCents: null,
     handwrittenProofUrl: null,
     financialsRedacted: true,

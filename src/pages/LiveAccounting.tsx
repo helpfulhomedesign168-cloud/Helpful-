@@ -7,12 +7,14 @@ import { money } from "../domain/types";
 
 type AccountingData = {
   month: string;
-  turnoverCents: number; collectedCents: number; outstandingCents: number;
+  turnoverCents: number; refundedCents: number; netTurnoverCents: number;
+  collectedCents: number; netCollectedCents: number; outstandingCents: number;
   expensesCents: number; grossProfitCents: number; commissionsCents: number; netProfitCents: number;
+  dataQualityWarnings?: string[];
   jobCount: number; completedJobs: number;
-  jobs: Array<{ invoiceId: string; invoiceNumber: string; orderNumber: string | null; customerName: string; salesName: string; category: string; revenueCents: number; collectedCents: number; expensesCents: number; grossProfitCents: number; margin: number; completed: boolean }>;
+  jobs: Array<{ invoiceId: string; invoiceNumber: string; orderNumber: string | null; customerName: string; salesName: string; category: string; revenueCents: number; refundedCents: number; netRevenueCents: number; collectedCents: number; netCollectedCents: number; outstandingCents: number; expensesCents: number; grossProfitCents: number; margin: number; completed: boolean }>;
   sales: Array<{ name: string; jobCount: number; revenueCents: number; collectedCents: number; salesCommissionCents: number; supervisorCommissionCents: number; headCommissionCents: number; commissionCents: number; missingTeamCount: number }>;
-  months: Array<{ month: string; turnoverCents: number; expensesCents: number; grossProfitCents: number }>;
+  months: Array<{ month: string; turnoverCents: number; refundedCents: number; netRevenueCents: number; expensesCents: number; grossProfitCents: number }>;
 };
 
 export function LiveAccountingDashboard() {
@@ -31,11 +33,14 @@ export function LiveAccountingDashboard() {
   if (error) return <Empty title="未能讀取會計數據" description={error} />;
   if (!data) return <p className="muted">正在讀取會計數據…</p>;
   const kpis = [
-    ["本月營業額", data.turnoverCents, `${data.jobCount} 張 Invoice`, "primary"],
-    ["已收款", data.collectedCents, "有效付款", ""],
-    ["應收未收", data.outstandingCents, "待收餘額", ""],
+    ["營業額 (Gross)", data.turnoverCents, `${data.jobCount} 張 Invoice`, "primary"],
+    ["退款", data.refundedCents, "已完成退款", ""],
+    ["淨營業額", data.netTurnoverCents, "Gross − Refund", ""],
+    ["已收款 (Gross)", data.collectedCents, "有效付款", ""],
+    ["淨收款", data.netCollectedCents, "Gross − Refund", ""],
+    ["應收未收", data.outstandingCents, "只計未退款 open invoice", ""],
     ["工程支出", data.expensesCents, "師傅及額外工程", ""],
-    ["毛利", data.grossProfitCents, "營業額 − 工程支出", ""],
+    ["毛利", data.grossProfitCents, "淨營業額 − 工程支出", ""],
     ["應計 Sales 佣金", data.commissionsCents, "按已開單營業額計算", ""],
     ["扣除佣金後淨利", data.netProfitCents, `${data.completedJobs} 張工程已完成`, "net"],
   ] as const;
@@ -43,16 +48,17 @@ export function LiveAccountingDashboard() {
   return (
     <>
       <PageHead eyebrow="會計主管 · 公司營運" title="儀表板" actions={<label className="month-picker"><span>統計月份</span><input type="month" aria-label="統計月份" value={month} onChange={(event) => setMonth(event.target.value)} /></label>} />
+      {data.dataQualityWarnings?.map((warning) => <p className="form-error" key={warning}>{warning}</p>)}
       <div className="accounting-kpis">{kpis.map(([label, cents, note, tone]) => <div className={`accounting-kpi ${tone}`} key={label}><span>{label}</span><strong>{money(cents / 100)}</strong><small>{note}</small></div>)}</div>
       <div className="accounting-overview-grid">
         <section className="list-panel accounting-trend"><div className="accounting-section-head"><div><h2>營運趨勢</h2><p>最近 6 個月營業額、支出及毛利</p></div></div>
-          <div className="table-scroll"><table className="accounting-job-table"><thead><tr><th>月份</th><th className="numeric">營業額</th><th className="numeric">支出</th><th className="numeric">毛利</th><th>圖示</th></tr></thead><tbody>{data.months.map((row) => <tr key={row.month}><td>{row.month}</td><td className="numeric">{money(row.turnoverCents / 100)}</td><td className="numeric">{money(row.expensesCents / 100)}</td><td className="numeric">{money(row.grossProfitCents / 100)}</td><td><div className="payment-progress-track"><span style={{ width: `${Math.min(100, (row.turnoverCents / maxMonth) * 100)}%` }} /></div></td></tr>)}</tbody></table></div>
+          <div className="table-scroll"><table className="accounting-job-table"><thead><tr><th>月份</th><th className="numeric">營業額</th><th className="numeric">退款</th><th className="numeric">淨營業額</th><th className="numeric">支出</th><th className="numeric">毛利</th><th>圖示</th></tr></thead><tbody>{data.months.map((row) => <tr key={row.month}><td>{row.month}</td><td className="numeric">{money(row.turnoverCents / 100)}</td><td className="numeric">{money(row.refundedCents / 100)}</td><td className="numeric">{money(row.netRevenueCents / 100)}</td><td className="numeric">{money(row.expensesCents / 100)}</td><td className="numeric">{money(row.grossProfitCents / 100)}</td><td><div className="payment-progress-track"><span style={{ width: `${Math.min(100, (row.turnoverCents / maxMonth) * 100)}%` }} /></div></td></tr>)}</tbody></table></div>
           <div className="accounting-trend-total">毛利率：<strong>{data.turnoverCents > 0 ? (((data.turnoverCents - data.expensesCents) / data.turnoverCents) * 100).toFixed(1) : "0.0"}%</strong></div>
         </section>
         <section className="list-panel accounting-myob"><div className="accounting-section-head"><div><h2>MYOB 對接</h2><p>會計系統整合狀態</p></div><Badge>未連接</Badge></div><p>MYOB／ABSS 尚未連接。收入、支出、佣金及月份欄位已預留作日後 MYOB 對接。</p><div className="myob-mapping"><span>已預留欄位</span><ul><li>Invoice 收入</li><li>工程支出</li><li>Sales 佣金</li><li>每月 Turnover</li></ul></div><Button className="full-width" disabled>連接 MYOB（下一步）</Button></section>
       </div>
       <section className="list-panel accounting-jobs"><div className="accounting-section-head"><div><h2>營業單</h2><p>只計已安排師傅及額外工程的實際支出；未安排工程支出暫為 HK$0。</p></div></div>
-        {data.jobs.length === 0 ? <Empty title="本月未有 Invoice" /> : <div className="table-scroll"><table className="accounting-job-table"><thead><tr><th>Invoice／工程單</th><th>客戶</th><th>Sales</th><th>分類</th><th className="numeric">收入</th><th className="numeric">支出</th><th className="numeric">毛利</th><th className="numeric">已收款</th><th>狀態</th></tr></thead><tbody>{data.jobs.map((job) => <tr key={job.invoiceId}><td><button type="button" className="text-button" onClick={() => navigate(`/invoices/${job.invoiceId}`)}><strong>{job.invoiceNumber}</strong><small>{job.orderNumber || "未出工程單"}</small></button></td><td>{job.customerName}</td><td>{job.salesName}</td><td>{job.category}</td><td className="numeric">{money(job.revenueCents / 100)}</td><td className="numeric">{money(job.expensesCents / 100)}</td><td className="numeric">{money(job.grossProfitCents / 100)}</td><td className="numeric">{money(job.collectedCents / 100)}</td><td><Badge strong={job.completed}>{job.completed ? "已完成工程" : "進行中"}</Badge></td></tr>)}</tbody></table></div>}
+        {data.jobs.length === 0 ? <Empty title="本月未有 Invoice" /> : <div className="table-scroll"><table className="accounting-job-table"><thead><tr><th>Invoice／工程單</th><th>客戶</th><th>Sales</th><th>分類</th><th className="numeric">收入</th><th className="numeric">退款</th><th className="numeric">淨收入</th><th className="numeric">支出</th><th className="numeric">毛利</th><th className="numeric">已收</th><th className="numeric">淨收</th><th>狀態</th></tr></thead><tbody>{data.jobs.map((job) => <tr key={job.invoiceId}><td><button type="button" className="text-button" onClick={() => navigate(`/invoices/${job.invoiceId}`)}><strong>{job.invoiceNumber}</strong><small>{job.orderNumber || "未出工程單"}</small></button></td><td>{job.customerName}</td><td>{job.salesName}</td><td>{job.category}</td><td className="numeric">{money(job.revenueCents / 100)}</td><td className="numeric">{money(job.refundedCents / 100)}</td><td className="numeric">{money(job.netRevenueCents / 100)}</td><td className="numeric">{money(job.expensesCents / 100)}</td><td className="numeric">{money(job.grossProfitCents / 100)}</td><td className="numeric">{money(job.collectedCents / 100)}</td><td className="numeric">{money(job.netCollectedCents / 100)}</td><td><Badge strong={job.completed}>{job.completed ? "已完成工程" : "進行中"}</Badge></td></tr>)}</tbody></table></div>}
       </section>
       <section className="list-panel accounting-sales">
         <div className="accounting-section-head"><div><h2>每個 Sales 應計佣金</h2><p>按已開單營業額計算：Sales 8%／低於95折 6%；Supervisor Team A 4%／3%，Team B 3%／2%；Team B Head 1%。</p></div><span>按 salesName 分組</span></div>

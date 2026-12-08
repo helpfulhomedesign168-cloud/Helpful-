@@ -17341,8 +17341,8 @@ var $ZodDate = /* @__PURE__ */ $constructor("$ZodDate", (inst, def) => {
     }
     const input2 = payload.value;
     const isDate = input2 instanceof Date;
-    const isValidDate = isDate && !Number.isNaN(input2.getTime());
-    if (isValidDate)
+    const isValidDate2 = isDate && !Number.isNaN(input2.getTime());
+    if (isValidDate2)
       return payload;
     payload.issues.push({
       expected: "date",
@@ -36226,6 +36226,51 @@ function normalizeLineAmounts(lines, role) {
   });
 }
 
+// server/accounting.ts
+var REPORT_TIMEZONE = "Asia/Hong_Kong";
+var REPORT_TIMEZONE_OFFSET = "+08:00";
+function refundStatus(validPaidCents, refundedCents) {
+  if (refundedCents <= 0) return "none";
+  if (validPaidCents <= 0 || refundedCents >= validPaidCents) return "full";
+  return "partial";
+}
+function netCollectedCents(validPaidCents, refundedCents) {
+  return Math.max(0, validPaidCents - refundedCents);
+}
+function netBilledCents(totalCents, refundedCents) {
+  return Math.max(0, totalCents - refundedCents);
+}
+function outstandingForStatus(status, totalCents, validPaidCents, refundedCents) {
+  if (refundedCents > 0 || status === "refunded" || status === "voided") return 0;
+  return Math.max(0, totalCents - validPaidCents);
+}
+function isValidDate(value2) {
+  if (!value2 || !/^\d{4}-\d{2}-\d{2}$/.test(value2)) return false;
+  const date6 = /* @__PURE__ */ new Date(`${value2}T00:00:00Z`);
+  return !Number.isNaN(date6.getTime()) && date6.toISOString().slice(0, 10) === value2;
+}
+function validateDateRange(from, to) {
+  if (!isValidDate(from) || !isValidDate(to)) {
+    return { ok: false, message: "\u65E5\u671F\u683C\u5F0F\u5FC5\u9808\u70BA YYYY-MM-DD\u3002" };
+  }
+  if (from > to) {
+    return { ok: false, message: "\u958B\u59CB\u65E5\u671F\u4E0D\u53EF\u665A\u65BC\u7D50\u675F\u65E5\u671F\u3002" };
+  }
+  return { ok: true, from, to };
+}
+function hktDate(value2) {
+  const date6 = typeof value2 === "string" ? new Date(value2) : value2;
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: REPORT_TIMEZONE,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  }).format(date6);
+}
+function hktPeriod(value2, groupBy) {
+  return groupBy === "month" ? hktDate(value2).slice(0, 7) : hktDate(value2);
+}
+
 // server/routes/invoices.ts
 var categorySchema2 = external_exports.enum(["self-pay", "grant-80k", "group-buy"]);
 var PaymentPlanError = class extends Error {
@@ -36577,7 +36622,9 @@ async function invoiceDetail(id) {
     ...rows[0],
     handwrittenProofUrl,
     refundedCents,
-    netPaidCents: Math.max(0, validPaidCents - refundedCents),
+    netPaidCents: netCollectedCents(validPaidCents, refundedCents),
+    refundStatus: refundStatus(validPaidCents, refundedCents),
+    outstandingCents: outstandingForStatus(rows[0].status, rows[0].totalCents, validPaidCents, refundedCents),
     version: {
       id: version3.id,
       versionNo: version3.versionNo,
@@ -36617,6 +36664,8 @@ function redactInvoiceForRole(detail, role) {
     validPaidCents: 0,
     refundedCents: 0,
     netPaidCents: 0,
+    refundStatus: "none",
+    outstandingCents: 0,
     handwrittenTotalCents: null,
     handwrittenProofUrl: null,
     financialsRedacted: true,
@@ -38270,6 +38319,69 @@ workOrdersRoute.delete(
 // server/routes/receipts.ts
 var receiptsRoute = new Hono3();
 receiptsRoute.get(
+  "/",
+  requireAuth,
+  requireCapability("payment.read"),
+  async (c2) => {
+    const page = Number(c2.req.query("page") ?? 1);
+    const pageSize = Number(c2.req.query("pageSize") ?? 20);
+    if (!Number.isInteger(page) || page < 1) {
+      return c2.json({ error: { code: "VALIDATION_ERROR", message: "page \u5FC5\u9808\u70BA\u6B63\u6574\u6578\u3002" } }, 400);
+    }
+    if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > 100) {
+      return c2.json({ error: { code: "VALIDATION_ERROR", message: "pageSize \u5FC5\u9808\u70BA 1\u2013100\u3002" } }, 400);
+    }
+    const from = c2.req.query("from");
+    const to = c2.req.query("to");
+    if (from && !isValidDate(from) || to && !isValidDate(to)) {
+      return c2.json({ error: { code: "VALIDATION_ERROR", message: "\u65E5\u671F\u683C\u5F0F\u5FC5\u9808\u70BA YYYY-MM-DD\u3002" } }, 400);
+    }
+    const effectiveFrom = from ?? void 0;
+    const effectiveTo = to ?? (from ? hktDate(/* @__PURE__ */ new Date()) : void 0);
+    if (effectiveFrom && effectiveTo && effectiveFrom > effectiveTo) {
+      return c2.json({ error: { code: "VALIDATION_ERROR", message: "\u958B\u59CB\u65E5\u671F\u4E0D\u53EF\u665A\u65BC\u7D50\u675F\u65E5\u671F\u3002" } }, 400);
+    }
+    const invoiceId = c2.req.query("invoiceId");
+    const customerId = c2.req.query("customerId");
+    const q = c2.req.query("q")?.trim();
+    const conditions = [];
+    if (effectiveFrom) conditions.push(sql`(${receipts.issuedAt} AT TIME ZONE 'Asia/Hong_Kong')::date >= ${effectiveFrom}::date`);
+    if (effectiveTo) conditions.push(sql`(${receipts.issuedAt} AT TIME ZONE 'Asia/Hong_Kong')::date <= ${effectiveTo}::date`);
+    if (invoiceId) conditions.push(eq(invoices.id, invoiceId));
+    if (customerId) conditions.push(eq(customers.id, customerId));
+    if (q) {
+      conditions.push(sql`(strpos(lower(${receipts.number}), lower(${q})) > 0 OR strpos(lower(${invoices.number}), lower(${q})) > 0 OR strpos(lower(${customers.name}), lower(${q})) > 0)`);
+    }
+    const db = getDb();
+    const base = db.select({
+      id: receipts.id,
+      number: receipts.number,
+      issuedAt: receipts.issuedAt,
+      amountCents: receipts.amountCents,
+      paymentId: payments.id,
+      invoiceId: invoices.id,
+      invoiceNumber: invoices.number,
+      customerName: customers.name,
+      issuedByName: users.name,
+      method: payments.method,
+      paidAt: payments.paidAt
+    }).from(receipts).innerJoin(payments, eq(receipts.paymentId, payments.id)).innerJoin(invoices, eq(payments.invoiceId, invoices.id)).innerJoin(customers, eq(invoices.customerId, customers.id)).innerJoin(users, eq(receipts.issuedBy, users.id));
+    const where = conditions.length ? and(...conditions) : void 0;
+    const items = await base.where(where).orderBy(desc(receipts.issuedAt)).limit(pageSize).offset((page - 1) * pageSize);
+    const [totalRow] = await db.select({
+      total: sql`count(*)::int`,
+      totalAmountCents: sql`coalesce(sum(${receipts.amountCents}), 0)::int`
+    }).from(receipts).innerJoin(payments, eq(receipts.paymentId, payments.id)).innerJoin(invoices, eq(payments.invoiceId, invoices.id)).innerJoin(customers, eq(invoices.customerId, customers.id)).where(where);
+    return c2.json({
+      items,
+      page,
+      pageSize,
+      total: Number(totalRow?.total ?? 0),
+      totalAmountCents: Number(totalRow?.totalAmountCents ?? 0)
+    });
+  }
+);
+receiptsRoute.get(
   "/:id",
   requireAuth,
   requireCapability("payment.read"),
@@ -38899,8 +39011,10 @@ reportsRoute.get(
       invoiceCount: sql`count(*)::int`,
       billedCents: sql`coalesce(sum(${invoices.totalCents}), 0)::int`,
       collectedCents: sql`coalesce(sum(${invoices.validPaidCents}), 0)::int`,
-      outstandingCents: sql`coalesce(sum(${invoices.totalCents} - ${invoices.validPaidCents}), 0)::int`
-    }).from(invoices).where(sql`${invoices.status} not in ('voided','refunded')`);
+      outstandingCents: sql`coalesce(sum(case when ${invoices.status} in ('issued','partially_paid','paid','released','completed') then greatest(${invoices.totalCents} - ${invoices.validPaidCents}, 0) else 0 end), 0)::int`
+    }).from(invoices).where(sql`${invoices.status} <> 'voided'`);
+    const [refund] = await db.select({ refundedCents: sql`coalesce(sum(${cancellationCases.refundAmountCents}), 0)::int` }).from(cancellationCases).innerJoin(invoices, eq(cancellationCases.invoiceId, invoices.id)).where(and(eq(cancellationCases.status, "completed"), sql`${invoices.status} <> 'voided'`));
+    const refundedCents = Number(refund?.refundedCents ?? 0);
     const statuses = await db.select({
       status: invoices.status,
       count: sql`count(*)::int`,
@@ -38915,7 +39029,16 @@ reportsRoute.get(
       createdAt: invoices.createdAt,
       customerName: customers.name
     }).from(invoices).innerJoin(customers, eq(invoices.customerId, customers.id)).orderBy(desc(invoices.createdAt)).limit(10);
-    return c2.json({ totals, statuses, recent });
+    return c2.json({
+      totals: {
+        ...totals,
+        refundedCents,
+        netBilledCents: netBilledCents(Number(totals.billedCents), refundedCents),
+        netCollectedCents: netCollectedCents(Number(totals.collectedCents), refundedCents)
+      },
+      statuses,
+      recent
+    });
   }
 );
 reportsRoute.get(
@@ -38994,6 +39117,110 @@ reportsRoute.get(
   }
 );
 reportsRoute.get(
+  "/cashflow",
+  requireAuth,
+  requireCapability("report.read"),
+  async (c2) => {
+    const range = validateDateRange(c2.req.query("from"), c2.req.query("to"));
+    if (!range.ok) return c2.json({ error: { code: "VALIDATION_ERROR", message: range.message } }, 400);
+    const groupBy = c2.req.query("groupBy") ?? "month";
+    if (groupBy !== "month" && groupBy !== "day") {
+      return c2.json({ error: { code: "VALIDATION_ERROR", message: "groupBy \u53EA\u63A5\u53D7 month \u6216 day\u3002" } }, 400);
+    }
+    const db = getDb();
+    const cashRows = await db.select({ amountCents: payments.amountCents, paidAt: payments.paidAt, custody: payments.custody }).from(payments).where(and(eq(payments.status, "valid"), gte(payments.paidAt, range.from), lte(payments.paidAt, range.to)));
+    const refundRows = await db.select({ amountCents: cancellationCases.refundAmountCents, completedAt: cancellationCases.completedAt }).from(cancellationCases).where(and(
+      eq(cancellationCases.status, "completed"),
+      sql`${cancellationCases.completedAt} >= ${`${range.from}T00:00:00${REPORT_TIMEZONE_OFFSET}`}::timestamptz`,
+      sql`${cancellationCases.completedAt} < (${`${range.to}T00:00:00${REPORT_TIMEZONE_OFFSET}`}::timestamptz + interval '1 day')`
+    ));
+    const receiptRows = await db.select({ amountCents: receipts.amountCents, issuedAt: receipts.issuedAt }).from(receipts).where(and(
+      sql`${receipts.issuedAt} >= ${`${range.from}T00:00:00${REPORT_TIMEZONE_OFFSET}`}::timestamptz`,
+      sql`${receipts.issuedAt} < (${`${range.to}T00:00:00${REPORT_TIMEZONE_OFFSET}`}::timestamptz + interval '1 day')`
+    ));
+    const periodMap = /* @__PURE__ */ new Map();
+    const addPeriod = (period, field2, amount) => {
+      const row = periodMap.get(period) ?? { cashInCents: 0, refundsOutCents: 0 };
+      row[field2] += amount;
+      periodMap.set(period, row);
+    };
+    const custodyMap = /* @__PURE__ */ new Map([["company", 0], ["sales", 0]]);
+    for (const row of cashRows) {
+      addPeriod(groupBy === "month" ? row.paidAt.slice(0, 7) : row.paidAt, "cashInCents", row.amountCents);
+      custodyMap.set(row.custody, (custodyMap.get(row.custody) ?? 0) + row.amountCents);
+    }
+    for (const row of refundRows) {
+      if (!row.completedAt) continue;
+      addPeriod(hktPeriod(row.completedAt, groupBy), "refundsOutCents", row.amountCents);
+    }
+    const cashInCents = cashRows.reduce((sum, row) => sum + row.amountCents, 0);
+    const refundsOutCents = refundRows.reduce((sum, row) => sum + row.amountCents, 0);
+    return c2.json({
+      from: range.from,
+      to: range.to,
+      timezone: REPORT_TIMEZONE,
+      summary: {
+        cashInCents,
+        refundsOutCents,
+        netCashCents: cashInCents - refundsOutCents,
+        paymentsCount: cashRows.length,
+        refundsCount: refundRows.length,
+        receiptsIssuedCents: receiptRows.reduce((sum, row) => sum + row.amountCents, 0)
+      },
+      byPeriod: [...periodMap.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([period, row]) => ({ period, ...row, netCashCents: row.cashInCents - row.refundsOutCents })),
+      byCustody: [...custodyMap.entries()].map(([custody, value2]) => ({ custody, cashInCents: value2 }))
+    });
+  }
+);
+reportsRoute.get(
+  "/refunds",
+  requireAuth,
+  requireCapability("report.read"),
+  async (c2) => {
+    const range = validateDateRange(c2.req.query("from"), c2.req.query("to"));
+    if (!range.ok) return c2.json({ error: { code: "VALIDATION_ERROR", message: range.message } }, 400);
+    const status = c2.req.query("status") ?? "completed";
+    if (status !== "completed" && status !== "all") {
+      return c2.json({ error: { code: "VALIDATION_ERROR", message: "status \u53EA\u63A5\u53D7 completed \u6216 all\u3002" } }, 400);
+    }
+    const db = getDb();
+    const createdByUser = alias(users, "refund_created_by");
+    const completedByUser = alias(users, "refund_completed_by");
+    const dateField = status === "completed" ? cancellationCases.completedAt : cancellationCases.createdAt;
+    const conditions = [
+      sql`${dateField} >= ${`${range.from}T00:00:00${REPORT_TIMEZONE_OFFSET}`}::timestamptz`,
+      sql`${dateField} < (${`${range.to}T00:00:00${REPORT_TIMEZONE_OFFSET}`}::timestamptz + interval '1 day')`
+    ];
+    if (status === "completed") conditions.push(eq(cancellationCases.status, "completed"));
+    const rows = await db.select({
+      caseId: cancellationCases.id,
+      invoiceId: invoices.id,
+      invoiceNumber: invoices.number,
+      customerName: customers.name,
+      status: cancellationCases.status,
+      completedAt: cancellationCases.completedAt,
+      createdAt: cancellationCases.createdAt,
+      refundAmountCents: cancellationCases.refundAmountCents,
+      deductionsCents: cancellationCases.deductionsCents,
+      bankName: cancellationCases.bankName,
+      transferReference: cancellationCases.transferReference,
+      createdByName: createdByUser.name,
+      completedByName: completedByUser.name
+    }).from(cancellationCases).innerJoin(invoices, eq(cancellationCases.invoiceId, invoices.id)).leftJoin(customers, eq(invoices.customerId, customers.id)).leftJoin(createdByUser, eq(cancellationCases.createdBy, createdByUser.id)).leftJoin(completedByUser, eq(cancellationCases.completedBy, completedByUser.id)).where(and(...conditions)).orderBy(desc(cancellationCases.completedAt), desc(cancellationCases.createdAt));
+    return c2.json({
+      from: range.from,
+      to: range.to,
+      timezone: REPORT_TIMEZONE,
+      summary: {
+        count: rows.length,
+        refundAmountCents: rows.reduce((sum, row) => sum + row.refundAmountCents, 0),
+        deductionsCents: rows.reduce((sum, row) => sum + row.deductionsCents, 0)
+      },
+      rows
+    });
+  }
+);
+reportsRoute.get(
   "/accounting",
   requireAuth,
   requireCapability("report.read"),
@@ -39020,6 +39247,11 @@ reportsRoute.get(
       createdAt: invoices.createdAt,
       customerName: customers.name
     }).from(invoices).innerJoin(customers, eq(invoices.customerId, customers.id)).where(sql`${invoices.createdAt} >= ${rangeStart}::date and ${invoices.createdAt} < ${rangeEnd}::date`);
+    const refundRows = await db.select({
+      invoiceId: cancellationCases.invoiceId,
+      refundedCents: sql`coalesce(sum(${cancellationCases.refundAmountCents}), 0)::int`
+    }).from(cancellationCases).where(eq(cancellationCases.status, "completed")).groupBy(cancellationCases.invoiceId);
+    const refundByInvoice = new Map(refundRows.map((row) => [row.invoiceId, Number(row.refundedCents)]));
     const orderRows = await db.select({ id: workOrders.id, invoiceId: workOrders.invoiceId, number: workOrders.number, status: workOrders.status }).from(workOrders);
     const assignmentRows = await db.select({ workOrderId: workOrderAssignments.workOrderId, feeCents: workOrderAssignments.feeCents }).from(workOrderAssignments);
     const extraRows = await db.select({ workOrderId: workOrderExtraWorks.workOrderId, priceCents: workOrderExtraWorks.priceCents }).from(workOrderExtraWorks);
@@ -39033,10 +39265,14 @@ reportsRoute.get(
     }
     const categoryName = (categories) => categories.includes("grant-80k") ? "8\u842C\u8CC7\u52A9" : categories.includes("group-buy") ? "\u5718\u8CFC" : "\u81EA\u8CBB";
     const [head] = await db.select({ name: users.name }).from(users).where(and(eq(users.role, "head"), eq(users.active, true))).limit(1);
-    const jobs = monthInvoices.filter((invoice) => invoice.createdAt.toISOString().slice(0, 7) === month).filter((invoice) => !["voided", "refunded"].includes(invoice.status)).map((invoice) => {
+    const jobs = monthInvoices.filter((invoice) => invoice.createdAt.toISOString().slice(0, 7) === month).filter((invoice) => invoice.status !== "voided").map((invoice) => {
       const order2 = orderByInvoice.get(invoice.id);
       const expensesCents2 = order2 ? expenseByOrder.get(order2.id) ?? 0 : 0;
-      const grossProfitCents = invoice.totalCents - expensesCents2;
+      const refundedCents2 = refundByInvoice.get(invoice.id) ?? 0;
+      const netRevenueCents = netBilledCents(invoice.totalCents, refundedCents2);
+      const netCollectedJobCents = netCollectedCents(invoice.validPaidCents, refundedCents2);
+      const outstandingCents2 = refundedCents2 > 0 || invoice.status === "refunded" ? 0 : Math.max(0, invoice.totalCents - invoice.validPaidCents);
+      const grossProfitCents = netRevenueCents - expensesCents2;
       const rates = commissionRates({
         totalCents: invoice.totalCents,
         salesName: invoice.salesName,
@@ -39067,11 +39303,14 @@ reportsRoute.get(
         category: categoryName(invoice.categories),
         createdAt: invoice.createdAt,
         revenueCents: invoice.totalCents,
+        refundedCents: refundedCents2,
+        netRevenueCents,
         collectedCents: invoice.validPaidCents,
-        outstandingCents: invoice.totalCents - invoice.validPaidCents,
+        netCollectedCents: netCollectedJobCents,
+        outstandingCents: outstandingCents2,
         expensesCents: expensesCents2,
         grossProfitCents,
-        margin: invoice.totalCents ? Number((grossProfitCents / invoice.totalCents * 100).toFixed(1)) : 0,
+        margin: netRevenueCents ? Number((grossProfitCents / netRevenueCents * 100).toFixed(1)) : 0,
         commissionCents,
         salesCommissionCents,
         supervisorCommissionCents,
@@ -39097,30 +39336,51 @@ reportsRoute.get(
     }
     const sales = [...salesMap.values()].sort((a, b) => b.commissionCents - a.commissionCents);
     const turnoverCents = sum("revenueCents");
+    const refundedCents = sum("refundedCents");
+    const netTurnoverCents = sum("netRevenueCents");
     const collectedCents = sum("collectedCents");
+    const netCollectedTotalCents = sum("netCollectedCents");
+    const outstandingCents = sum("outstandingCents");
     const expensesCents = sum("expensesCents");
     const commissionsCents = sum("commissionCents");
+    const dataQualityWarnings = [];
+    if (jobs.some((job) => job.refundedCents > job.collectedCents)) {
+      dataQualityWarnings.push("\u6709\u9000\u6B3E\u91D1\u984D\u9AD8\u65BC\u5DF2\u6536\u91D1\u984D\u7684\u8CC7\u6599\uFF0C\u6DE8\u6536\u6B3E\u5DF2\u4EE5 0 \u70BA\u4E0B\u9650\u3002");
+    }
     const trend = Array.from({ length: 6 }, (_, index2) => {
       const [year, value2] = month.split("-").map(Number);
       const date6 = new Date(Date.UTC(year, value2 - 1 - (5 - index2), 1));
       const key2 = `${date6.getUTCFullYear()}-${String(date6.getUTCMonth() + 1).padStart(2, "0")}`;
       const rows = monthInvoices.filter((invoice) => invoice.createdAt.toISOString().slice(0, 7) === key2);
       const revenue = rows.reduce((total, invoice) => total + invoice.totalCents, 0);
+      const refunded = rows.reduce((total, invoice) => total + (refundByInvoice.get(invoice.id) ?? 0), 0);
       const expense = rows.reduce((total, invoice) => {
         const order2 = orderByInvoice.get(invoice.id);
         return total + (order2 ? expenseByOrder.get(order2.id) ?? 0 : 0);
       }, 0);
-      return { month: key2, turnoverCents: revenue, expensesCents: expense, grossProfitCents: revenue - expense };
+      return {
+        month: key2,
+        turnoverCents: revenue,
+        refundedCents: refunded,
+        netRevenueCents: netBilledCents(revenue, refunded),
+        expensesCents: expense,
+        grossProfitCents: netBilledCents(revenue, refunded) - expense
+      };
     });
     return c2.json({
       month,
+      timezone: "UTC",
       turnoverCents,
+      refundedCents,
+      netTurnoverCents,
       collectedCents,
-      outstandingCents: turnoverCents - collectedCents,
+      netCollectedCents: netCollectedTotalCents,
+      outstandingCents,
       expensesCents,
-      grossProfitCents: turnoverCents - expensesCents,
+      grossProfitCents: netTurnoverCents - expensesCents,
       commissionsCents,
-      netProfitCents: turnoverCents - expensesCents - commissionsCents,
+      netProfitCents: netTurnoverCents - expensesCents - commissionsCents,
+      dataQualityWarnings,
       jobCount: jobs.length,
       completedJobs: jobs.filter((job) => job.completed).length,
       jobs,

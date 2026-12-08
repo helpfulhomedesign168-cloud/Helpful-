@@ -1,0 +1,57 @@
+import { describe, expect, it } from "vitest";
+import { hasCapability } from "../server/permissions";
+import {
+  escapeLike,
+  hktDate,
+  netBilledCents,
+  netCollectedCents,
+  outstandingForStatus,
+  refundStatus,
+  validateDateRange,
+} from "../server/accounting";
+
+describe("accounting R1 formulas", () => {
+  it("derives refund status from paid amount", () => {
+    expect(refundStatus(100_000, 0)).toBe("none");
+    expect(refundStatus(100_000, 30_000)).toBe("partial");
+    expect(refundStatus(100_000, 100_000)).toBe("full");
+    expect(refundStatus(0, 10_000)).toBe("full");
+  });
+
+  it("never produces negative net values", () => {
+    expect(netBilledCents(100_000, 30_000)).toBe(70_000);
+    expect(netCollectedCents(100_000, 30_000)).toBe(70_000);
+    expect(netBilledCents(10_000, 20_000)).toBe(0);
+    expect(netCollectedCents(10_000, 20_000)).toBe(0);
+  });
+
+  it("does not count refunded/voided invoices as outstanding", () => {
+    expect(outstandingForStatus("issued", 100_000, 40_000, 0)).toBe(60_000);
+    expect(outstandingForStatus("paid", 100_000, 100_000, 0)).toBe(0);
+    expect(outstandingForStatus("refunded", 100_000, 100_000, 30_000)).toBe(0);
+    expect(outstandingForStatus("voided", 100_000, 40_000, 0)).toBe(0);
+  });
+
+  it("uses HKT dates for period boundaries", () => {
+    expect(hktDate("2026-01-31T15:30:00.000Z")).toBe("2026-01-31");
+    expect(hktDate("2026-01-31T16:30:00.000Z")).toBe("2026-02-01");
+  });
+
+  it("keeps accounting permissions separated", () => {
+    expect(hasCapability("finance_supervisor", "report.read")).toBe(true);
+    expect(hasCapability("finance_supervisor", "payment.read")).toBe(true);
+    expect(hasCapability("finance_supervisor", "receipt.issue")).toBe(false);
+    expect(hasCapability("finance", "report.read")).toBe(true);
+    expect(hasCapability("invoice_clerk", "payment.read")).toBe(true);
+    expect(hasCapability("invoice_clerk", "report.read")).toBe(false);
+    expect(hasCapability("cs", "report.read")).toBe(false);
+    expect(hasCapability("cs", "payment.read")).toBe(false);
+  });
+
+  it("validates inclusive ranges and escapes LIKE wildcards", () => {
+    expect(validateDateRange("2026-01-01", "2026-01-31").ok).toBe(true);
+    expect(validateDateRange("2026-02-01", "2026-01-31").ok).toBe(false);
+    expect(validateDateRange("2026-13-01", "2026-12-31").ok).toBe(false);
+    expect(escapeLike("A_B%")).toBe("A\\_B\\%");
+  });
+});
