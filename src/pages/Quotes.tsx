@@ -1117,6 +1117,10 @@ export function QuoteEditor() {
       }));
   }
   async function saveCustomerAndContinue() {
+    if (!customer.name.trim() || !customer.phone.trim()) {
+      window.alert("請先填寫客戶姓名及聯絡電話。");
+      return;
+    }
     if (customer.name.trim() && customer.phone.trim()) {
       if (live && accessToken) {
         try {
@@ -2566,9 +2570,7 @@ export function QuoteEditor() {
                 disabled={
                   pendingCount > 0 ||
                   onlyCustom ||
-                  !lines.length ||
-                  !customer.name.trim() ||
-                  !customer.phone.trim()
+                  !lines.length
                 }
                 onClick={saveInvoiceAmendment}
               >
@@ -2577,13 +2579,7 @@ export function QuoteEditor() {
             ) : (
               <Button
                 variant="primary"
-                disabled={
-                  pendingCount > 0 ||
-                  onlyCustom ||
-                  !lines.length ||
-                  !customer.name.trim() ||
-                  !customer.phone.trim()
-                }
+                disabled={pendingCount > 0 || onlyCustom || !lines.length}
                 onClick={() => setWizardStep(3)}
               >
                 下一步：預覽發票 <ArrowRight size={18} />
