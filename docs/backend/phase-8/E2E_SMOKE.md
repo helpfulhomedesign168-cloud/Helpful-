@@ -10,6 +10,12 @@ SMOKE_PASSWORD=... \
 pnpm test:smoke
 ```
 
+Set `SMOKE_BROWSER_PATH` to use a system Chrome instead of the bundled Chromium:
+
+```bash
+SMOKE_BROWSER_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" pnpm test:smoke
+```
+
 It creates a unique invoice/customer/free-line service, applies a total discount, pays it, amends the paid invoice, checks the print preview, then deletes the test rows.
 
 Guards:

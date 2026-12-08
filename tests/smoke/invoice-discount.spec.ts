@@ -123,7 +123,7 @@ test("discount, payment, paid amendment and print preview", async ({ page, reque
   await page.getByLabel(/email|電郵/i).fill(email!);
   await page.getByLabel(/password|密碼/i).fill(password!);
   await page.getByRole("button", { name: /登入|login/i }).click();
-  await page.waitForURL(/\/$|\/dashboard/, { timeout: 15_000 });
+  await page.waitForURL((url) => !url.pathname.startsWith("/login"), { timeout: 15_000 });
   await page.goto(`/documents/invoice/${invoiceId}`);
   await expect(page.getByText("總折扣")).toBeVisible();
   await expect(page.getByText("−HK$100.00")).toBeVisible();
