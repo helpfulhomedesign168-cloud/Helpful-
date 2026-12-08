@@ -39549,6 +39549,7 @@ cancellationsRoute.get(
       id: cancellationCases.id,
       invoiceId: invoices.id,
       invoiceNumber: invoices.number,
+      validPaidCents: invoices.validPaidCents,
       customerName: customers.name,
       customerPhone: customers.phone,
       reason: cancellationCases.reason,
