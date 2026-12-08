@@ -13183,3 +13183,32 @@ textarea::placeholder {
 .payment-plan-amount span { color: #64748b; font-size: 12px; white-space: nowrap; }
 .payment-plan-amount input { width: 100%; }
 .payment-plan-percent { color: #64748b; font-size: 12px; align-self: center; white-space: nowrap; }
+
+.switch-row { display: inline-flex; align-items: center; gap: 10px; margin: 4px 0 16px; color: #344054; font-size: 13px; cursor: pointer; }
+.switch-row input { position: absolute; opacity: 0; pointer-events: none; }
+.switch-row .switch-track { position: relative; width: 40px; height: 22px; border-radius: 999px; background: #cbd5e1; transition: background .2s; }
+.switch-row .switch-track::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .2s; }
+.switch-row input:checked + .switch-track { background: #f97316; }
+.switch-row input:checked + .switch-track::after { transform: translateX(18px); }
+
+/* Custom payment plan: label on its own row, amount and auto-percent below. */
+.payment-plan-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid #e5eaf2;
+}
+.payment-plan-row:last-of-type { border-bottom: 0; padding-bottom: 0; }
+.payment-plan-row-head { display: flex; align-items: center; gap: 10px; }
+.payment-plan-row-head input { flex: 1; min-width: 0; }
+.payment-plan-row-head .btn { flex: 0 0 auto; }
+.payment-plan-row-values { display: flex; align-items: center; gap: 12px; }
+.payment-plan-amount { display: flex; align-items: center; gap: 6px; flex: 0 1 220px; }
+.payment-plan-amount input { width: 100%; }
+.payment-plan-percent { color: #64748b; font-size: 12px; white-space: nowrap; }
+@media (max-width: 700px) {
+  .payment-plan-row-values { align-items: stretch; flex-direction: column; }
+  .payment-plan-amount { flex: 1 1 auto; }
+}

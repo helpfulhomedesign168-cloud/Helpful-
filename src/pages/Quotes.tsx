@@ -24,7 +24,7 @@ import {
 } from "lucide-react";
 import { getAttachmentBlob, useApp } from "../context";
 import { useAuth } from "../auth";
-import { apiRequest, apiUpload, ApiError, type InvoiceDetailData } from "../api/client";
+import { apiRequest, ApiError, type InvoiceDetailData } from "../api/client";
 import { exportDirectInvoiceExcel } from "../exportDirectInvoiceExcel";
 import {
   Customer,
@@ -79,7 +79,7 @@ const PAYMENT_PLAN_NAMES: Record<PaymentPlanChoice, string> = {
   "group-buy": "團購 50 / 50",
   "grant-80k": "8萬 30 / 20 / 50",
   "self-pay": "自費 30 / 20 / 30 / 20",
-  custom: "自訂付款計劃",
+  custom: "自訂付款",
 };
 
 function feetNumber(value: number, unit: "呎" | "寸") {
@@ -811,6 +811,7 @@ export function QuoteEditor() {
   const [manualLineValue, setManualLineValue] = useState("");
   const [manualLineReasonType, setManualLineReasonType] = useState("");
   const [manualLineReasonOther, setManualLineReasonOther] = useState("");
+  const [manualShowReason, setManualShowReason] = useState(false);
   const [directCategories, setDirectCategories] = useState<InvoiceCategory[]>(
     existingInvoice?.categories?.length
       ? existingInvoice.categories
@@ -818,9 +819,7 @@ export function QuoteEditor() {
         ? [existingInvoice.category]
         : ["self-pay"],
   );
-  const [handwrittenTotal, setHandwrittenTotal] = useState("");
-  const [handwritingFile, setHandwritingFile] = useState<File | null>(null);
-  const [planChoice, setPlanChoice] = useState<PaymentPlanChoice>("auto");
+  const [planChoice, setPlanChoice] = useState<PaymentPlanChoice>("custom");
   const [customPlan, setCustomPlan] = useState<Array<{ label: string; amount: string }>>([
     { label: "第一期訂金", amount: "" },
     { label: "尾數", amount: "" },
@@ -1242,6 +1241,7 @@ export function QuoteEditor() {
             amountCents: amounts[index],
             manualAmountCents: line.manualAmountCents,
             manualAmountReason: line.manualReason,
+            showReasonOnInvoice: line.showReasonOnInvoice,
             notes: [line.itemSnapshot.details, line.notes].filter(Boolean).join(" · ") || undefined,
             productStyleText: line.productStyle
               ? `${line.productStyle.factoryName} · ${line.productStyle.seriesName} · ${line.productStyle.productCode}`
@@ -1249,13 +1249,6 @@ export function QuoteEditor() {
           })),
         }),
       });
-      if (handwritingFile) {
-        const form = new FormData();
-        form.append("file", handwritingFile);
-        await apiUpload(`/invoices/${created.id}/handwriting`, accessToken, form).catch(() => {
-          window.alert("發票已建立，但手寫單相片上載失敗；請在修改單重新上載。");
-        });
-      }
       run(() => created, `發票${created.number}已建立`);
       nav("/invoices");
     } catch (error) {
@@ -2045,6 +2038,7 @@ export function QuoteEditor() {
                             setManualLineValue(String(effectiveLineCents(l) / 100));
                             setManualLineReasonType(l.manualReason && !MANUAL_PRICE_REASONS.includes(l.manualReason as never) ? "其他" : (l.manualReason ?? ""));
                             setManualLineReasonOther(l.manualReason && !MANUAL_PRICE_REASONS.includes(l.manualReason as never) ? l.manualReason : "");
+                            setManualShowReason(Boolean(l.showReasonOnInvoice));
                           }}>夾硬改價</Button>
                         )}
                       </div>
@@ -2245,10 +2239,14 @@ export function QuoteEditor() {
                         const amountCents = Math.max(0, Math.round((Number(row.amount) || 0) * 100));
                         const percent = effectiveTotalCents > 0 ? (amountCents / effectiveTotalCents) * 100 : 0;
                         return <div className="payment-plan-row" key={index}>
-                          <input aria-label={`第${index + 1}期名稱`} value={row.label} onChange={(event) => setCustomPlan((current) => current.map((item, i) => i === index ? { ...item, label: event.target.value } : item))} placeholder="期數名稱" />
-                          <label className="payment-plan-amount"><span>HK$</span><input aria-label={`第${index + 1}期金額`} type="number" min="0" step="0.01" value={row.amount} onChange={(event) => setCustomPlan((current) => current.map((item, i) => i === index ? { ...item, amount: event.target.value } : item))} placeholder="0.00" /></label>
-                          <span className="payment-plan-percent">{percent.toFixed(2)}%</span>
-                          <Button type="button" variant="ghost" disabled={customPlan.length <= 1} onClick={() => setCustomPlan((current) => current.filter((_, i) => i !== index))}>移除</Button>
+                          <div className="payment-plan-row-head">
+                            <input aria-label={`第${index + 1}期名稱`} value={row.label} onChange={(event) => setCustomPlan((current) => current.map((item, i) => i === index ? { ...item, label: event.target.value } : item))} placeholder="期數名稱" />
+                            <Button type="button" variant="ghost" disabled={customPlan.length <= 1} onClick={() => setCustomPlan((current) => current.filter((_, i) => i !== index))}>移除</Button>
+                          </div>
+                          <div className="payment-plan-row-values">
+                            <label className="payment-plan-amount"><span>HK$</span><input aria-label={`第${index + 1}期金額`} type="number" min="0" step="0.01" value={row.amount} onChange={(event) => setCustomPlan((current) => current.map((item, i) => i === index ? { ...item, amount: event.target.value } : item))} placeholder="0.00" /></label>
+                            <span className="payment-plan-percent">{percent.toFixed(2)}%</span>
+                          </div>
                         </div>;
                       })}
                       <div className="payment-plan-footer">
@@ -2257,11 +2255,6 @@ export function QuoteEditor() {
                       </div>
                     </div>
                   )}
-                  {live && <div className="form-grid two">
-                    <Field label="手寫單總數（選填）"><input aria-label="手寫單總數" type="number" min="0" step="0.01" value={handwrittenTotal} onChange={(event) => setHandwrittenTotal(event.target.value)} placeholder="Sale 手寫單上的總數" /><small className="field-help">只作內部對數，不會改變 Invoice 成交額。</small></Field>
-                    <Field label="手寫單相片（選填）"><input aria-label="手寫單相片" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(event) => setHandwritingFile(event.target.files?.[0] ?? null)} /><small className="field-help">只供 office 核對，不會列印在客戶 Invoice。</small></Field>
-                  </div>}
-                  {live && Number(handwrittenTotal) > 0 && Math.round(Number(handwrittenTotal) * 100) !== effectiveTotalCents && <p className="form-error">手寫單總數與系統成交額相差 {money((Math.round(Number(handwrittenTotal) * 100) - effectiveTotalCents) / 100)}；仍可建立，但請核對。</p>}
                   <div className="handoff-prepared">
                     <span>正式發票號</span>
                     <strong>建立後產生</strong>
@@ -2366,6 +2359,7 @@ export function QuoteEditor() {
                                 </small>
                                 {line.itemSnapshot.details && <small>{line.itemSnapshot.details}</small>}
                                 {line.notes && <small>{line.notes}</small>}
+                                {line.showReasonOnInvoice && line.manualReason && <small>備註：{line.manualReason}</small>}
                                 {line.productStyle && <small>{line.productStyle.factoryName} · {line.productStyle.seriesName} · {line.productStyle.productCode}</small>}
                               </td>
                               <td>
@@ -2780,9 +2774,10 @@ export function QuoteEditor() {
             </select>
           </Field>
           {manualLineReasonType === "其他" && <Field label="其他原因" required><input aria-label="其他項目改價原因" value={manualLineReasonOther} onChange={(e) => setManualLineReasonOther(e.target.value)} placeholder="請輸入原因" /></Field>}
+          {manualLineReasonType === "其他" && <label className="switch-row"><span>顯示於單據</span><input type="checkbox" role="switch" checked={manualShowReason} onChange={(e) => setManualShowReason(e.target.checked)} /><span className="switch-track" /></label>}
           <div className="dialog-actions">
             <Button type="button" onClick={() => { update(manualLineIndex, { manualAmountCents: undefined, manualReason: undefined }); setManualLineIndex(null); setManualLineValue(""); setManualLineReasonType(""); setManualLineReasonOther(""); }}>取消改價</Button>
-            <Button type="button" variant="primary" disabled={!manualLineValue || Number(manualLineValue) <= 0 || !manualLineReason || manualLineReason.length < 3} onClick={() => { update(manualLineIndex, { manualAmountCents: Math.round(Number(manualLineValue) * 100), manualReason: manualLineReason }); setManualLineIndex(null); }}>確認成交價</Button>
+            <Button type="button" variant="primary" disabled={!manualLineValue || Number(manualLineValue) <= 0 || !manualLineReason || manualLineReason.length < 3} onClick={() => { update(manualLineIndex, { manualAmountCents: Math.round(Number(manualLineValue) * 100), manualReason: manualLineReason, showReasonOnInvoice: manualLineReasonType === "其他" ? manualShowReason : false }); setManualLineIndex(null); }}>確認成交價</Button>
           </div>
         </Dialog>
       )}

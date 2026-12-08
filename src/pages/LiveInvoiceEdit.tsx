@@ -4,7 +4,6 @@ import { ArrowLeft, Plus, Trash2 } from "lucide-react";
 import { useAuth } from "../auth";
 import {
   apiRequest,
-  apiUpload,
   ApiError,
   type InvoiceDetailData,
 } from "../api/client";
@@ -27,6 +26,7 @@ type EditLine = {
   productStyleText?: string | null;
   manualAmountCents?: number;
   manualReason?: string;
+  showReasonOnInvoice?: boolean;
   key: string;
   name: string;
   position: string;
@@ -51,14 +51,13 @@ export function LiveInvoiceEdit() {
   const [services, setServices] = useState<ServiceOption[]>([]);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [freeForm, setFreeForm] = useState({ name: "", quantity: "1", unit: "項", price: "", notes: "" });
-  const [handwrittenTotal, setHandwrittenTotal] = useState("");
-  const [handwritingFile, setHandwritingFile] = useState<File | null>(null);
   const [serviceSearch, setServiceSearch] = useState("");
   const [serviceCategory, setServiceCategory] = useState("全部");
   const [manualLineIndex, setManualLineIndex] = useState<number | null>(null);
   const [manualLineValue, setManualLineValue] = useState("");
   const [manualLineReasonType, setManualLineReasonType] = useState("");
   const [manualLineReasonOther, setManualLineReasonOther] = useState("");
+  const [manualShowReason, setManualShowReason] = useState(false);
   const [team, setTeam] = useState<"" | "A" | "B">("");
   const [isAdditional, setIsAdditional] = useState(false);
   const [categories, setCategories] = useState<string[]>([]);
@@ -83,7 +82,6 @@ export function LiveInvoiceEdit() {
       .then((data) => {
         if (cancelled) return;
         setInvoice(data);
-        setHandwrittenTotal(data.handwrittenTotalCents ? String(data.handwrittenTotalCents / 100) : "");
         setSalesName(data.salesName ?? "");
         setSupervisorName(data.supervisorName ?? "");
         setTeam((data.team as "" | "A" | "B") ?? "");
@@ -113,6 +111,7 @@ export function LiveInvoiceEdit() {
             unitPrice: String(line.unitPriceCents / 100),
             manualAmountCents: (line.priceAdjustmentCents ?? 0) !== 0 ? line.amountCents : undefined,
             manualReason: line.priceAdjustmentReason ?? undefined,
+            showReasonOnInvoice: line.showReasonOnInvoice ?? false,
             notes: line.notes ?? undefined,
           })),
         );
@@ -228,7 +227,6 @@ export function LiveInvoiceEdit() {
             isAdditional,
             categories,
             paymentPlan: invoice.paymentStatus?.installments?.map((stage) => ({ label: stage.label, percentage: stage.percentage })),
-            handwrittenTotalCents: Number(handwrittenTotal) > 0 ? Math.round(Number(handwrittenTotal) * 100) : undefined,
             expectedVersion: invoice.currentVersion,
             discountRate: Number(invoice.discountRate ?? 1),
             grant: categories.includes("grant-80k")
@@ -261,19 +259,13 @@ export function LiveInvoiceEdit() {
               ),
               manualAmountCents: line.manualAmountCents,
               manualAmountReason: line.manualReason,
+              showReasonOnInvoice: line.showReasonOnInvoice,
               notes: line.notes || undefined,
             })),
             reason: reason.trim(),
           }),
         },
       );
-      if (handwritingFile) {
-        const form = new FormData();
-        form.append("file", handwritingFile);
-        await apiUpload(`/invoices/${updated.id}/handwriting`, accessToken, form).catch(() => {
-          window.alert("修改已儲存，但手寫單相片上載失敗。");
-        });
-      }
       nav(`/invoices/${updated.id}`);
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "修改失敗，請再試一次。");
@@ -324,11 +316,6 @@ export function LiveInvoiceEdit() {
             <div className="live-category-options">{CATEGORY_OPTIONS.map(([value, label]) => <label key={value}><input type="checkbox" checked={categories.includes(value)} onChange={() => toggleCategory(value)} />{label}</label>)}</div>
           </Field>
           {categories.includes("grant-80k") && <div className="form-grid two"><Field label="8萬申請編號"><input value={grantApplicationNumber} onChange={(e) => setGrantApplicationNumber(e.target.value)} /></Field><Field label="批核金額"><input type="number" min="0" step="0.01" value={grantApprovedAmount} onChange={(e) => setGrantApprovedAmount(e.target.value)} /></Field></div>}
-          <div className="form-grid two">
-            <Field label="手寫單總數（選填）"><input type="number" min="0" step="0.01" value={handwrittenTotal} onChange={(e) => setHandwrittenTotal(e.target.value)} placeholder="Sale 手寫單上的總數" /><small className="field-help">只作內部對數，不會改變 Invoice 成交額。</small></Field>
-            <Field label="手寫單相片（選填）"><input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(e) => setHandwritingFile(e.target.files?.[0] ?? null)} /><small className="field-help">只供 office 核對，不會列印在客戶 Invoice。</small></Field>
-          </div>
-          {invoice.handwrittenProofUrl && <p className="muted"><a className="text-button" href={invoice.handwrittenProofUrl} target="_blank" rel="noreferrer">查看現有手寫單相片</a></p>}
         </section>
         <section className="live-edit-section">
           <div className="live-edit-section-head"><div><h2>客戶資料</h2><p>客戶聯絡及工程地址。</p></div></div>
@@ -352,7 +339,7 @@ export function LiveInvoiceEdit() {
                     <td><input type="number" min="0.01" step="0.01" value={line.quantity} onChange={(e) => updateLine(line.key, { quantity: e.target.value })} required /></td>
                     <td><input value={line.unit} onChange={(e) => updateLine(line.key, { unit: e.target.value })} required /></td>
                     <td><input type="number" min="0" step="0.01" value={line.unitPrice} onChange={(e) => updateLine(line.key, { unitPrice: e.target.value })} required /></td>
-                    <td className="numeric">{money((line.manualAmountCents ?? Math.round((Number(line.quantity) || 0) * (Number(line.unitPrice) || 0) * 100)) / 100)}{["invoice_clerk", "admin"].includes(user?.role ?? "") && <Button type="button" variant="ghost" onClick={() => { const idx = lines.findIndex((item) => item.key === line.key); setManualLineIndex(idx); setManualLineValue(String((line.manualAmountCents ?? Math.round((Number(line.quantity) || 0) * (Number(line.unitPrice) || 0) * 100)) / 100)); setManualLineReasonType(line.manualReason && !MANUAL_PRICE_REASONS.includes(line.manualReason as never) ? "其他" : (line.manualReason ?? "")); setManualLineReasonOther(line.manualReason && !MANUAL_PRICE_REASONS.includes(line.manualReason as never) ? line.manualReason : ""); }}>改價</Button>}</td>
+                    <td className="numeric">{money((line.manualAmountCents ?? Math.round((Number(line.quantity) || 0) * (Number(line.unitPrice) || 0) * 100)) / 100)}{["invoice_clerk", "admin"].includes(user?.role ?? "") && <Button type="button" variant="ghost" onClick={() => { const idx = lines.findIndex((item) => item.key === line.key); setManualLineIndex(idx); setManualLineValue(String((line.manualAmountCents ?? Math.round((Number(line.quantity) || 0) * (Number(line.unitPrice) || 0) * 100)) / 100)); setManualLineReasonType(line.manualReason && !MANUAL_PRICE_REASONS.includes(line.manualReason as never) ? "其他" : (line.manualReason ?? "")); setManualLineReasonOther(line.manualReason && !MANUAL_PRICE_REASONS.includes(line.manualReason as never) ? line.manualReason : ""); setManualShowReason(Boolean(line.showReasonOnInvoice)); }}>改價</Button>}</td>
                     <td><button type="button" className="icon-button" aria-label="移除項目" onClick={() => setLines((current) => current.filter((item) => item.key !== line.key))}><Trash2 size={18} /></button></td>
                   </tr>
                 ))}
@@ -375,9 +362,10 @@ export function LiveInvoiceEdit() {
               </select>
             </Field>
             {manualLineReasonType === "其他" && <Field label="其他原因" required><input aria-label="其他項目改價原因" value={manualLineReasonOther} onChange={(e) => setManualLineReasonOther(e.target.value)} /></Field>}
+            {manualLineReasonType === "其他" && <label className="switch-row"><span>顯示於單據</span><input type="checkbox" role="switch" checked={manualShowReason} onChange={(e) => setManualShowReason(e.target.checked)} /><span className="switch-track" /></label>}
             <div className="dialog-actions">
               <Button type="button" onClick={() => { updateLine(lines[manualLineIndex].key, { manualAmountCents: undefined, manualReason: undefined }); setManualLineIndex(null); }}>取消改價</Button>
-              <Button type="button" variant="primary" disabled={!manualLineValue || Number(manualLineValue) <= 0 || !manualLineReason || manualLineReason.length < 3} onClick={() => { updateLine(lines[manualLineIndex].key, { manualAmountCents: Math.round(Number(manualLineValue) * 100), manualReason: manualLineReason }); setManualLineIndex(null); }}>確認成交價</Button>
+              <Button type="button" variant="primary" disabled={!manualLineValue || Number(manualLineValue) <= 0 || !manualLineReason || manualLineReason.length < 3} onClick={() => { updateLine(lines[manualLineIndex].key, { manualAmountCents: Math.round(Number(manualLineValue) * 100), manualReason: manualLineReason, showReasonOnInvoice: manualLineReasonType === "其他" ? manualShowReason : false }); setManualLineIndex(null); }}>確認成交價</Button>
             </div>
           </Dialog>
         )}

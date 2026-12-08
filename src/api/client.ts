@@ -124,6 +124,7 @@ export type InvoiceDetailData = InvoiceSummary & {
     priceAdjustmentReason?: string | null;
     productStyleText?: string | null;
     notes?: string | null;
+    showReasonOnInvoice?: boolean;
   }[];
   version: { id: string; versionNo: number; reason: string | null; createdAt: string };
   paymentStatus?: {

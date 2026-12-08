@@ -39,6 +39,7 @@ const lineSchema = z.object({
   manualAmountReason: z.string().trim().min(3).max(300).optional(),
   productStyleText: z.string().trim().max(500).optional(),
   notes: z.string().trim().max(1000).optional(),
+  showReasonOnInvoice: z.boolean().optional(),
 });
 
 const paymentPlanRowSchema = z.object({
@@ -348,6 +349,7 @@ async function invoiceDetail(id: string) {
       priceAdjustmentReason: (line.metadata as Record<string, unknown> | null)?.manualAmountReason ?? null,
       productStyleText: line.productStyleText,
       notes: (line.metadata as Record<string, unknown> | null)?.notes ?? null,
+      showReasonOnInvoice: Boolean((line.metadata as Record<string, unknown> | null)?.showReasonOnInvoice),
     })),
     paymentStatus: {
       validPaidCents,
@@ -680,6 +682,7 @@ invoicesRoute.post(
                   overriddenBy: actorId,
                 } : {}),
                 ...(line.notes?.trim() ? { notes: line.notes.trim() } : {}),
+                ...(line.showReasonOnInvoice && line._manualReason ? { showReasonOnInvoice: true } : {}),
               }
             : null,
         })),
@@ -915,6 +918,7 @@ invoicesRoute.post(
                   overriddenBy: actorId,
                 } : {}),
                 ...(line.notes?.trim() ? { notes: line.notes.trim() } : {}),
+                ...(line.showReasonOnInvoice && line._manualReason ? { showReasonOnInvoice: true } : {}),
               }
             : null,
         })),

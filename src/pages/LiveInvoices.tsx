@@ -428,17 +428,6 @@ export function LiveInvoiceDetail() {
             </tbody>
           </table>
         </div>
-        {canViewPayments && (invoice.handwrittenTotalCents != null || invoice.handwrittenProofUrl) && (
-          <div className="invoice-handwriting-panel">
-            <div><h2 className="section-title">手寫單對數</h2><p className="muted">只供內部核對，不會列印在客戶 Invoice。</p></div>
-            <div className="invoice-handwriting-grid">
-              <div><span>手寫單總數</span><strong>{invoice.handwrittenTotalCents != null ? money(invoice.handwrittenTotalCents / 100) : "—"}</strong></div>
-              <div><span>系統成交額</span><strong>{money(invoice.totalCents / 100)}</strong></div>
-              <div><span>差額</span><strong className={invoice.handwrittenTotalCents != null && invoice.handwrittenTotalCents !== invoice.totalCents ? "handwriting-difference" : ""}>{invoice.handwrittenTotalCents != null ? money((invoice.handwrittenTotalCents - invoice.totalCents) / 100) : "—"}</strong></div>
-            </div>
-            {invoice.handwrittenProofUrl && <a className="text-button" href={invoice.handwrittenProofUrl} target="_blank" rel="noreferrer">查看手寫單相片</a>}
-          </div>
-        )}
         {canViewPayments && <Section title="收款狀況及收據" action={
           <div className="payment-section-actions">
             <CategoryChips categories={invoice.categories as never} />
