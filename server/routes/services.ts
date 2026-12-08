@@ -27,7 +27,7 @@ servicesRoute.get("/", requireAuth, async (c) => {
     .from(services)
     .leftJoin(serviceCategories, eq(serviceCategories.name, services.category))
     .where(eq(services.published, true))
-    .orderBy(asc(serviceCategories.sortOrder), asc(services.sortOrder), asc(services.name));
+    .orderBy(asc(serviceCategories.sortOrder), asc(services.sortOrder), asc(services.createdAt), asc(services.id));
   return c.json(rows.map((row) => row.service));
 });
 
@@ -116,7 +116,7 @@ serviceCategoriesRoute.get("/", requireAuth, async (c) => {
     await getDb()
       .select()
       .from(serviceCategories)
-      .orderBy(asc(serviceCategories.sortOrder), asc(serviceCategories.name)),
+      .orderBy(asc(serviceCategories.sortOrder), asc(serviceCategories.createdAt), asc(serviceCategories.id)),
   );
 });
 

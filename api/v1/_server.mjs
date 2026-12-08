@@ -35363,7 +35363,7 @@ var serviceSchema = external_exports.object({
 });
 var servicesRoute = new Hono3();
 servicesRoute.get("/", requireAuth, async (c2) => {
-  const rows = await getDb().select({ service: services }).from(services).leftJoin(serviceCategories, eq(serviceCategories.name, services.category)).where(eq(services.published, true)).orderBy(asc(serviceCategories.sortOrder), asc(services.sortOrder), asc(services.name));
+  const rows = await getDb().select({ service: services }).from(services).leftJoin(serviceCategories, eq(serviceCategories.name, services.category)).where(eq(services.published, true)).orderBy(asc(serviceCategories.sortOrder), asc(services.sortOrder), asc(services.createdAt), asc(services.id));
   return c2.json(rows.map((row) => row.service));
 });
 servicesRoute.post(
@@ -35429,7 +35429,7 @@ var deleteCategoriesSchema = external_exports.object({
 var serviceCategoriesRoute = new Hono3();
 serviceCategoriesRoute.get("/", requireAuth, async (c2) => {
   return c2.json(
-    await getDb().select().from(serviceCategories).orderBy(asc(serviceCategories.sortOrder), asc(serviceCategories.name))
+    await getDb().select().from(serviceCategories).orderBy(asc(serviceCategories.sortOrder), asc(serviceCategories.createdAt), asc(serviceCategories.id))
   );
 });
 serviceCategoriesRoute.post(
@@ -36315,6 +36315,13 @@ var VersionConflictError = class extends Error {
 };
 var InvoiceLockedError = class extends Error {
 };
+function invoiceAdjustmentSummary(amounts) {
+  const adjusted = amounts.filter((line2) => line2._priceAdjustmentCents !== 0);
+  return {
+    cents: adjusted.reduce((sum, line2) => sum + line2._priceAdjustmentCents, 0),
+    reason: adjusted.length === 0 ? null : adjusted.length === 1 ? adjusted[0]._manualReason : `${adjusted.length} \u9805\u624B\u52D5\u6539\u50F9`
+  };
+}
 var planErrorResponse = (caught) => {
   if (!(caught instanceof PaymentPlanError)) return null;
   return { code: caught.code, message: "\u4ED8\u6B3E\u8A08\u5283\u4E0D\u6B63\u78BA\u3002" };
@@ -36650,8 +36657,25 @@ invoicesRoute.delete(
       return { status: 200, body: { ok: true } };
     });
     if (outcome.status === 200) {
-      await Promise.all(deletedStorageKeys.map((key2) => deletePaymentProof(key2).catch(() => {
-      })));
+      const failed = [];
+      for (const key2 of deletedStorageKeys) {
+        try {
+          await deletePaymentProof(key2);
+        } catch {
+          failed.push(key2);
+        }
+      }
+      if (failed.length) {
+        await getDb().insert(auditLogs).values({
+          actorId: c2.get("user").id,
+          action: "invoice_file_cleanup_failed",
+          entityType: "invoice",
+          entityId: id,
+          after: { storageKeys: failed },
+          requestId: c2.get("requestId")
+        }).catch(() => {
+        });
+      }
     }
     return c2.json(outcome.body, outcome.status);
   }
@@ -36833,6 +36857,7 @@ invoicesRoute.post(
         if (Number(lockedPayment?.count ?? 0) > 0 || lockedOrder) {
           throw new InvoiceLockedError();
         }
+        const adjustment = invoiceAdjustmentSummary(amounts);
         await tx.update(customers).set({
           name: input2.customer.name,
           whatsapp: input2.customer.whatsapp ?? currentCustomer[0].whatsapp,
@@ -36873,6 +36898,10 @@ invoicesRoute.post(
           grantApprovedAmountCents: hasGrant ? input2.grant?.approvedAmountCents : null,
           totalCents,
           handwrittenTotalCents: input2.handwrittenTotalCents ?? current.handwrittenTotalCents,
+          priceAdjustmentCents: adjustment.cents,
+          priceAdjustmentReason: adjustment.reason,
+          priceAdjustedBy: adjustment.cents !== 0 ? actorId : null,
+          priceAdjustedAt: adjustment.cents !== 0 ? /* @__PURE__ */ new Date() : null,
           currentVersion: nextVersion,
           updatedAt: /* @__PURE__ */ new Date()
         }).where(and(eq(invoices.id, invoiceId), eq(invoices.currentVersion, input2.expectedVersion))).returning({ id: invoices.id });
@@ -37025,6 +37054,7 @@ invoicesRoute.post(
       if (planError) return c2.json(error63(planError.code, planError.message), 422);
       throw caught;
     }
+    const adjustment = invoiceAdjustmentSummary(amounts);
     const period = input2.date.slice(2, 4) + input2.date.slice(5, 7);
     let invoiceId = "";
     try {
@@ -37090,6 +37120,10 @@ invoicesRoute.post(
           grantApprovedAmountCents: hasGrant ? input2.grant?.approvedAmountCents : null,
           totalCents,
           handwrittenTotalCents: input2.handwrittenTotalCents ?? null,
+          priceAdjustmentCents: adjustment.cents,
+          priceAdjustmentReason: adjustment.reason,
+          priceAdjustedBy: adjustment.cents !== 0 ? actorId : null,
+          priceAdjustedAt: adjustment.cents !== 0 ? /* @__PURE__ */ new Date() : null,
           validPaidCents: 0,
           createdBy: actorId,
           idempotencyKey,

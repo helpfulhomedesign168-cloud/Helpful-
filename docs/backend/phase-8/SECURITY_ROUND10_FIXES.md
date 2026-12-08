@@ -22,3 +22,12 @@ Reviewed report: Manus Round 10 (`0ff4607`).
 - L3: invoice-level price-adjustment columns remain dormant; line metadata is authoritative.
 - L4: catalog `max(sort_order)+1` is not atomic; low-risk ordering race.
 - Invoice delete storage errors are still non-fatal; storage-first cleanup was applied to the reset script only.
+
+## Follow-up cleanup
+
+- Customer/work-order/municipal redaction centralised for round 10 H1.
+- 0037/0040 snapshots generated; `drizzle-kit generate` returns no changes.
+- Invoice-level price adjustment fields now store a line-level summary.
+- Catalog list ordering has created_at/id tie-breakers.
+- Invoice file cleanup failure writes `invoice_file_cleanup_failed` audit.
+- Reset storage cleanup is now storage-first and aborts on failure.

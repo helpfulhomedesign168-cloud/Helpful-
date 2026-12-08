@@ -114,6 +114,18 @@ class VersionConflictError extends Error {}
 
 class InvoiceLockedError extends Error {}
 
+function invoiceAdjustmentSummary(amounts: any[]) {
+  const adjusted = amounts.filter((line) => line._priceAdjustmentCents !== 0);
+  return {
+    cents: adjusted.reduce((sum, line) => sum + line._priceAdjustmentCents, 0),
+    reason: adjusted.length === 0
+      ? null
+      : adjusted.length === 1
+        ? adjusted[0]._manualReason
+        : `${adjusted.length} 項手動改價`,
+  };
+}
+
 const planErrorResponse = (caught: unknown) => {
   if (!(caught instanceof PaymentPlanError)) return null;
   return { code: caught.code, message: "付款計劃不正確。" };
@@ -526,7 +538,24 @@ invoicesRoute.delete(
       return { status: 200, body: { ok: true } };
     });
     if (outcome.status === 200) {
-      await Promise.all(deletedStorageKeys.map((key) => deletePaymentProof(key).catch(() => {})));
+      const failed: string[] = [];
+      for (const key of deletedStorageKeys) {
+        try {
+          await deletePaymentProof(key);
+        } catch {
+          failed.push(key);
+        }
+      }
+      if (failed.length) {
+        await getDb().insert(auditLogs).values({
+          actorId: c.get("user").id,
+          action: "invoice_file_cleanup_failed",
+          entityType: "invoice",
+          entityId: id,
+          after: { storageKeys: failed },
+          requestId: c.get("requestId"),
+        }).catch(() => {});
+      }
     }
     return c.json(outcome.body as never, outcome.status as never);
   },
@@ -766,6 +795,7 @@ invoicesRoute.post(
       if (Number(lockedPayment?.count ?? 0) > 0 || lockedOrder) {
         throw new InvoiceLockedError();
       }
+      const adjustment = invoiceAdjustmentSummary(amounts);
       await tx
         .update(customers)
         .set({
@@ -818,6 +848,10 @@ invoicesRoute.post(
             : null,
           totalCents,
           handwrittenTotalCents: input.handwrittenTotalCents ?? current.handwrittenTotalCents,
+          priceAdjustmentCents: adjustment.cents,
+          priceAdjustmentReason: adjustment.reason,
+          priceAdjustedBy: adjustment.cents !== 0 ? actorId : null,
+          priceAdjustedAt: adjustment.cents !== 0 ? new Date() : null,
           currentVersion: nextVersion,
           updatedAt: new Date(),
         })
@@ -997,6 +1031,7 @@ invoicesRoute.post(
       if (planError) return c.json(error(planError.code, planError.message), 422);
       throw caught;
     }
+    const adjustment = invoiceAdjustmentSummary(amounts);
     const period = input.date.slice(2, 4) + input.date.slice(5, 7);
     let invoiceId = "";
     try {
@@ -1084,6 +1119,10 @@ invoicesRoute.post(
             : null,
           totalCents,
           handwrittenTotalCents: input.handwrittenTotalCents ?? null,
+          priceAdjustmentCents: adjustment.cents,
+          priceAdjustmentReason: adjustment.reason,
+          priceAdjustedBy: adjustment.cents !== 0 ? actorId : null,
+          priceAdjustedAt: adjustment.cents !== 0 ? new Date() : null,
           validPaidCents: 0,
           createdBy: actorId,
           idempotencyKey,
