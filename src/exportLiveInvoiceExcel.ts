@@ -160,6 +160,7 @@ export async function exportLiveInvoiceExcel(invoice: InvoiceDetailData) {
     row += 1;
   };
   row += 1;
+  if ((invoice.discountCents ?? 0) > 0) addTotal("總折扣", -(invoice.discountCents ?? 0) / 100);
   addTotal("總額", invoice.totalCents / 100, true);
   addTotal("已核收款", invoice.validPaidCents / 100);
   (invoice.paymentStatus?.installments ?? []).forEach((stage) =>

@@ -127,6 +127,7 @@ export type InvoiceDetailData = InvoiceSummary & {
     productStyleText?: string | null;
     notes?: string | null;
     showReasonOnInvoice?: boolean;
+    autoCreateService?: boolean;
   }[];
   version: { id: string; versionNo: number; reason: string | null; createdAt: string };
   paymentStatus?: {

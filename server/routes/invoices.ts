@@ -484,6 +484,7 @@ async function invoiceDetail(id: string) {
       productStyleText: line.productStyleText,
       notes: (line.metadata as Record<string, unknown> | null)?.notes ?? null,
       showReasonOnInvoice: Boolean((line.metadata as Record<string, unknown> | null)?.showReasonOnInvoice),
+      autoCreateService: Boolean((line.metadata as Record<string, unknown> | null)?.autoCreateService),
     })),
     paymentStatus: {
       validPaidCents,
@@ -903,7 +904,7 @@ invoicesRoute.post(
           amountCents: line.amountCents,
           sortOrder: index,
           productStyleText: line.productStyleText ?? null,
-          metadata: line._priceAdjustmentCents !== 0 || line.notes?.trim()
+          metadata: line._priceAdjustmentCents !== 0 || line.notes?.trim() || line.autoCreateService
             ? {
                 ...(line._priceAdjustmentCents !== 0 ? {
                   priceAdjustmentCents: line._priceAdjustmentCents,
@@ -913,6 +914,7 @@ invoicesRoute.post(
                 } : {}),
                 ...(line.notes?.trim() ? { notes: line.notes.trim() } : {}),
                 ...(line.showReasonOnInvoice && line._manualReason ? { showReasonOnInvoice: true } : {}),
+                ...(line.autoCreateService ? { autoCreateService: true } : {}),
               }
             : null,
         })),
@@ -1189,7 +1191,7 @@ invoicesRoute.post(
           amountCents: line.amountCents,
           sortOrder: index,
           productStyleText: line.productStyleText ?? null,
-          metadata: line._priceAdjustmentCents !== 0 || line.notes?.trim()
+          metadata: line._priceAdjustmentCents !== 0 || line.notes?.trim() || line.autoCreateService
             ? {
                 ...(line._priceAdjustmentCents !== 0 ? {
                   priceAdjustmentCents: line._priceAdjustmentCents,
@@ -1199,6 +1201,7 @@ invoicesRoute.post(
                 } : {}),
                 ...(line.notes?.trim() ? { notes: line.notes.trim() } : {}),
                 ...(line.showReasonOnInvoice && line._manualReason ? { showReasonOnInvoice: true } : {}),
+                ...(line.autoCreateService ? { autoCreateService: true } : {}),
               }
             : null,
         })),

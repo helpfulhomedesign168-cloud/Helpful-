@@ -115,6 +115,7 @@ export function LiveInvoiceEdit() {
             manualAmountCents: (line.priceAdjustmentCents ?? 0) !== 0 ? line.amountCents : undefined,
             manualReason: line.priceAdjustmentReason ?? undefined,
             showReasonOnInvoice: line.showReasonOnInvoice ?? false,
+            autoCreateService: line.autoCreateService ?? false,
             notes: line.notes ?? undefined,
           })),
         );
