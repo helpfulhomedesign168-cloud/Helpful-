@@ -23,7 +23,7 @@ export function outstandingForStatus(
   validPaidCents: number,
   refundedCents: number,
 ) {
-  if (refundedCents > 0 || status === "refunded" || status === "voided") return 0;
+  if (refundedCents > 0 || status === "refunded" || status === "partially_refunded" || status === "voided") return 0;
   return Math.max(0, totalCents - validPaidCents);
 }
 
@@ -59,4 +59,20 @@ export function hktPeriod(value: Date | string, groupBy: "month" | "day") {
 
 export function escapeLike(value: string) {
   return value.replace(/[\\%_]/g, "\\$&");
+}
+
+
+export type AgingBucket = "0-30" | "31-60" | "61-90" | "90+";
+
+export function agingBucket(ageDays: number): AgingBucket {
+  if (ageDays <= 30) return "0-30";
+  if (ageDays <= 60) return "31-60";
+  if (ageDays <= 90) return "61-90";
+  return "90+";
+}
+
+export function agingDays(asOf: string, invoiceDate: string) {
+  const asOfTime = new Date(`${asOf}T00:00:00Z`).getTime();
+  const invoiceTime = new Date(`${invoiceDate}T00:00:00Z`).getTime();
+  return Math.max(0, Math.floor((asOfTime - invoiceTime) / 86400000));
 }

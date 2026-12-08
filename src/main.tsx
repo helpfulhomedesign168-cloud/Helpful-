@@ -39,6 +39,8 @@ import { BusinessOrders } from "./pages/BusinessOrders";
 import { LiveCashflow } from "./pages/LiveCashflow";
 import { LiveReceiptRegister } from "./pages/LiveReceiptRegister";
 import { LiveRefundReport } from "./pages/LiveRefundReport";
+import { LiveArAging } from "./pages/LiveArAging";
+import { LiveCommissions } from "./pages/LiveCommissions";
 import {
   CancellationCaseDetail,
   CancellationCases,
@@ -203,6 +205,22 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
               element={
                 <Guard roles={["invoice_clerk", "finance", "finance_supervisor", "admin"]}>
                   <LiveReceiptRegister />
+                </Guard>
+              }
+            />
+            <Route
+              path="/ar-aging"
+              element={
+                <Guard roles={["finance", "finance_supervisor", "admin"]}>
+                  <LiveArAging />
+                </Guard>
+              }
+            />
+            <Route
+              path="/commissions"
+              element={
+                <Guard roles={["finance", "finance_supervisor", "admin"]}>
+                  <LiveCommissions />
                 </Guard>
               }
             />

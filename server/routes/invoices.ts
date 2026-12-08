@@ -696,7 +696,7 @@ invoicesRoute.post(
         .limit(1);
       if (!parent) return c.json(error("INVALID_PARENT", "找不到原單。"), 422);
     }
-    if (current.status === "voided" || current.status === "refunded") {
+    if (["voided", "refunded", "partially_refunded"].includes(current.status)) {
       return c.json(error("INVOICE_CLOSED", "此發票已關閉，不可修改。"), 409);
     }
     const currentCustomer = await db

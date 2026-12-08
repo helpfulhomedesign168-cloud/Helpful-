@@ -25,6 +25,7 @@ export const invoiceStatusEnum = pgEnum("invoice_status", [
   "completed",
   "voided",
   "refunded",
+  "partially_refunded",
 ]);
 export const invoiceCategoryEnum = pgEnum("invoice_category", [
   "self-pay",

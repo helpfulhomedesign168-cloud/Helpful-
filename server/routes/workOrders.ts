@@ -398,7 +398,7 @@ workOrdersRoute.post(
       return c.json(error("FORBIDDEN", "你沒有完成此工程的權限。"), 403);
     }
     if (order.status === "completed") return c.json(order);
-    if (order.invoice.status === "refunded" || order.invoice.status === "voided") {
+    if (["refunded", "partially_refunded", "voided"].includes(order.invoice.status)) {
       return c.json(error("INVOICE_CLOSED", "退款／退訂的發票不可完成工程。"), 409);
     }
     const [paid] = await getDb()
@@ -424,6 +424,7 @@ workOrdersRoute.post(
       if (
         !lockedInvoice ||
         lockedInvoice.status === "refunded" ||
+        lockedInvoice.status === "partially_refunded" ||
         lockedInvoice.status === "voided"
       ) {
         blocked = true;
@@ -444,7 +445,7 @@ workOrdersRoute.post(
         .where(
           and(
             eq(invoices.id, order.invoice.id),
-            sql`${invoices.status} not in ('refunded','voided')`,
+            sql`${invoices.status} not in ('refunded','partially_refunded','voided')`,
           ),
         );
       await tx.insert(auditLogs).values({

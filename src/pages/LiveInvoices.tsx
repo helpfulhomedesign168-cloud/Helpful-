@@ -30,6 +30,7 @@ const STATUS_LABELS: Record<string, string> = {
   completed: "已完成工程",
   voided: "已退訂",
   refunded: "已退款",
+  partially_refunded: "部分退款",
 };
 
 function statusLabel(status: string) {
@@ -114,6 +115,7 @@ export function LiveInvoices() {
               <option value="completed">已完成工程</option>
               <option value="voided">已退訂</option>
               <option value="refunded">已退款</option>
+              <option value="partially_refunded">部分退款</option>
             </select>
             <select aria-label="排序" value={sortOrder} onChange={(e) => setSortOrder(e.target.value as "newest" | "oldest")}><option value="newest">最新至最舊</option><option value="oldest">最舊至最新</option></select>
             <select aria-label="Invoice Sales" value={salesFilter} onChange={(e) => setSalesFilter(e.target.value)}><option value="all">全部 Sales</option>{salesNames.map((name) => <option key={name} value={name}>{name}</option>)}</select>

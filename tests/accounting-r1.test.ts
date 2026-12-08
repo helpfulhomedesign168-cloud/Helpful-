@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { hasCapability } from "../server/permissions";
 import {
+  agingBucket,
+  agingDays,
   escapeLike,
   hktDate,
   netBilledCents,
@@ -46,6 +48,17 @@ describe("accounting R1 formulas", () => {
     expect(hasCapability("invoice_clerk", "report.read")).toBe(false);
     expect(hasCapability("cs", "report.read")).toBe(false);
     expect(hasCapability("cs", "payment.read")).toBe(false);
+  });
+
+  it("calculates AR aging bucket boundaries", () => {
+    expect(agingBucket(0)).toBe("0-30");
+    expect(agingBucket(30)).toBe("0-30");
+    expect(agingBucket(31)).toBe("31-60");
+    expect(agingBucket(60)).toBe("31-60");
+    expect(agingBucket(61)).toBe("61-90");
+    expect(agingBucket(90)).toBe("61-90");
+    expect(agingBucket(91)).toBe("90+");
+    expect(agingDays("2026-03-01", "2026-01-30")).toBe(30);
   });
 
   it("validates inclusive ranges and escapes LIKE wildcards", () => {

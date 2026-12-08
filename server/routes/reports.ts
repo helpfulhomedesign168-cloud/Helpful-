@@ -13,11 +13,13 @@ import {
   workOrderExtraWorks,
   users,
 } from "../db/schema";
-import { commissionRates, commissionTotalCents } from "../commission";
+import { commissionRates, commissionTotalCents, normalizeCommissionReversals } from "../commission";
 import type { AppEnv } from "../auth";
 import { requireAuth } from "../auth";
 import { requireCapability } from "../guards";
 import {
+  agingBucket,
+  agingDays,
   hktDate,
   hktPeriod,
   netBilledCents,
@@ -141,7 +143,7 @@ reportsRoute.get(
     const rows = invoiceRows.map((invoice) => {
       const order = orderByInvoice.get(invoice.id);
       const expensesCents = order ? expenseByOrder.get(order.id) ?? 0 : 0;
-      const voided = ["voided", "refunded"].includes(invoice.status);
+      const voided = ["voided", "refunded", "partially_refunded"].includes(invoice.status);
       const completed = order?.status === "completed";
       return {
         id: invoice.id,
@@ -174,6 +176,80 @@ reportsRoute.get(
     });
     const filtered = statusFilter === "all" ? rows : rows.filter((row) => row.status === statusFilter);
     return c.json(filtered);
+  },
+);
+
+reportsRoute.get(
+  "/ar-aging",
+  requireAuth,
+  requireCapability("report.read"),
+  async (c) => {
+    const asOf = c.req.query("asOf") ?? hktDate(new Date());
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(asOf)) {
+      return c.json({ error: { code: "VALIDATION_ERROR", message: "asOf 必須為 YYYY-MM-DD。" } }, 400);
+    }
+    const asOfDate = new Date(`${asOf}T00:00:00Z`);
+    if (Number.isNaN(asOfDate.getTime()) || asOfDate.toISOString().slice(0, 10) !== asOf) {
+      return c.json({ error: { code: "VALIDATION_ERROR", message: "asOf 不是有效日期。" } }, 400);
+    }
+    const db = getDb();
+    const invoiceRows = await db
+      .select({
+        id: invoices.id,
+        number: invoices.number,
+        status: invoices.status,
+        totalCents: invoices.totalCents,
+        validPaidCents: invoices.validPaidCents,
+        createdAt: invoices.createdAt,
+        customerName: customers.name,
+      })
+      .from(invoices)
+      .innerJoin(customers, eq(invoices.customerId, customers.id))
+      .where(and(
+        sql`${invoices.status} in ('issued','partially_paid','paid','released','completed')`,
+        sql`${invoices.totalCents} - ${invoices.validPaidCents} > 0`,
+      ))
+      .orderBy(invoices.createdAt);
+    const rows = invoiceRows.map((invoice) => {
+      const outstandingCents = Math.max(0, invoice.totalCents - invoice.validPaidCents);
+      const invoiceDate = hktDate(invoice.createdAt);
+      const ageDays = agingDays(asOf, invoiceDate);
+      const bucket = agingBucket(ageDays);
+      return {
+        id: invoice.id,
+        number: invoice.number,
+        status: invoice.status,
+        customerName: invoice.customerName,
+        invoiceDate: hktDate(invoice.createdAt),
+        totalCents: invoice.totalCents,
+        validPaidCents: invoice.validPaidCents,
+        outstandingCents,
+        ageDays,
+        bucket,
+      };
+    }).sort((a, b) => b.ageDays - a.ageDays || b.outstandingCents - a.outstandingCents);
+    const bucketDefinitions = [
+      { key: "0-30", label: "0–30 日" },
+      { key: "31-60", label: "31–60 日" },
+      { key: "61-90", label: "61–90 日" },
+      { key: "90+", label: "90 日以上" },
+    ];
+    const buckets = bucketDefinitions.map((definition) => {
+      const bucketRows = rows.filter((row) => row.bucket === definition.key);
+      return {
+        ...definition,
+        count: bucketRows.length,
+        outstandingCents: bucketRows.reduce((sum, row) => sum + row.outstandingCents, 0),
+      };
+    });
+    return c.json({
+      asOf,
+      timezone: REPORT_TIMEZONE,
+      basedOn: "invoice_date",
+      totalOutstandingCents: rows.reduce((sum, row) => sum + row.outstandingCents, 0),
+      buckets,
+      rows,
+    });
   },
 );
 
@@ -309,6 +385,112 @@ reportsRoute.get(
 );
 
 reportsRoute.get(
+  "/commissions",
+  requireAuth,
+  requireCapability("report.read"),
+  async (c) => {
+    const month = c.req.query("month") ?? hktDate(new Date()).slice(0, 7);
+    if (!/^\d{4}-\d{2}$/.test(month)) {
+      return c.json({ error: { code: "VALIDATION_ERROR", message: "月份格式不正確。" } }, 400);
+    }
+    const basis = c.req.query("basis") ?? "invoice";
+    if (basis !== "invoice" && basis !== "collected") {
+      return c.json({ error: { code: "VALIDATION_ERROR", message: "basis 只接受 invoice 或 collected。" } }, 400);
+    }
+    const db = getDb();
+    const invoiceRows = await db
+      .select({
+        id: invoices.id,
+        number: invoices.number,
+        totalCents: invoices.totalCents,
+        validPaidCents: invoices.validPaidCents,
+        salesName: invoices.salesName,
+        supervisorName: invoices.supervisorName,
+        team: invoices.team,
+        discountRate: invoices.discountRate,
+        status: invoices.status,
+        createdAt: invoices.createdAt,
+      })
+      .from(invoices)
+      .where(sql`to_char(${invoices.createdAt} AT TIME ZONE 'Asia/Hong_Kong', 'YYYY-MM') = ${month}`);
+    const refundRows = await db
+      .select({ invoiceId: cancellationCases.invoiceId, refundedCents: sql<number>`coalesce(sum(${cancellationCases.refundAmountCents}), 0)::int` })
+      .from(cancellationCases)
+      .where(eq(cancellationCases.status, "completed"))
+      .groupBy(cancellationCases.invoiceId);
+    const refundByInvoice = new Map(refundRows.map((row) => [row.invoiceId, Number(row.refundedCents)]));
+    const reversalRows = await db
+      .select({ invoiceId: cancellationCases.invoiceId, commissionReversals: cancellationCases.commissionReversals })
+      .from(cancellationCases)
+      .where(eq(cancellationCases.status, "completed"));
+    const reversalsByInvoice = new Map<string, Map<string, number>>();
+    let dataQualityWarning = false;
+    for (const row of reversalRows) {
+      const map = new Map<string, number>();
+      for (const item of normalizeCommissionReversals(row.commissionReversals)) {
+        const name = typeof item.actorName === "string" ? item.actorName.trim() : "";
+        const amount = typeof item.amountCents === "number" ? item.amountCents : typeof item.amount === "number" ? Math.round(item.amount * 100) : NaN;
+        if (!name || !Number.isFinite(amount)) { dataQualityWarning = true; continue; }
+        map.set(name, (map.get(name) ?? 0) + amount);
+      }
+      reversalsByInvoice.set(row.invoiceId, map);
+    }
+    const [head] = await db
+      .select({ name: users.name })
+      .from(users)
+      .where(and(eq(users.role, "head"), eq(users.active, true)))
+      .limit(1);
+    const rows = invoiceRows
+      .filter((invoice) => invoice.status !== "voided")
+      .flatMap((invoice) => {
+        const rates = commissionRates(invoice);
+        const refunded = refundByInvoice.get(invoice.id) ?? 0;
+        const netCollected = Math.max(0, invoice.validPaidCents - refunded);
+        const baseCents = basis === "invoice" ? invoice.totalCents : netCollected;
+        const reversalMap = reversalsByInvoice.get(invoice.id) ?? new Map<string, number>();
+        return [
+          { role: "sales", name: invoice.salesName, rate: rates.sales },
+          { role: "supervisor", name: invoice.supervisorName, rate: rates.supervisor },
+          { role: "head", name: rates.head > 0 ? head?.name ?? null : null, rate: rates.head },
+        ]
+          .filter((item) => Boolean(item.name?.trim()) && item.rate > 0)
+          .map((item) => {
+            const commissionCents = Math.round(baseCents * item.rate);
+            const reversalCents = reversalMap.get(item.name!.trim()) ?? 0;
+            return {
+              invoiceId: invoice.id,
+              invoiceNumber: invoice.number,
+              salesName: invoice.salesName,
+              supervisorName: invoice.supervisorName,
+              headName: head?.name ?? null,
+              beneficiaryName: item.name,
+              role: item.role,
+              rate: item.rate,
+              baseCents,
+              commissionCents,
+              reversalCents,
+              netCommissionCents: commissionCents - reversalCents,
+            };
+          });
+      });
+    const summary = {
+      commissionCents: rows.reduce((sum, row) => sum + row.commissionCents, 0),
+      reversalCents: rows.reduce((sum, row) => sum + row.reversalCents, 0),
+      netCommissionCents: rows.reduce((sum, row) => sum + row.netCommissionCents, 0),
+      rowCount: rows.length,
+    };
+    return c.json({
+      month,
+      basis,
+      timezone: REPORT_TIMEZONE,
+      summary,
+      rows,
+      ...(dataQualityWarning ? { dataQualityWarning: "部分佣金 reversal 格式不完整，已跳過。" } : {}),
+    });
+  },
+);
+
+reportsRoute.get(
   "/accounting",
   requireAuth,
   requireCapability("report.read"),
@@ -381,7 +563,7 @@ reportsRoute.get(
         const refundedCents = refundByInvoice.get(invoice.id) ?? 0;
         const netRevenueCents = netBilledCents(invoice.totalCents, refundedCents);
         const netCollectedJobCents = netCollectedCents(invoice.validPaidCents, refundedCents);
-        const outstandingCents = refundedCents > 0 || invoice.status === "refunded"
+        const outstandingCents = refundedCents > 0 || ["refunded", "partially_refunded"].includes(invoice.status)
           ? 0
           : Math.max(0, invoice.totalCents - invoice.validPaidCents);
         const grossProfitCents = netRevenueCents - expensesCents;

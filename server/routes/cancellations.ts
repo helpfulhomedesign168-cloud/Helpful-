@@ -123,7 +123,7 @@ cancellationsRoute.post(
       .where(eq(invoices.id, parsed.data.invoiceId))
       .limit(1);
     if (!invoice) return c.json(error("NOT_FOUND", "找不到發票。"), 404);
-    if (invoice.status === "voided" || invoice.status === "refunded") {
+    if (["voided", "refunded", "partially_refunded"].includes(invoice.status)) {
       return c.json(error("INVOICE_CLOSED", "此發票已關閉，不可再退款。"), 409);
     }
     const [existingCase] = await getDb()
@@ -317,7 +317,8 @@ cancellationsRoute.post(
         amountCents: share.amountCents,
       }));
       await tx.update(cancellationCases).set({ status: "completed", commissionReversals: shares, completedAt: new Date(), completedBy: c.get("user").id, updatedAt: new Date() }).where(eq(cancellationCases.id, item.id));
-      await tx.update(invoices).set({ status: "refunded", updatedAt: new Date() }).where(eq(invoices.id, invoice.id));
+      const nextInvoiceStatus = item.refundAmountCents >= invoice.validPaidCents ? "refunded" : "partially_refunded";
+      await tx.update(invoices).set({ status: nextInvoiceStatus, updatedAt: new Date() }).where(eq(invoices.id, invoice.id));
       await tx.insert(auditLogs).values({ actorId: c.get("user").id, action: "cancellation_completed", entityType: "cancellation_case", entityId: item.id, after: { refundAmountCents: item.refundAmountCents, invoiceId: invoice.id }, requestId: c.get("requestId") });
       return { status: 200, body: { ok: true } };
     });

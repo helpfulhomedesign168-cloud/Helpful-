@@ -33806,7 +33806,8 @@ var invoiceStatusEnum = pgEnum("invoice_status", [
   "released",
   "completed",
   "voided",
-  "refunded"
+  "refunded",
+  "partially_refunded"
 ]);
 var invoiceCategoryEnum = pgEnum("invoice_category", [
   "self-pay",
@@ -36241,7 +36242,7 @@ function netBilledCents(totalCents, refundedCents) {
   return Math.max(0, totalCents - refundedCents);
 }
 function outstandingForStatus(status, totalCents, validPaidCents, refundedCents) {
-  if (refundedCents > 0 || status === "refunded" || status === "voided") return 0;
+  if (refundedCents > 0 || status === "refunded" || status === "partially_refunded" || status === "voided") return 0;
   return Math.max(0, totalCents - validPaidCents);
 }
 function isValidDate(value2) {
@@ -36828,7 +36829,7 @@ invoicesRoute.post(
       const [parent] = await db.select({ id: invoices.id }).from(invoices).where(eq(invoices.id, input2.parentInvoiceId)).limit(1);
       if (!parent) return c2.json(error63("INVALID_PARENT", "\u627E\u4E0D\u5230\u539F\u55AE\u3002"), 422);
     }
-    if (current.status === "voided" || current.status === "refunded") {
+    if (["voided", "refunded", "partially_refunded"].includes(current.status)) {
       return c2.json(error63("INVOICE_CLOSED", "\u6B64\u767C\u7968\u5DF2\u95DC\u9589\uFF0C\u4E0D\u53EF\u4FEE\u6539\u3002"), 409);
     }
     const currentCustomer = await db.select().from(customers).where(eq(customers.id, current.customerId)).limit(1);
@@ -37440,7 +37441,7 @@ paymentsRoute.post(
     const outcome = await getDb().transaction(async (tx) => {
       const [invoice] = await tx.select().from(invoices).where(eq(invoices.id, invoiceId)).for("update");
       if (!invoice) return { status: 404, body: error64("NOT_FOUND", "\u627E\u4E0D\u5230\u767C\u7968\u3002") };
-      if (invoice.status === "voided" || invoice.status === "refunded") {
+      if (["voided", "refunded", "partially_refunded"].includes(invoice.status)) {
         return { status: 409, body: error64("INVOICE_CLOSED", "\u6B64\u767C\u7968\u5DF2\u95DC\u9589\u3002") };
       }
       if (idempotencyKey) {
@@ -37550,7 +37551,7 @@ paymentsRoute.post(
     const outcome = await getDb().transaction(async (tx) => {
       const [invoice] = await tx.select().from(invoices).where(eq(invoices.id, invoiceId)).for("update");
       if (!invoice) return { status: 404, body: error64("NOT_FOUND", "\u627E\u4E0D\u5230\u767C\u7968\u3002") };
-      if (invoice.status === "voided" || invoice.status === "refunded") {
+      if (["voided", "refunded", "partially_refunded"].includes(invoice.status)) {
         return { status: 409, body: error64("INVOICE_CLOSED", "\u6B64\u767C\u7968\u5DF2\u95DC\u9589\u3002") };
       }
       const [payment] = await tx.select().from(payments).where(and(eq(payments.id, paymentId), eq(payments.invoiceId, invoiceId))).for("update");
@@ -37967,7 +37968,7 @@ workOrdersRoute.post(
       return c2.json(error65("FORBIDDEN", "\u4F60\u6C92\u6709\u5B8C\u6210\u6B64\u5DE5\u7A0B\u7684\u6B0A\u9650\u3002"), 403);
     }
     if (order2.status === "completed") return c2.json(order2);
-    if (order2.invoice.status === "refunded" || order2.invoice.status === "voided") {
+    if (["refunded", "partially_refunded", "voided"].includes(order2.invoice.status)) {
       return c2.json(error65("INVOICE_CLOSED", "\u9000\u6B3E\uFF0F\u9000\u8A02\u7684\u767C\u7968\u4E0D\u53EF\u5B8C\u6210\u5DE5\u7A0B\u3002"), 409);
     }
     const [paid] = await getDb().select({
@@ -37983,7 +37984,7 @@ workOrdersRoute.post(
     let alreadyCompleted = false;
     await getDb().transaction(async (tx) => {
       const [lockedInvoice] = await tx.select().from(invoices).where(eq(invoices.id, order2.invoice.id)).for("update");
-      if (!lockedInvoice || lockedInvoice.status === "refunded" || lockedInvoice.status === "voided") {
+      if (!lockedInvoice || lockedInvoice.status === "refunded" || lockedInvoice.status === "partially_refunded" || lockedInvoice.status === "voided") {
         blocked = true;
         return;
       }
@@ -37995,7 +37996,7 @@ workOrdersRoute.post(
       await tx.update(invoices).set({ status: "completed", updatedAt: /* @__PURE__ */ new Date() }).where(
         and(
           eq(invoices.id, order2.invoice.id),
-          sql`${invoices.status} not in ('refunded','voided')`
+          sql`${invoices.status} not in ('refunded','partially_refunded','voided')`
         )
       );
       await tx.insert(auditLogs).values({
@@ -39081,7 +39082,7 @@ reportsRoute.get(
     const rows = invoiceRows.map((invoice) => {
       const order2 = orderByInvoice.get(invoice.id);
       const expensesCents = order2 ? expenseByOrder.get(order2.id) ?? 0 : 0;
-      const voided = ["voided", "refunded"].includes(invoice.status);
+      const voided = ["voided", "refunded", "partially_refunded"].includes(invoice.status);
       const completed = order2?.status === "completed";
       return {
         id: invoice.id,
@@ -39114,6 +39115,74 @@ reportsRoute.get(
     });
     const filtered = statusFilter === "all" ? rows : rows.filter((row) => row.status === statusFilter);
     return c2.json(filtered);
+  }
+);
+reportsRoute.get(
+  "/ar-aging",
+  requireAuth,
+  requireCapability("report.read"),
+  async (c2) => {
+    const asOf = c2.req.query("asOf") ?? hktDate(/* @__PURE__ */ new Date());
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(asOf)) {
+      return c2.json({ error: { code: "VALIDATION_ERROR", message: "asOf \u5FC5\u9808\u70BA YYYY-MM-DD\u3002" } }, 400);
+    }
+    const asOfDate = /* @__PURE__ */ new Date(`${asOf}T00:00:00Z`);
+    if (Number.isNaN(asOfDate.getTime()) || asOfDate.toISOString().slice(0, 10) !== asOf) {
+      return c2.json({ error: { code: "VALIDATION_ERROR", message: "asOf \u4E0D\u662F\u6709\u6548\u65E5\u671F\u3002" } }, 400);
+    }
+    const db = getDb();
+    const invoiceRows = await db.select({
+      id: invoices.id,
+      number: invoices.number,
+      status: invoices.status,
+      totalCents: invoices.totalCents,
+      validPaidCents: invoices.validPaidCents,
+      createdAt: invoices.createdAt,
+      customerName: customers.name
+    }).from(invoices).innerJoin(customers, eq(invoices.customerId, customers.id)).where(and(
+      sql`${invoices.status} in ('issued','partially_paid','paid','released','completed')`,
+      sql`${invoices.totalCents} - ${invoices.validPaidCents} > 0`
+    )).orderBy(invoices.createdAt);
+    const rows = invoiceRows.map((invoice) => {
+      const outstandingCents = Math.max(0, invoice.totalCents - invoice.validPaidCents);
+      const invoiceDate = /* @__PURE__ */ new Date(`${hktDate(invoice.createdAt)}T00:00:00Z`);
+      const ageDays = Math.max(0, Math.floor((asOfDate.getTime() - invoiceDate.getTime()) / 864e5));
+      const bucket = ageDays <= 30 ? "0-30" : ageDays <= 60 ? "31-60" : ageDays <= 90 ? "61-90" : "90+";
+      return {
+        id: invoice.id,
+        number: invoice.number,
+        status: invoice.status,
+        customerName: invoice.customerName,
+        invoiceDate: hktDate(invoice.createdAt),
+        totalCents: invoice.totalCents,
+        validPaidCents: invoice.validPaidCents,
+        outstandingCents,
+        ageDays,
+        bucket
+      };
+    }).sort((a, b) => b.ageDays - a.ageDays || b.outstandingCents - a.outstandingCents);
+    const bucketDefinitions = [
+      { key: "0-30", label: "0\u201330 \u65E5" },
+      { key: "31-60", label: "31\u201360 \u65E5" },
+      { key: "61-90", label: "61\u201390 \u65E5" },
+      { key: "90+", label: "90 \u65E5\u4EE5\u4E0A" }
+    ];
+    const buckets = bucketDefinitions.map((definition) => {
+      const bucketRows = rows.filter((row) => row.bucket === definition.key);
+      return {
+        ...definition,
+        count: bucketRows.length,
+        outstandingCents: bucketRows.reduce((sum, row) => sum + row.outstandingCents, 0)
+      };
+    });
+    return c2.json({
+      asOf,
+      timezone: REPORT_TIMEZONE,
+      basedOn: "invoice_date",
+      totalOutstandingCents: rows.reduce((sum, row) => sum + row.outstandingCents, 0),
+      buckets,
+      rows
+    });
   }
 );
 reportsRoute.get(
@@ -39227,6 +39296,96 @@ reportsRoute.get(
   }
 );
 reportsRoute.get(
+  "/commissions",
+  requireAuth,
+  requireCapability("report.read"),
+  async (c2) => {
+    const month = c2.req.query("month") ?? hktDate(/* @__PURE__ */ new Date()).slice(0, 7);
+    if (!/^\d{4}-\d{2}$/.test(month)) {
+      return c2.json({ error: { code: "VALIDATION_ERROR", message: "\u6708\u4EFD\u683C\u5F0F\u4E0D\u6B63\u78BA\u3002" } }, 400);
+    }
+    const basis = c2.req.query("basis") ?? "invoice";
+    if (basis !== "invoice" && basis !== "collected") {
+      return c2.json({ error: { code: "VALIDATION_ERROR", message: "basis \u53EA\u63A5\u53D7 invoice \u6216 collected\u3002" } }, 400);
+    }
+    const db = getDb();
+    const invoiceRows = await db.select({
+      id: invoices.id,
+      number: invoices.number,
+      totalCents: invoices.totalCents,
+      validPaidCents: invoices.validPaidCents,
+      salesName: invoices.salesName,
+      supervisorName: invoices.supervisorName,
+      team: invoices.team,
+      discountRate: invoices.discountRate,
+      status: invoices.status,
+      createdAt: invoices.createdAt
+    }).from(invoices).where(sql`to_char(${invoices.createdAt} AT TIME ZONE 'Asia/Hong_Kong', 'YYYY-MM') = ${month}`);
+    const refundRows = await db.select({ invoiceId: cancellationCases.invoiceId, refundedCents: sql`coalesce(sum(${cancellationCases.refundAmountCents}), 0)::int` }).from(cancellationCases).where(eq(cancellationCases.status, "completed")).groupBy(cancellationCases.invoiceId);
+    const refundByInvoice = new Map(refundRows.map((row) => [row.invoiceId, Number(row.refundedCents)]));
+    const reversalRows = await db.select({ invoiceId: cancellationCases.invoiceId, commissionReversals: cancellationCases.commissionReversals }).from(cancellationCases).where(eq(cancellationCases.status, "completed"));
+    const reversalsByInvoice = /* @__PURE__ */ new Map();
+    let dataQualityWarning = false;
+    for (const row of reversalRows) {
+      const map2 = /* @__PURE__ */ new Map();
+      for (const item of normalizeCommissionReversals(row.commissionReversals)) {
+        const name = typeof item.actorName === "string" ? item.actorName.trim() : "";
+        const amount = typeof item.amountCents === "number" ? item.amountCents : typeof item.amount === "number" ? Math.round(item.amount * 100) : NaN;
+        if (!name || !Number.isFinite(amount)) {
+          dataQualityWarning = true;
+          continue;
+        }
+        map2.set(name, (map2.get(name) ?? 0) + amount);
+      }
+      reversalsByInvoice.set(row.invoiceId, map2);
+    }
+    const [head] = await db.select({ name: users.name }).from(users).where(and(eq(users.role, "head"), eq(users.active, true))).limit(1);
+    const rows = invoiceRows.filter((invoice) => invoice.status !== "voided").flatMap((invoice) => {
+      const rates = commissionRates(invoice);
+      const refunded = refundByInvoice.get(invoice.id) ?? 0;
+      const netCollected = Math.max(0, invoice.validPaidCents - refunded);
+      const baseCents = basis === "invoice" ? invoice.totalCents : netCollected;
+      const reversalMap = reversalsByInvoice.get(invoice.id) ?? /* @__PURE__ */ new Map();
+      return [
+        { role: "sales", name: invoice.salesName, rate: rates.sales },
+        { role: "supervisor", name: invoice.supervisorName, rate: rates.supervisor },
+        { role: "head", name: rates.head > 0 ? head?.name ?? null : null, rate: rates.head }
+      ].filter((item) => Boolean(item.name?.trim()) && item.rate > 0).map((item) => {
+        const commissionCents = Math.round(baseCents * item.rate);
+        const reversalCents = reversalMap.get(item.name.trim()) ?? 0;
+        return {
+          invoiceId: invoice.id,
+          invoiceNumber: invoice.number,
+          salesName: invoice.salesName,
+          supervisorName: invoice.supervisorName,
+          headName: head?.name ?? null,
+          beneficiaryName: item.name,
+          role: item.role,
+          rate: item.rate,
+          baseCents,
+          commissionCents,
+          reversalCents,
+          netCommissionCents: commissionCents - reversalCents
+        };
+      });
+    });
+    const summary = {
+      commissionCents: rows.reduce((sum, row) => sum + row.commissionCents, 0),
+      reversalCents: rows.reduce((sum, row) => sum + row.reversalCents, 0),
+      netCommissionCents: rows.reduce((sum, row) => sum + row.netCommissionCents, 0),
+      rowCount: rows.length
+    };
+    return c2.json({
+      month,
+      basis,
+      timezone: REPORT_TIMEZONE,
+      summary,
+      rows,
+      ...dataQualityWarning ? { dataQualityWarning: "\u90E8\u5206\u4F63\u91D1 reversal \u683C\u5F0F\u4E0D\u5B8C\u6574\uFF0C\u5DF2\u8DF3\u904E\u3002" } : {}
+    });
+  }
+);
+reportsRoute.get(
   "/accounting",
   requireAuth,
   requireCapability("report.read"),
@@ -39277,7 +39436,7 @@ reportsRoute.get(
       const refundedCents2 = refundByInvoice.get(invoice.id) ?? 0;
       const netRevenueCents = netBilledCents(invoice.totalCents, refundedCents2);
       const netCollectedJobCents = netCollectedCents(invoice.validPaidCents, refundedCents2);
-      const outstandingCents2 = refundedCents2 > 0 || invoice.status === "refunded" ? 0 : Math.max(0, invoice.totalCents - invoice.validPaidCents);
+      const outstandingCents2 = refundedCents2 > 0 || ["refunded", "partially_refunded"].includes(invoice.status) ? 0 : Math.max(0, invoice.totalCents - invoice.validPaidCents);
       const grossProfitCents = netRevenueCents - expensesCents2;
       const rates = commissionRates({
         totalCents: invoice.totalCents,
@@ -39613,7 +39772,7 @@ cancellationsRoute.post(
     }
     const [invoice] = await getDb().select().from(invoices).where(eq(invoices.id, parsed.data.invoiceId)).limit(1);
     if (!invoice) return c2.json(error67("NOT_FOUND", "\u627E\u4E0D\u5230\u767C\u7968\u3002"), 404);
-    if (invoice.status === "voided" || invoice.status === "refunded") {
+    if (["voided", "refunded", "partially_refunded"].includes(invoice.status)) {
       return c2.json(error67("INVOICE_CLOSED", "\u6B64\u767C\u7968\u5DF2\u95DC\u9589\uFF0C\u4E0D\u53EF\u518D\u9000\u6B3E\u3002"), 409);
     }
     const [existingCase] = await getDb().select({ id: cancellationCases.id }).from(cancellationCases).where(eq(cancellationCases.invoiceId, invoice.id)).limit(1);
@@ -39767,7 +39926,8 @@ cancellationsRoute.post(
         amountCents: share.amountCents
       }));
       await tx.update(cancellationCases).set({ status: "completed", commissionReversals: shares, completedAt: /* @__PURE__ */ new Date(), completedBy: c2.get("user").id, updatedAt: /* @__PURE__ */ new Date() }).where(eq(cancellationCases.id, item.id));
-      await tx.update(invoices).set({ status: "refunded", updatedAt: /* @__PURE__ */ new Date() }).where(eq(invoices.id, invoice.id));
+      const nextInvoiceStatus = item.refundAmountCents >= invoice.validPaidCents ? "refunded" : "partially_refunded";
+      await tx.update(invoices).set({ status: nextInvoiceStatus, updatedAt: /* @__PURE__ */ new Date() }).where(eq(invoices.id, invoice.id));
       await tx.insert(auditLogs).values({ actorId: c2.get("user").id, action: "cancellation_completed", entityType: "cancellation_case", entityId: item.id, after: { refundAmountCents: item.refundAmountCents, invoiceId: invoice.id }, requestId: c2.get("requestId") });
       return { status: 200, body: { ok: true } };
     });

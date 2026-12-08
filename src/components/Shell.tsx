@@ -149,6 +149,8 @@ export function Shell() {
             ["/cashflow", "現金收入", Receipt],
             ["/receipts", "收據登記", FileText],
             ["/refund-report", "退款報表", FileText],
+            ["/ar-aging", "AR Aging", ChartNoAxesCombined],
+            ["/commissions", "佣金報表", ChartNoAxesCombined],
             ["/invoices", "已開單據", Files],
             ["/cancellation-cases", "退款", FileText],
           ]
@@ -173,6 +175,8 @@ export function Shell() {
                     ["/cashflow", "現金收入", Receipt],
                     ["/receipts", "收據登記", FileText],
                     ["/refund-report", "退款報表", FileText],
+                    ["/ar-aging", "AR Aging", ChartNoAxesCombined],
+                    ["/commissions", "佣金報表", ChartNoAxesCombined],
                     ["/audit-logs", "審計紀錄", FileText],
                   ]
                 : []),
@@ -197,6 +201,8 @@ export function Shell() {
               ["/cashflow", "現金收入", Receipt],
               ["/receipts", "收據登記", FileText],
               ["/refund-report", "退款報表", FileText],
+              ["/ar-aging", "AR Aging", ChartNoAxesCombined],
+              ["/commissions", "佣金報表", ChartNoAxesCombined],
               ["/cancellation-cases", "退款", FileText],
                 ["/customers", "客戶", Users],
               ["/product-styles", "產品款式", Palette],

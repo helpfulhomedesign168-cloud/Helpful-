@@ -263,7 +263,7 @@ paymentsRoute.post(
         .where(eq(invoices.id, invoiceId))
         .for("update");
       if (!invoice) return { status: 404, body: error("NOT_FOUND", "找不到發票。") };
-      if (invoice.status === "voided" || invoice.status === "refunded") {
+      if (["voided", "refunded", "partially_refunded"].includes(invoice.status)) {
         return { status: 409, body: error("INVOICE_CLOSED", "此發票已關閉。") };
       }
       if (idempotencyKey) {
@@ -410,7 +410,7 @@ paymentsRoute.post(
         .where(eq(invoices.id, invoiceId))
         .for("update");
       if (!invoice) return { status: 404, body: error("NOT_FOUND", "找不到發票。") };
-      if (invoice.status === "voided" || invoice.status === "refunded") {
+      if (["voided", "refunded", "partially_refunded"].includes(invoice.status)) {
         return { status: 409, body: error("INVOICE_CLOSED", "此發票已關閉。") };
       }
       const [payment] = await tx
