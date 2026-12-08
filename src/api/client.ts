@@ -100,6 +100,7 @@ export type InvoiceDetailData = InvoiceSummary & {
   grantApprovedAmountCents: number | null;
   handwrittenTotalCents?: number | null;
   handwrittenProofUrl?: string | null;
+  discountCents?: number;
   financialsRedacted?: boolean;
   team?: string | null;
   isAdditional?: boolean;

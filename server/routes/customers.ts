@@ -1,8 +1,8 @@
 import { Hono } from "hono";
-import { and, asc, desc, eq, ilike, inArray, or } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, or } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "../db/client";
-import { customers, invoices, workOrders } from "../db/schema";
+import { customers, invoices } from "../db/schema";
 import type { AppEnv } from "../auth";
 import { requireAuth } from "../auth";
 import { requireCapability } from "../guards";
@@ -24,19 +24,6 @@ const createSchema = z.object({
   district: z.string().trim().max(80).optional(),
 });
 
-async function csCustomerIds(csOwnerId: string) {
-  const rows = await getDb()
-    .selectDistinct({ customerId: invoices.customerId })
-    .from(workOrders)
-    .innerJoin(invoices, eq(workOrders.invoiceId, invoices.id))
-    .where(eq(workOrders.csOwnerId, csOwnerId));
-  return rows.map((row) => row.customerId);
-}
-
-function canAccessCustomer(user: { role: string; id: string }, customerId: string, ownedIds: string[]) {
-  return user.role !== "cs" || ownedIds.includes(customerId);
-}
-
 export const customersRoute = new Hono<AppEnv>();
 
 customersRoute.get(
@@ -49,11 +36,6 @@ customersRoute.get(
     const limit = Math.min(Number(c.req.query("limit") ?? 25) || 25, 100);
     const conditions = [];
     if (q) conditions.push(or(ilike(customers.name, `%${q}%`), ilike(customers.phone, `%${q}%`)));
-    if (user.role === "cs") {
-      const ids = await csCustomerIds(user.id);
-      if (ids.length === 0) return c.json([]);
-      conditions.push(inArray(customers.id, ids));
-    }
     const rows = await getDb()
       .select()
       .from(customers)
@@ -152,10 +134,6 @@ customersRoute.get(
   requireCapability("invoice.read"),
   async (c) => {
     const user = c.get("user");
-    if (user.role === "cs") {
-      const ids = await csCustomerIds(user.id);
-      if (!ids.includes(c.req.param("id"))) return c.json({ error: { code: "NOT_FOUND", message: "找不到客戶。" } }, 404);
-    }
     const rows = await getDb()
       .select({
         id: invoices.id,
@@ -182,9 +160,6 @@ customersRoute.get(
   requireCapability("customer.read"),
   async (c) => {
     const user = c.get("user");
-    if (user.role === "cs" && !canAccessCustomer(user, c.req.param("id"), await csCustomerIds(user.id))) {
-      return c.json({ error: { code: "NOT_FOUND", message: "找不到客戶。" } }, 404);
-    }
     const rows = await getDb()
       .select()
       .from(customers)

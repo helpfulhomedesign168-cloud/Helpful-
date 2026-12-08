@@ -44,6 +44,7 @@ export function LiveServices() {
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const canEdit = ["admin", "admin_staff", "cs_supervisor"].includes(user?.role ?? "");
+  const canDelete = ["admin", "cs_supervisor"].includes(user?.role ?? "");
   async function load() {
     try {
       const [services, cats] = await Promise.all([
@@ -95,7 +96,7 @@ export function LiveServices() {
         </div>
         <div className="service-toolbar"><Search value={search} onChange={setSearch} placeholder="搜尋工程名稱或代號" />{canEdit && <Button variant="primary" aria-label="新增工程項目" onClick={newItem}><Plus size={20} /> 新增項目</Button>}</div>
         {error ? <Empty title="未能讀取工程價目" description={error} /> : visible.length === 0 ? <Empty title="此分類未有工程項目" description="可按右上角「新增項目」加入，或切換其他分類。" /> : (
-          <div className="table-scroll"><table className="service-table"><thead><tr><th>工程名稱</th><th>價格</th><th>低銷</th><th>工程範圍</th><th>編輯</th></tr></thead><tbody>{pager.items.map((row) => <tr key={row.id}><td><strong>{row.name}</strong>{row.metadata?.details && <small>{row.metadata.details}</small>}</td><td><strong>{money(row.priceCents)}</strong><small>每{row.unit}</small></td><td>{(row.metadata?.minQty ?? 0) > 0 ? `${row.metadata?.minQty}${row.unit}` : (row.metadata?.minAmount ?? 0) > 0 ? money(row.metadata!.minAmount! * 100) : "無"}</td><td>{row.metadata?.scope || "—"}</td><td>{canEdit && <div className="service-row-actions"><Button variant="ghost" onClick={() => { setEditing(structuredClone(row)); setLinkPicker(false); }} aria-label={`修改${row.name}`}><PenLine size={20} /></Button><Button variant="ghost" onClick={() => setDeleting(row)} aria-label={`刪除${row.name}`}><Trash2 size={19} /></Button></div>}</td></tr>)}</tbody></table></div>
+          <div className="table-scroll"><table className="service-table"><thead><tr><th>工程名稱</th><th>價格</th><th>低銷</th><th>工程範圍</th><th>編輯</th></tr></thead><tbody>{pager.items.map((row) => <tr key={row.id}><td><strong>{row.name}</strong>{row.metadata?.details && <small>{row.metadata.details}</small>}</td><td><strong>{money(row.priceCents)}</strong><small>每{row.unit}</small></td><td>{(row.metadata?.minQty ?? 0) > 0 ? `${row.metadata?.minQty}${row.unit}` : (row.metadata?.minAmount ?? 0) > 0 ? money(row.metadata!.minAmount! * 100) : "無"}</td><td>{row.metadata?.scope || "—"}</td><td>{canEdit && <div className="service-row-actions"><Button variant="ghost" onClick={() => { setEditing(structuredClone(row)); setLinkPicker(false); }} aria-label={`修改${row.name}`}><PenLine size={20} /></Button>{canDelete && <Button variant="ghost" onClick={() => setDeleting(row)} aria-label={`刪除${row.name}`}><Trash2 size={19} /></Button>}</div>}</td></tr>)}</tbody></table></div>
         )}
         <Pagination page={pager.page} pages={pager.pages} total={pager.total} onChange={pager.setPage} />
       </div>

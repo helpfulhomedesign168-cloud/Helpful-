@@ -72,6 +72,7 @@ export function LiveInvoiceDocument() {
           </tbody>
         </table>
         <div className="document-totals">
+          {(invoice.discountCents ?? 0) > 0 && <div><span>總折扣</span><strong>−{money((invoice.discountCents ?? 0) / 100)}</strong></div>}
           <div className="total"><span>總額</span><strong>{money(invoice.totalCents / 100)}</strong></div>
           <div><span>已核收款</span><strong>{money(invoice.validPaidCents / 100)}</strong></div>
           {invoice.paymentStatus?.installments?.map((stage) => (

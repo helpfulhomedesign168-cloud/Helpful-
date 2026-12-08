@@ -820,6 +820,7 @@ export function QuoteEditor() {
         ? [existingInvoice.category]
         : ["self-pay"],
   );
+  const [invoiceDiscount, setInvoiceDiscount] = useState("");
   const [planChoice, setPlanChoice] = useState<PaymentPlanChoice>("custom");
   const [customPlan, setCustomPlan] = useState<Array<{ label: string; amount: string }>>([
     { label: "第一期訂金", amount: "" },
@@ -987,7 +988,9 @@ export function QuoteEditor() {
     const amount = pricing.lineAmounts.find((entry) => entry.id === line.id)?.amount ?? 0;
     return Math.round(amount * discount * 100);
   };
-  const effectiveTotalCents = lines.reduce((sum, line) => sum + effectiveLineCents(line), 0);
+  const lineTotalCents = lines.reduce((sum, line) => sum + effectiveLineCents(line), 0);
+  const invoiceDiscountCents = Math.max(0, Math.round((Number(invoiceDiscount) || 0) * 100));
+  const effectiveTotalCents = Math.max(0, lineTotalCents - invoiceDiscountCents);
   const customPlanTotalCents = customPlan.reduce((sum, row) => sum + Math.max(0, Math.round((Number(row.amount) || 0) * 100)), 0);
   const selectedPlanRows = planChoice === "custom"
     ? customPlan.map((row) => {
@@ -999,9 +1002,11 @@ export function QuoteEditor() {
         };
       })
     : PAYMENT_PLAN_TEMPLATES[planChoice === "auto" ? directCategory : planChoice].map((row) => ({ ...row, amountCents: undefined as number | undefined }));
-  const planIsValid = planChoice === "custom"
-    ? customPlan.length > 0 && customPlanTotalCents === effectiveTotalCents && selectedPlanRows.every((row) => (row.amountCents ?? 0) > 0)
-    : selectedPlanRows.length > 0;
+  const planIsValid = invoiceDiscountCents <= lineTotalCents && (
+    planChoice === "custom"
+      ? customPlan.length > 0 && customPlanTotalCents === effectiveTotalCents && selectedPlanRows.every((row) => (row.amountCents ?? 0) > 0)
+      : selectedPlanRows.length > 0
+  );
   const directPaymentPlan = directInvoice
     ? selectedPlanRows.map((row, index) => {
         const used = selectedPlanRows.slice(0, index).reduce((sum, item) => sum + Math.round((effectiveTotalCents * item.percentage) / 100), 0);
@@ -1274,6 +1279,7 @@ export function QuoteEditor() {
         lines,
         pricing,
         paymentPlan: directPaymentPlan,
+        discountCents: invoiceDiscountCents,
       });
     } catch (error) {
       window.alert(
@@ -2232,6 +2238,7 @@ export function QuoteEditor() {
                       </Field>
                     </div>
                   )}
+                  {live && <Field label="總價折扣（HKD，選填）"><input aria-label="總價折扣" type="number" min="0" step="0.01" value={invoiceDiscount} onChange={(event) => setInvoiceDiscount(event.target.value)} placeholder="0.00" /><small className="field-help">在工程總額上加扣，print 會顯示總折扣金額，不顯示原因。</small></Field>}
                   {live && <Field label="付款計劃" required>
                     <select value={planChoice} onChange={(event) => setPlanChoice(event.target.value as PaymentPlanChoice)}>
                       {(Object.keys(PAYMENT_PLAN_NAMES) as PaymentPlanChoice[]).map((choice) => (

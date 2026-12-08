@@ -135,6 +135,7 @@ export function Shell() {
     : actor.role === "cs" || actor.role === "cs_supervisor"
       ? [
           ["/handoff", "工程單", ArrowRightLeft],
+          ["/invoices", "單據管理", Files],
           ["/orders", "工程管理", Hammer],
           ["/contractors", "工程師傅", HardHat],
           ["/suppliers", "供應商", Truck],

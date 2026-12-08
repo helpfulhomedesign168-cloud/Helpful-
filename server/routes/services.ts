@@ -77,6 +77,9 @@ servicesRoute.delete(
   requireAuth,
   requireCapability("catalog.manage"),
   async (c) => {
+    if (!["admin", "cs_supervisor"].includes(c.get("user").role)) {
+      return c.json({ error: { code: "FORBIDDEN", message: "只有 CS 主管或 Superadmin 可以刪除工程項目。" } }, 403);
+    }
     try {
       const [deleted] = await getDb()
         .delete(services)

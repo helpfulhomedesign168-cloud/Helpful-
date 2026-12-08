@@ -35069,6 +35069,7 @@ var CAPABILITIES = [
   "payment.read",
   "invoice.create",
   "invoice.amend",
+  "invoice.delete",
   "payment.register",
   "payment.validate",
   "receipt.issue",
@@ -35095,6 +35096,7 @@ var baseClerk = [
   "payment.read",
   "invoice.create",
   "invoice.amend",
+  "invoice.delete",
   "payment.register",
   "payment.validate",
   "receipt.issue",
@@ -35115,7 +35117,8 @@ var finance = [
 ];
 var financeSupervisor = [
   ...finance,
-  "audit.read"
+  "audit.read",
+  "invoice.delete"
 ];
 var cs = [
   "customer.read",
@@ -35212,13 +35215,6 @@ var createSchema = external_exports.object({
   address: external_exports.string().trim().max(300).optional(),
   district: external_exports.string().trim().max(80).optional()
 });
-async function csCustomerIds(csOwnerId) {
-  const rows = await getDb().selectDistinct({ customerId: invoices.customerId }).from(workOrders).innerJoin(invoices, eq(workOrders.invoiceId, invoices.id)).where(eq(workOrders.csOwnerId, csOwnerId));
-  return rows.map((row) => row.customerId);
-}
-function canAccessCustomer(user, customerId, ownedIds) {
-  return user.role !== "cs" || ownedIds.includes(customerId);
-}
 var customersRoute = new Hono3();
 customersRoute.get(
   "/",
@@ -35230,11 +35226,6 @@ customersRoute.get(
     const limit3 = Math.min(Number(c2.req.query("limit") ?? 25) || 25, 100);
     const conditions = [];
     if (q) conditions.push(or(ilike(customers.name, `%${q}%`), ilike(customers.phone, `%${q}%`)));
-    if (user.role === "cs") {
-      const ids2 = await csCustomerIds(user.id);
-      if (ids2.length === 0) return c2.json([]);
-      conditions.push(inArray(customers.id, ids2));
-    }
     const rows = await getDb().select().from(customers).where(conditions.length ? and(...conditions) : void 0).orderBy(asc(customers.name)).limit(limit3);
     return c2.json(rows);
   }
@@ -35310,10 +35301,6 @@ customersRoute.get(
   requireCapability("invoice.read"),
   async (c2) => {
     const user = c2.get("user");
-    if (user.role === "cs") {
-      const ids2 = await csCustomerIds(user.id);
-      if (!ids2.includes(c2.req.param("id"))) return c2.json({ error: { code: "NOT_FOUND", message: "\u627E\u4E0D\u5230\u5BA2\u6236\u3002" } }, 404);
-    }
     const rows = await getDb().select({
       id: invoices.id,
       number: invoices.number,
@@ -35335,9 +35322,6 @@ customersRoute.get(
   requireCapability("customer.read"),
   async (c2) => {
     const user = c2.get("user");
-    if (user.role === "cs" && !canAccessCustomer(user, c2.req.param("id"), await csCustomerIds(user.id))) {
-      return c2.json({ error: { code: "NOT_FOUND", message: "\u627E\u4E0D\u5230\u5BA2\u6236\u3002" } }, 404);
-    }
     const rows = await getDb().select().from(customers).where(eq(customers.id, c2.req.param("id"))).limit(1);
     if (!rows[0]) {
       return c2.json(
@@ -35399,6 +35383,9 @@ servicesRoute.delete(
   requireAuth,
   requireCapability("catalog.manage"),
   async (c2) => {
+    if (!["admin", "cs_supervisor"].includes(c2.get("user").role)) {
+      return c2.json({ error: { code: "FORBIDDEN", message: "\u53EA\u6709 CS \u4E3B\u7BA1\u6216 Superadmin \u53EF\u4EE5\u522A\u9664\u5DE5\u7A0B\u9805\u76EE\u3002" } }, 403);
+    }
     try {
       const [deleted] = await getDb().delete(services).where(eq(services.id, c2.req.param("id"))).returning({ id: services.id });
       if (!deleted) {
@@ -36276,6 +36263,7 @@ var createSchema3 = external_exports.object({
   salesName: external_exports.string().trim().max(120).optional(),
   supervisorName: external_exports.string().trim().max(120).optional(),
   discountRate: external_exports.number().min(0).max(1).optional(),
+  discountCents: external_exports.number().int().nonnegative().optional(),
   handwrittenTotalCents: external_exports.number().int().positive().optional(),
   paymentPlan: external_exports.array(paymentPlanRowSchema).min(1).max(10).optional(),
   team: external_exports.enum(["A", "B"]).nullable().optional(),
@@ -36315,12 +36303,30 @@ var VersionConflictError = class extends Error {
 };
 var InvoiceLockedError = class extends Error {
 };
-function invoiceAdjustmentSummary(amounts) {
-  const adjusted = amounts.filter((line2) => line2._priceAdjustmentCents !== 0);
-  return {
-    cents: adjusted.reduce((sum, line2) => sum + line2._priceAdjustmentCents, 0),
-    reason: adjusted.length === 0 ? null : adjusted.length === 1 ? adjusted[0]._manualReason : `${adjusted.length} \u9805\u624B\u52D5\u6539\u50F9`
-  };
+function adjustCommittedPlan(plan, totalCents, occupied) {
+  const amounts = plan.map((row) => row.amountCents);
+  let difference = totalCents - amounts.reduce((sum, value2) => sum + value2, 0);
+  if (difference > 0) {
+    amounts[amounts.length - 1] += difference;
+    difference = 0;
+  } else if (difference < 0) {
+    for (let index2 = amounts.length - 1; index2 >= 0 && difference < 0; index2 -= 1) {
+      const available = Math.max(0, amounts[index2] - (occupied.get(plan[index2].installment) ?? 0));
+      const reduction = Math.min(available, -difference);
+      amounts[index2] -= reduction;
+      difference += reduction;
+    }
+  }
+  if (difference !== 0) throw new PaymentPlanError("PLAN_BELOW_COMMITTED");
+  let used = 0;
+  let percentageUsed = 0;
+  return plan.map((row, index2) => {
+    const amountCents = amounts[index2];
+    used += amountCents;
+    const percentage = index2 === plan.length - 1 ? 100 - percentageUsed : totalCents > 0 ? Math.round(amountCents / totalCents * 100) : 0;
+    percentageUsed += percentage;
+    return { ...row, percentage, amountCents, cumulativeCents: used };
+  });
 }
 var planErrorResponse = (caught) => {
   if (!(caught instanceof PaymentPlanError)) return null;
@@ -36491,6 +36497,7 @@ async function invoiceDetail(id) {
     handwrittenProofFileId: invoices.handwrittenProofFileId,
     priceAdjustmentCents: invoices.priceAdjustmentCents,
     priceAdjustmentReason: invoices.priceAdjustmentReason,
+    discountCents: sql`case when ${invoices.priceAdjustmentReason} = '總價折扣' then greatest(0, -${invoices.priceAdjustmentCents}) else 0 end`,
     validPaidCents: invoices.validPaidCents,
     createdAt: invoices.createdAt,
     customer: {
@@ -36619,7 +36626,7 @@ var invoicesRoute = new Hono3();
 invoicesRoute.delete(
   "/:id",
   requireAuth,
-  requireCapability("invoice.amend"),
+  requireCapability("invoice.delete"),
   async (c2) => {
     const id = c2.req.param("id");
     let deletedStorageKeys = [];
@@ -36693,12 +36700,6 @@ invoicesRoute.get(
     const limit3 = Math.min(Number(c2.req.query("limit") ?? 50) || 50, 100);
     const conditions = [];
     if (status) conditions.push(eq(invoices.status, status));
-    if (user.role === "cs") {
-      const owned = await db.select({ invoiceId: workOrders.invoiceId }).from(workOrders).where(eq(workOrders.csOwnerId, user.id));
-      const ids2 = owned.map((row) => row.invoiceId);
-      if (ids2.length === 0) return c2.json([]);
-      conditions.push(inArray(invoices.id, ids2));
-    }
     if (q) {
       conditions.push(
         or(
@@ -36738,10 +36739,6 @@ invoicesRoute.get(
   async (c2) => {
     const user = c2.get("user");
     const id = c2.req.param("id");
-    if (user.role === "cs") {
-      const [owned] = await getDb().select({ id: workOrders.id }).from(workOrders).where(and(eq(workOrders.invoiceId, id), eq(workOrders.csOwnerId, user.id))).limit(1);
-      if (!owned) return c2.json(error63("NOT_FOUND", "\u627E\u4E0D\u5230\u767C\u7968\u3002"), 404);
-    }
     const detail = await invoiceDetail(id);
     if (!detail) return c2.json(error63("NOT_FOUND", "\u627E\u4E0D\u5230\u767C\u7968\u3002"), 404);
     return c2.json(redactInvoiceForRole(detail, user.role));
@@ -36784,22 +36781,6 @@ invoicesRoute.post(
     if (current.status === "voided" || current.status === "refunded") {
       return c2.json(error63("INVOICE_CLOSED", "\u6B64\u767C\u7968\u5DF2\u95DC\u9589\uFF0C\u4E0D\u53EF\u4FEE\u6539\u3002"), 409);
     }
-    const existingPayment = await db.select({ id: payments.id, status: payments.status }).from(payments).where(
-      and(
-        eq(payments.invoiceId, invoiceId),
-        sql`${payments.status} in ('valid','pending')`
-      )
-    ).limit(1);
-    const releasedOrder = await db.select({ id: workOrders.id }).from(workOrders).where(eq(workOrders.invoiceId, invoiceId)).limit(1);
-    if (existingPayment[0] || releasedOrder[0]) {
-      return c2.json(
-        error63(
-          "INVOICE_LOCKED",
-          "\u6B64\u767C\u7968\u5DF2\u6709\u6709\u6548\uFF0F\u5F85\u6838\u5C0D\u4ED8\u6B3E\u6216\u5DF2\u767C\u5DE5\u7A0B\u55AE\uFF0C\u4E0D\u53EF\u76F4\u63A5\u4FEE\u6539\u3002"
-        ),
-        409
-      );
-    }
     const currentCustomer = await db.select().from(customers).where(eq(customers.id, current.customerId)).limit(1);
     if (!currentCustomer[0]) {
       return c2.json(error63("NOT_FOUND", "\u627E\u4E0D\u5230\u5BA2\u6236\u3002"), 404);
@@ -36828,9 +36809,20 @@ invoicesRoute.post(
       }
       throw e;
     }
-    const totalCents = amounts.reduce((sum, line2) => sum + line2.amountCents, 0);
+    const lineTotalCents = amounts.reduce((sum, line2) => sum + line2.amountCents, 0);
+    const currentDiscountCents = current.priceAdjustmentReason === "\u7E3D\u50F9\u6298\u6263" ? Math.max(0, -current.priceAdjustmentCents) : 0;
+    const discountCents = input2.discountCents ?? currentDiscountCents;
+    if (discountCents > lineTotalCents) {
+      return c2.json(error63("INVALID_DISCOUNT", "\u7E3D\u6298\u6263\u4E0D\u53EF\u5927\u65BC\u5DE5\u7A0B\u7E3D\u984D\u3002"), 422);
+    }
+    const totalCents = lineTotalCents - discountCents;
     if (totalCents <= 0) {
       return c2.json(error63("INVALID_TOTAL", "\u767C\u7968\u91D1\u984D\u5FC5\u9808\u5927\u65BC 0\u3002"), 422);
+    }
+    const [committedPayments] = await db.select({ total: sql`coalesce(sum(${payments.amountCents}), 0)::int` }).from(payments).where(and(eq(payments.invoiceId, invoiceId), sql`${payments.status} in ('valid','pending')`));
+    const committedCents = Number(committedPayments?.total ?? 0);
+    if (totalCents < committedCents) {
+      return c2.json(error63("TOTAL_BELOW_PAID", "\u4FEE\u6539\u5F8C\u7E3D\u984D\u4E0D\u53EF\u4F4E\u65BC\u5DF2\u6536\u6216\u5F85\u6838\u5C0D\u91D1\u984D\u3002"), 422);
     }
     let resolvedPlan;
     try {
@@ -36852,12 +36844,23 @@ invoicesRoute.post(
         if (lockedInvoice.currentVersion !== input2.expectedVersion) {
           throw new VersionConflictError();
         }
-        const [lockedPayment] = await tx.select({ count: sql`count(*)::int` }).from(payments).where(and(eq(payments.invoiceId, invoiceId), sql`${payments.status} in ('valid','pending')`));
-        const [lockedOrder] = await tx.select({ id: workOrders.id }).from(workOrders).where(eq(workOrders.invoiceId, invoiceId)).limit(1);
-        if (Number(lockedPayment?.count ?? 0) > 0 || lockedOrder) {
-          throw new InvoiceLockedError();
+        const adjustment = { cents: -discountCents, reason: discountCents > 0 ? "\u7E3D\u50F9\u6298\u6263" : null };
+        const [existingOrder] = await tx.select({ id: workOrders.id }).from(workOrders).where(eq(workOrders.invoiceId, invoiceId)).limit(1);
+        let planToUse = resolvedPlan;
+        if (committedCents > 0 || existingOrder) {
+          const currentPlan = await tx.select().from(invoicePaymentPlan).where(eq(invoicePaymentPlan.invoiceId, invoiceId)).orderBy(invoicePaymentPlan.installment);
+          const occupiedRows = await tx.select({
+            installment: payments.installment,
+            total: sql`coalesce(sum(${payments.amountCents}), 0)::int`
+          }).from(payments).where(and(eq(payments.invoiceId, invoiceId), sql`${payments.status} in ('valid','pending')`)).groupBy(payments.installment);
+          if (currentPlan.length) {
+            planToUse = adjustCommittedPlan(
+              currentPlan,
+              totalCents,
+              new Map(occupiedRows.map((row) => [row.installment, Number(row.total)]))
+            );
+          }
         }
-        const adjustment = invoiceAdjustmentSummary(amounts);
         await tx.update(customers).set({
           name: input2.customer.name,
           whatsapp: input2.customer.whatsapp ?? currentCustomer[0].whatsapp,
@@ -36950,7 +36953,7 @@ invoicesRoute.post(
         );
         await tx.delete(invoicePaymentPlan).where(eq(invoicePaymentPlan.invoiceId, invoiceId));
         await tx.insert(invoicePaymentPlan).values(
-          resolvedPlan.map((row) => ({
+          planToUse.map((row) => ({
             invoiceId,
             ...row
           }))
@@ -36980,7 +36983,10 @@ invoicesRoute.post(
         return c2.json(error63("VERSION_CONFLICT", "\u6B64\u767C\u7968\u5DF2\u88AB\u5176\u4ED6\u4EBA\u66F4\u65B0\uFF0C\u8ACB\u91CD\u65B0\u8F09\u5165\u3002"), 409);
       }
       if (caught instanceof InvoiceLockedError) {
-        return c2.json(error63("INVOICE_LOCKED", "\u6B64\u767C\u7968\u5DF2\u6709\u4ED8\u6B3E\u3001\u5DE5\u7A0B\u55AE\u6216\u5DF2\u95DC\u9589\uFF0C\u4E0D\u53EF\u4FEE\u6539\u3002"), 409);
+        return c2.json(error63("INVOICE_LOCKED", "\u6B64\u767C\u7968\u5DF2\u95DC\u9589\uFF0C\u4E0D\u53EF\u4FEE\u6539\u3002"), 409);
+      }
+      if (caught instanceof PaymentPlanError) {
+        return c2.json(error63(caught.code, "\u4FEE\u6539\u5F8C\u4ED8\u6B3E\u8A08\u5283\u4E0D\u53EF\u4F4E\u65BC\u5DF2\u6536\u6216\u5F85\u6838\u5C0D\u91D1\u984D\u3002"), 422);
       }
       throw caught;
     }
@@ -37029,7 +37035,12 @@ invoicesRoute.post(
       }
       throw e;
     }
-    const totalCents = amounts.reduce((sum, line2) => sum + line2.amountCents, 0);
+    const lineTotalCents = amounts.reduce((sum, line2) => sum + line2.amountCents, 0);
+    const discountCents = input2.discountCents ?? 0;
+    if (discountCents > lineTotalCents) {
+      return c2.json(error63("INVALID_DISCOUNT", "\u7E3D\u6298\u6263\u4E0D\u53EF\u5927\u65BC\u5DE5\u7A0B\u7E3D\u984D\u3002"), 422);
+    }
+    const totalCents = lineTotalCents - discountCents;
     if (totalCents <= 0) {
       return c2.json(error63("INVALID_TOTAL", "\u767C\u7968\u91D1\u984D\u5FC5\u9808\u5927\u65BC 0\u3002"), 422);
     }
@@ -37054,7 +37065,7 @@ invoicesRoute.post(
       if (planError) return c2.json(error63(planError.code, planError.message), 422);
       throw caught;
     }
-    const adjustment = invoiceAdjustmentSummary(amounts);
+    const adjustment = { cents: -discountCents, reason: discountCents > 0 ? "\u7E3D\u50F9\u6298\u6263" : null };
     const period = input2.date.slice(2, 4) + input2.date.slice(5, 7);
     let invoiceId = "";
     try {
@@ -39466,6 +39477,9 @@ cancellationsRoute.post(
       }
       if (item.refundAmountCents > invoice.validPaidCents) {
         return { status: 422, body: error67("REFUND_EXCEEDS_PAID", "\u9000\u6B3E\u91D1\u984D\u4E0D\u53EF\u8D85\u904E\u5DF2\u6536\u91D1\u984D\u3002") };
+      }
+      if (item.refundAmountCents * 2 >= invoice.totalCents && !["finance_supervisor", "admin"].includes(c2.get("user").role)) {
+        return { status: 403, body: error67("REFUND_APPROVAL_REQUIRED", "\u9000\u6B3E\u9054\u6210\u4EA4\u984D 50% \u6216\u4EE5\u4E0A\uFF0C\u9700\u6703\u8A08\u4E3B\u7BA1\u6279\u6838\u3002") };
       }
       const [head] = await tx.select({ name: users.name }).from(users).where(and(eq(users.role, "head"), eq(users.active, true))).limit(1);
       const shares = commissionShares(

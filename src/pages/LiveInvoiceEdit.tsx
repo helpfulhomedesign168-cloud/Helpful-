@@ -51,6 +51,7 @@ export function LiveInvoiceEdit() {
   const [staffOptions, setStaffOptions] = useState<StaffOption[]>([]);
   const [services, setServices] = useState<ServiceOption[]>([]);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [invoiceDiscount, setInvoiceDiscount] = useState("");
   const [freeForm, setFreeForm] = useState({ name: "", quantity: "1", unit: "項", price: "", notes: "" });
   const [serviceSearch, setServiceSearch] = useState("");
   const [serviceCategory, setServiceCategory] = useState("全部");
@@ -83,6 +84,7 @@ export function LiveInvoiceEdit() {
       .then((data) => {
         if (cancelled) return;
         setInvoice(data);
+        setInvoiceDiscount(data.discountCents ? String(data.discountCents / 100) : "");
         setSalesName(data.salesName ?? "");
         setSupervisorName(data.supervisorName ?? "");
         setTeam((data.team as "" | "A" | "B") ?? "");
@@ -128,12 +130,14 @@ export function LiveInvoiceEdit() {
     };
   }, [accessToken, id]);
 
-  const totalCents = lines.reduce(
+  const lineTotalCents = lines.reduce(
     (sum, line) =>
       sum +
       (line.manualAmountCents ?? Math.round((Number(line.quantity) || 0) * (Number(line.unitPrice) || 0) * 100)),
     0,
   );
+  const invoiceDiscountCents = Math.max(0, Math.round((Number(invoiceDiscount) || 0) * 100));
+  const totalCents = Math.max(0, lineTotalCents - invoiceDiscountCents);
   const manualLineReason = manualLineReasonType === "其他" ? manualLineReasonOther.trim() : manualLineReasonType;
 
   function toggleCategory(value: string) {
@@ -234,6 +238,7 @@ export function LiveInvoiceEdit() {
             isAdditional,
             parentInvoiceId: invoice.parentInvoiceId ?? null,
             categories,
+            discountCents: invoiceDiscountCents,
             paymentPlan: planPayload,
             expectedVersion: invoice.currentVersion,
             discountRate: Number(invoice.discountRate ?? 1),
@@ -327,6 +332,7 @@ export function LiveInvoiceEdit() {
           {categories.includes("grant-80k") && <div className="form-grid two"><Field label="8萬申請編號"><input value={grantApplicationNumber} onChange={(e) => setGrantApplicationNumber(e.target.value)} /></Field><Field label="批核金額"><input type="number" min="0" step="0.01" value={grantApprovedAmount} onChange={(e) => setGrantApprovedAmount(e.target.value)} /></Field></div>}
         </section>
         <section className="live-edit-section">
+          <Field label="總價折扣（HKD，選填）"><input type="number" min="0" step="0.01" value={invoiceDiscount} onChange={(e) => setInvoiceDiscount(e.target.value)} placeholder="0.00" /><small className="field-help">在工程總額上加扣，print 會顯示總折扣金額，不顯示原因。</small></Field>
           <div className="live-edit-section-head"><div><h2>客戶資料</h2><p>客戶聯絡及工程地址。</p></div></div>
           <div className="form-grid two">
             <Field label="客戶姓名" required><input value={customer.name} onChange={(e) => setCustomer({ ...customer, name: e.target.value })} required /></Field>

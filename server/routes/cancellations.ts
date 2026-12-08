@@ -290,6 +290,12 @@ cancellationsRoute.post(
       if (item.refundAmountCents > invoice.validPaidCents) {
         return { status: 422, body: error("REFUND_EXCEEDS_PAID", "退款金額不可超過已收金額。") };
       }
+      if (
+        item.refundAmountCents * 2 >= invoice.totalCents &&
+        !["finance_supervisor", "admin"].includes(c.get("user").role)
+      ) {
+        return { status: 403, body: error("REFUND_APPROVAL_REQUIRED", "退款達成交額 50% 或以上，需會計主管批核。") };
+      }
       const [head] = await tx
         .select({ name: users.name })
         .from(users)

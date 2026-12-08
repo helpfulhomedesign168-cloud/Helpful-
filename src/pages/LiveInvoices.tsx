@@ -84,7 +84,7 @@ export function LiveInvoices() {
     });
 
   async function deleteInvoice(invoice: InvoiceSummary) {
-    if (!["invoice_clerk", "admin"].includes(user?.role ?? "")) return;
+    if (!["invoice_clerk", "finance_supervisor", "admin"].includes(user?.role ?? "")) return;
     if (!window.confirm(`確認刪除 ${invoice.number}？此動作不可復原。`)) return;
     setDeleting(invoice.id);
     setError("");
@@ -184,7 +184,7 @@ export function LiveInvoices() {
                       <td><CategoryChips categories={invoice.categories as never} /></td>
                       <td><Badge strong={invoice.status === "completed"}>{statusLabel(invoice.status)}</Badge></td>
                       <td className="numeric">
-                        <button
+                        {["invoice_clerk", "finance_supervisor", "admin"].includes(user?.role ?? "") && <button
                           type="button"
                           className="icon-button"
                           aria-label={`修改${invoice.number}`}
@@ -195,8 +195,8 @@ export function LiveInvoices() {
                           }}
                         >
                           <PenLine size={19} />
-                        </button>
-                        {["invoice_clerk", "admin"].includes(user?.role ?? "") && invoice.validPaidCents === 0 && ["issued", "partially_paid"].includes(invoice.status) && (
+                        </button>}
+                        {["invoice_clerk", "finance_supervisor", "admin"].includes(user?.role ?? "") && invoice.validPaidCents === 0 && ["issued", "partially_paid"].includes(invoice.status) && (
                           <button
                             type="button"
                             className="icon-button"

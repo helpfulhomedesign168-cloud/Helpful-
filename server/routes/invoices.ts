@@ -32,7 +32,7 @@ import { deletePaymentProof, signedPaymentProof } from "../storage";
 const categorySchema = z.enum(["self-pay", "grant-80k", "group-buy"]);
 
 export class PaymentPlanError extends Error {
-  constructor(public code: "PLAN_AMOUNT_INVALID" | "PLAN_MODE_MIXED" | "PLAN_PERCENTAGE_INVALID") {
+  constructor(public code: "PLAN_AMOUNT_INVALID" | "PLAN_MODE_MIXED" | "PLAN_PERCENTAGE_INVALID" | "PLAN_BELOW_COMMITTED") {
     super(code);
   }
 }
@@ -67,6 +67,7 @@ const createSchema = z.object({
   salesName: z.string().trim().max(120).optional(),
   supervisorName: z.string().trim().max(120).optional(),
   discountRate: z.number().min(0).max(1).optional(),
+  discountCents: z.number().int().nonnegative().optional(),
   handwrittenTotalCents: z.number().int().positive().optional(),
   paymentPlan: z.array(paymentPlanRowSchema).min(1).max(10).optional(),
   team: z.enum(["A", "B"]).nullable().optional(),
@@ -114,16 +115,32 @@ class VersionConflictError extends Error {}
 
 class InvoiceLockedError extends Error {}
 
-function invoiceAdjustmentSummary(amounts: any[]) {
-  const adjusted = amounts.filter((line) => line._priceAdjustmentCents !== 0);
-  return {
-    cents: adjusted.reduce((sum, line) => sum + line._priceAdjustmentCents, 0),
-    reason: adjusted.length === 0
-      ? null
-      : adjusted.length === 1
-        ? adjusted[0]._manualReason
-        : `${adjusted.length} 項手動改價`,
-  };
+function adjustCommittedPlan(plan: any[], totalCents: number, occupied: Map<number, number>) {
+  const amounts = plan.map((row) => row.amountCents);
+  let difference = totalCents - amounts.reduce((sum, value) => sum + value, 0);
+  if (difference > 0) {
+    amounts[amounts.length - 1] += difference;
+    difference = 0;
+  } else if (difference < 0) {
+    for (let index = amounts.length - 1; index >= 0 && difference < 0; index -= 1) {
+      const available = Math.max(0, amounts[index] - (occupied.get(plan[index].installment) ?? 0));
+      const reduction = Math.min(available, -difference);
+      amounts[index] -= reduction;
+      difference += reduction;
+    }
+  }
+  if (difference !== 0) throw new PaymentPlanError("PLAN_BELOW_COMMITTED");
+  let used = 0;
+  let percentageUsed = 0;
+  return plan.map((row, index) => {
+    const amountCents = amounts[index];
+    used += amountCents;
+    const percentage = index === plan.length - 1
+      ? 100 - percentageUsed
+      : (totalCents > 0 ? Math.round((amountCents / totalCents) * 100) : 0);
+    percentageUsed += percentage;
+    return { ...row, percentage, amountCents, cumulativeCents: used };
+  });
 }
 
 const planErrorResponse = (caught: unknown) => {
@@ -328,6 +345,7 @@ async function invoiceDetail(id: string) {
       handwrittenProofFileId: invoices.handwrittenProofFileId,
       priceAdjustmentCents: invoices.priceAdjustmentCents,
       priceAdjustmentReason: invoices.priceAdjustmentReason,
+      discountCents: sql<number>`case when ${invoices.priceAdjustmentReason} = '總價折扣' then greatest(0, -${invoices.priceAdjustmentCents}) else 0 end`,
       validPaidCents: invoices.validPaidCents,
       createdAt: invoices.createdAt,
       customer: {
@@ -497,7 +515,7 @@ export const invoicesRoute = new Hono<AppEnv>();
 invoicesRoute.delete(
   "/:id",
   requireAuth,
-  requireCapability("invoice.amend"),
+  requireCapability("invoice.delete"),
   async (c) => {
     const id = c.req.param("id");
     let deletedStorageKeys: string[] = [];
@@ -574,15 +592,6 @@ invoicesRoute.get(
     const limit = Math.min(Number(c.req.query("limit") ?? 50) || 50, 100);
     const conditions = [];
     if (status) conditions.push(eq(invoices.status, status as never));
-    if (user.role === "cs") {
-      const owned = await db
-        .select({ invoiceId: workOrders.invoiceId })
-        .from(workOrders)
-        .where(eq(workOrders.csOwnerId, user.id));
-      const ids = owned.map((row) => row.invoiceId);
-      if (ids.length === 0) return c.json([]);
-      conditions.push(inArray(invoices.id, ids));
-    }
     if (q) {
       conditions.push(
         or(
@@ -630,14 +639,6 @@ invoicesRoute.get(
   async (c) => {
     const user = c.get("user");
     const id = c.req.param("id");
-    if (user.role === "cs") {
-      const [owned] = await getDb()
-        .select({ id: workOrders.id })
-        .from(workOrders)
-        .where(and(eq(workOrders.invoiceId, id), eq(workOrders.csOwnerId, user.id)))
-        .limit(1);
-      if (!owned) return c.json(error("NOT_FOUND", "找不到發票。"), 404);
-    }
     const detail = await invoiceDetail(id);
     if (!detail) return c.json(error("NOT_FOUND", "找不到發票。"), 404);
     return c.json(redactInvoiceForRole(detail, user.role));
@@ -692,30 +693,6 @@ invoicesRoute.post(
     if (current.status === "voided" || current.status === "refunded") {
       return c.json(error("INVOICE_CLOSED", "此發票已關閉，不可修改。"), 409);
     }
-    const existingPayment = await db
-      .select({ id: payments.id, status: payments.status })
-      .from(payments)
-      .where(
-        and(
-          eq(payments.invoiceId, invoiceId),
-          sql`${payments.status} in ('valid','pending')`,
-        ),
-      )
-      .limit(1);
-    const releasedOrder = await db
-      .select({ id: workOrders.id })
-      .from(workOrders)
-      .where(eq(workOrders.invoiceId, invoiceId))
-      .limit(1);
-    if (existingPayment[0] || releasedOrder[0]) {
-      return c.json(
-        error(
-          "INVOICE_LOCKED",
-          "此發票已有有效／待核對付款或已發工程單，不可直接修改。",
-        ),
-        409,
-      );
-    }
     const currentCustomer = await db
       .select()
       .from(customers)
@@ -751,9 +728,25 @@ invoicesRoute.post(
       }
       throw e;
     }
-    const totalCents = amounts.reduce((sum, line) => sum + line.amountCents, 0);
+    const lineTotalCents = amounts.reduce((sum, line) => sum + line.amountCents, 0);
+    const currentDiscountCents = current.priceAdjustmentReason === "總價折扣"
+      ? Math.max(0, -current.priceAdjustmentCents)
+      : 0;
+    const discountCents = input.discountCents ?? currentDiscountCents;
+    if (discountCents > lineTotalCents) {
+      return c.json(error("INVALID_DISCOUNT", "總折扣不可大於工程總額。"), 422);
+    }
+    const totalCents = lineTotalCents - discountCents;
     if (totalCents <= 0) {
       return c.json(error("INVALID_TOTAL", "發票金額必須大於 0。"), 422);
+    }
+    const [committedPayments] = await db
+      .select({ total: sql<number>`coalesce(sum(${payments.amountCents}), 0)::int` })
+      .from(payments)
+      .where(and(eq(payments.invoiceId, invoiceId), sql`${payments.status} in ('valid','pending')`));
+    const committedCents = Number(committedPayments?.total ?? 0);
+    if (totalCents < committedCents) {
+      return c.json(error("TOTAL_BELOW_PAID", "修改後總額不可低於已收或待核對金額。"), 422);
     }
     let resolvedPlan;
     try {
@@ -783,19 +776,35 @@ invoicesRoute.post(
       if (lockedInvoice.currentVersion !== input.expectedVersion) {
         throw new VersionConflictError();
       }
-      const [lockedPayment] = await tx
-        .select({ count: sql<number>`count(*)::int` })
-        .from(payments)
-        .where(and(eq(payments.invoiceId, invoiceId), sql`${payments.status} in ('valid','pending')`));
-      const [lockedOrder] = await tx
+      const adjustment = { cents: -discountCents, reason: discountCents > 0 ? "總價折扣" : null };
+      const [existingOrder] = await tx
         .select({ id: workOrders.id })
         .from(workOrders)
         .where(eq(workOrders.invoiceId, invoiceId))
         .limit(1);
-      if (Number(lockedPayment?.count ?? 0) > 0 || lockedOrder) {
-        throw new InvoiceLockedError();
+      let planToUse = resolvedPlan;
+      if (committedCents > 0 || existingOrder) {
+        const currentPlan = await tx
+          .select()
+          .from(invoicePaymentPlan)
+          .where(eq(invoicePaymentPlan.invoiceId, invoiceId))
+          .orderBy(invoicePaymentPlan.installment);
+        const occupiedRows = await tx
+          .select({
+            installment: payments.installment,
+            total: sql<number>`coalesce(sum(${payments.amountCents}), 0)::int`,
+          })
+          .from(payments)
+          .where(and(eq(payments.invoiceId, invoiceId), sql`${payments.status} in ('valid','pending')`))
+          .groupBy(payments.installment);
+        if (currentPlan.length) {
+          planToUse = adjustCommittedPlan(
+            currentPlan,
+            totalCents,
+            new Map(occupiedRows.map((row) => [row.installment, Number(row.total)])),
+          );
+        }
       }
-      const adjustment = invoiceAdjustmentSummary(amounts);
       await tx
         .update(customers)
         .set({
@@ -912,7 +921,7 @@ invoicesRoute.post(
         .delete(invoicePaymentPlan)
         .where(eq(invoicePaymentPlan.invoiceId, invoiceId));
       await tx.insert(invoicePaymentPlan).values(
-        resolvedPlan.map((row) => ({
+        planToUse.map((row) => ({
           invoiceId,
           ...row,
         })),
@@ -942,7 +951,10 @@ invoicesRoute.post(
         return c.json(error("VERSION_CONFLICT", "此發票已被其他人更新，請重新載入。"), 409);
       }
       if (caught instanceof InvoiceLockedError) {
-        return c.json(error("INVOICE_LOCKED", "此發票已有付款、工程單或已關閉，不可修改。"), 409);
+        return c.json(error("INVOICE_LOCKED", "此發票已關閉，不可修改。"), 409);
+      }
+      if (caught instanceof PaymentPlanError) {
+        return c.json(error(caught.code, "修改後付款計劃不可低於已收或待核對金額。"), 422);
       }
       throw caught;
     }
@@ -999,7 +1011,12 @@ invoicesRoute.post(
       }
       throw e;
     }
-    const totalCents = amounts.reduce((sum, line) => sum + line.amountCents, 0);
+    const lineTotalCents = amounts.reduce((sum, line) => sum + line.amountCents, 0);
+    const discountCents = input.discountCents ?? 0;
+    if (discountCents > lineTotalCents) {
+      return c.json(error("INVALID_DISCOUNT", "總折扣不可大於工程總額。"), 422);
+    }
+    const totalCents = lineTotalCents - discountCents;
     if (totalCents <= 0) {
       return c.json(error("INVALID_TOTAL", "發票金額必須大於 0。"), 422);
     }
@@ -1031,7 +1048,7 @@ invoicesRoute.post(
       if (planError) return c.json(error(planError.code, planError.message), 422);
       throw caught;
     }
-    const adjustment = invoiceAdjustmentSummary(amounts);
+    const adjustment = { cents: -discountCents, reason: discountCents > 0 ? "總價折扣" : null };
     const period = input.date.slice(2, 4) + input.date.slice(5, 7);
     let invoiceId = "";
     try {

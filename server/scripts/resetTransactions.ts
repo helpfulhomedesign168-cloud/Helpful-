@@ -28,7 +28,7 @@ try {
     "customers", "invoices", "invoice_versions", "invoice_lines", "invoice_payment_plan",
     "payments", "receipts", "work_orders", "work_order_assignments", "work_order_deductions",
     "work_order_extra_works", "municipal_orders", "municipal_order_lines", "cancellation_cases",
-    "custom_work_requests", "notifications", "audit_logs", "number_sequences", "files",
+    "custom_work_requests", "notifications", "number_sequences", "files",
   ];
   const backup: Record<string, unknown> = {};
   for (const table of tables) backup[table] = await sql.unsafe(`select * from ${table}`);
@@ -68,7 +68,7 @@ try {
       await tx`delete from invoices`;
       await tx`delete from customers`;
       await tx`delete from notifications`;
-      await tx`delete from audit_logs`;
+      // Audit logs are retained for the 7-year retention policy.
       await tx`delete from number_sequences`;
       await tx`delete from files where owner_type in ('invoice','invoice_handwriting','work_order','cancellation_case')`;
     });
