@@ -13212,3 +13212,33 @@ textarea::placeholder {
   .payment-plan-row-values { align-items: stretch; flex-direction: column; }
   .payment-plan-amount { flex: 1 1 auto; }
 }
+
+/* Payment timeline: one segment per planned installment. */
+.payment-plan-track {
+  display: flex;
+  width: 100%;
+  height: 22px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #dedede;
+}
+.payment-plan-segment {
+  position: relative;
+  min-width: 0;
+  overflow: hidden;
+  border-right: 2px solid #fff;
+  background: transparent;
+}
+.payment-plan-segment:last-child { border-right: 0; }
+.payment-plan-segment-paid,
+.payment-plan-segment-pending {
+  position: absolute;
+  inset: 0 auto 0 0;
+  display: block;
+  height: 100%;
+}
+.payment-plan-segment-paid.tone-empty { background: #cbd5e1; }
+.payment-plan-segment-paid.tone-started { background: #f2c94c; }
+.payment-plan-segment-paid.tone-half { background: #f2994a; }
+.payment-plan-segment-paid.tone-complete { background: #35d26f; }
+.payment-plan-segment-pending { background: #93c5fd; }

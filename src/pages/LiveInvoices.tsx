@@ -437,8 +437,15 @@ export function LiveInvoiceDetail() {
           <p className="muted">每筆付款先核對為有效款，之後可獨立發出收據；付款證明只在開單／會計工作區可見。</p>
           {paymentNotice && <p className="muted">{paymentNotice}</p>}
           <div className="payment-progress">
-            <div className={`payment-progress-track ${paymentTone}`} role="progressbar" aria-valuenow={Math.min(100, percent)} aria-valuemin={0} aria-valuemax={100}>
-              <span className={`payment-progress-fill ${paymentTone}`} style={{ width: `${Math.min(100, percent)}%` }} />
+            <div className="payment-plan-track" role="progressbar" aria-valuenow={Math.min(100, percent)} aria-valuemin={0} aria-valuemax={100}>
+              {(invoice.paymentStatus?.installments ?? []).map((stage) => {
+                const paidRatio = stage.amountCents > 0 ? Math.min(100, (stage.receivedCents / stage.amountCents) * 100) : 0;
+                const pendingRatio = stage.amountCents > 0 ? Math.min(100 - paidRatio, (stage.pendingCents / stage.amountCents) * 100) : 0;
+                return <div className="payment-plan-segment" key={stage.installment} style={{ flexGrow: stage.amountCents || 1 }}>
+                  {pendingRatio > 0 && <span className="payment-plan-segment-pending" style={{ width: `${pendingRatio}%` }} />}
+                  <span className={`payment-plan-segment-paid ${paymentTone}`} style={{ width: `${paidRatio}%` }} />
+                </div>;
+              })}
             </div>
             <div className="payment-stage-markers">
               {(invoice.paymentStatus?.installments ?? []).map((stage, index, all) => {
