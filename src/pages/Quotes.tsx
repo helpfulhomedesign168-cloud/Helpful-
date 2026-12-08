@@ -526,7 +526,8 @@ export function CustomerForm({
   onChange: (v: Customer) => void;
   hideNotes?: boolean;
 }) {
-  const address = composeCustomerAddress(value);
+  const structuredAddress = composeCustomerAddress(value);
+  const address = structuredAddress || value.address || "";
   const set = (key: keyof Customer, val: string) => {
     const next = { ...value, [key]: val };
     onChange({ ...next, address: composeCustomerAddress(next) });
@@ -2892,7 +2893,7 @@ export function QuoteEditor() {
                 <span>
                   <strong>{c.name}</strong>
                   <small>
-                    {c.phone} · {c.district} · {c.estate}
+                    {c.phone} · {c.address || [c.district, c.estate].filter(Boolean).join(" · ") || "未有地址"}
                   </small>
                 </span>
                 <ArrowUpRight size={22} />
