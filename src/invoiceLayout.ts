@@ -56,3 +56,49 @@ export function splitInvoicePages<T>(items: T[]) {
   }
   return pages;
 }
+
+
+export type InvoiceDocumentLine = {
+  id: string;
+  description: string;
+  quantity: string;
+  unitPriceCents: number;
+  amountCents: number;
+};
+
+export type InvoiceDocumentData = {
+  number: string;
+  date: string;
+  isoDate?: string;
+  customer: { name: string; phone: string; address: string };
+  lines: InvoiceDocumentLine[];
+  subtotalCents: number;
+  totalCents: number;
+  adjustmentCents: number;
+  plan: InvoicePlanRow[];
+};
+
+export function invoiceDocumentFromLive(invoice: InvoiceDetailData): InvoiceDocumentData {
+  const amounts = invoiceAmounts(invoice);
+  return {
+    number: invoice.number,
+    date: invoiceDate(invoice.createdAt),
+    isoDate: invoice.createdAt,
+    customer: {
+      name: invoice.customer.name,
+      phone: invoice.customer.phone,
+      address: invoice.customer.address || invoice.customer.district || "—",
+    },
+    lines: invoice.lines.map((line) => ({
+      id: line.id,
+      description: invoiceLineDescription(line),
+      quantity: invoiceQuantity(line),
+      unitPriceCents: invoiceUnitPrice(line),
+      amountCents: line.amountCents,
+    })),
+    subtotalCents: amounts.subtotalCents,
+    totalCents: amounts.totalCents,
+    adjustmentCents: amounts.adjustmentCents,
+    plan: amounts.plan,
+  };
+}

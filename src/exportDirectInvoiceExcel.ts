@@ -4,6 +4,9 @@ import type {
   Pricing,
   QuoteLine,
 } from "./domain/types";
+import type { InvoiceDocumentData } from "./invoiceLayout";
+import { exportLiveInvoiceExcel } from "./exportLiveInvoiceExcel";
+import type { InvoiceDetailData } from "./api/client";
 
 type Input = {
   date: string;
@@ -12,6 +15,7 @@ type Input = {
   pricing: Pricing;
   paymentPlan: InvoiceInstallment[];
   discountCents?: number;
+  document?: InvoiceDocumentData;
 };
 
 const moneyFormat = '"HK$"#,##0.00';
@@ -38,6 +42,47 @@ const rangeText = (line: QuoteLine) => {
 };
 
 export async function exportDirectInvoiceExcel(input: Input) {
+  if (input.document) {
+    const document = input.document;
+    const pseudo = {
+      number: document.number,
+      createdAt: document.isoDate ?? document.date,
+      totalCents: document.totalCents,
+      customer: {
+        id: "",
+        name: document.customer.name,
+        phone: document.customer.phone,
+        whatsapp: null,
+        address: document.customer.address,
+        district: null,
+      },
+      lines: document.lines.map((line) => ({
+        id: line.id,
+        name: line.description,
+        position: null,
+        quantity: "1",
+        unit: "",
+        unitPriceCents: line.unitPriceCents,
+        amountCents: line.amountCents,
+      })),
+      paymentStatus: {
+        installments: document.plan.map((stage, index) => ({
+          installment: index + 1,
+          label: stage.label,
+          percentage: stage.percentage,
+          amountCents: stage.amountCents,
+          cumulativeCents: document.plan.slice(0, index + 1).reduce((sum, item) => sum + item.amountCents, 0),
+          receivedCents: 0,
+          pendingCents: 0,
+          status: "locked" as const,
+          paymentIds: [],
+          receiptIds: [],
+        })),
+      },
+    } as unknown as InvoiceDetailData;
+    await exportLiveInvoiceExcel(pseudo);
+    return;
+  }
   const ExcelJS = (await import("exceljs")).default;
   const workbook = new ExcelJS.Workbook();
   workbook.creator = "好幫手家居裝修設計有限公司";

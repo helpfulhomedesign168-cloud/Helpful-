@@ -26,6 +26,8 @@ import { getAttachmentBlob, useApp } from "../context";
 import { useAuth } from "../auth";
 import { apiRequest, ApiError, type InvoiceDetailData } from "../api/client";
 import { exportDirectInvoiceExcel } from "../exportDirectInvoiceExcel";
+import { InvoiceExcelPreview } from "../components/InvoiceExcelPreview";
+import type { InvoiceDocumentData } from "../invoiceLayout";
 import {
   Customer,
   Invoice,
@@ -1021,6 +1023,54 @@ export function QuoteEditor() {
         };
       })
     : [];
+  const directDocument: InvoiceDocumentData = {
+    number: "待建立",
+    date: invoiceDate ? invoiceDate.split("-").reverse().join(" / ") : "—",
+    isoDate: invoiceDate,
+    customer: {
+      name: customer.name || "待填客戶",
+      phone: customer.phone || "",
+      address: customer.address || "待填地址",
+    },
+    lines: lines.map((line) => {
+      const pricingLine = pricing.lineAmounts.find((item) => item.id === line.id);
+      const billedQty = Number(pricingLine?.billedQty ?? line.quantity) || 0;
+      const amountCents = effectiveLineCents(line);
+      const quantity = line.itemSnapshot.measure === "area" && ["清拆", "泥水"].includes(line.itemSnapshot.category)
+        ? `${Number(line.quantity)} 平方呎`
+        : line.itemSnapshot.measure === "area"
+          ? `${line.length} × ${line.width} ${line.dimensionUnit}`
+          : line.itemSnapshot.measure === "length"
+            ? `${line.length} ${line.dimensionUnit}`
+            : line.itemSnapshot.measure === "fixed"
+              ? "1項"
+              : `${Number(line.quantity)} ${line.itemSnapshot.unit}`;
+      const description = [
+        line.itemSnapshot.name,
+        line.position,
+        line.style,
+        line.itemSnapshot.details,
+        line.notes,
+        line.showReasonOnInvoice ? line.manualReason : null,
+        line.productStyle ? `${line.productStyle.factoryName} · ${line.productStyle.seriesName} · ${line.productStyle.productCode}` : null,
+      ].filter((value): value is string => Boolean(value?.trim())).join("\n");
+      return {
+        id: line.id,
+        description,
+        quantity,
+        unitPriceCents: billedQty > 0 ? amountCents / billedQty : amountCents,
+        amountCents,
+      };
+    }),
+    subtotalCents: lineTotalCents,
+    totalCents: effectiveTotalCents,
+    adjustmentCents: effectiveTotalCents - lineTotalCents,
+    plan: directPaymentPlan.map((stage) => ({
+      label: `第${stage.installment}期${stage.label ? ` · ${stage.label}` : ""}`,
+      percentage: stage.percentage,
+      amountCents: Math.round(stage.amount * 100),
+    })),
+  };
   useEffect(() => {
     if (!live || !accessToken) return;
     apiRequest<Array<{ id: string; name: string; phone: string; whatsapp: string | null; address: string | null; district: string | null }>>("/customers", accessToken)
@@ -1280,6 +1330,7 @@ export function QuoteEditor() {
         pricing,
         paymentPlan: directPaymentPlan,
         discountCents: invoiceDiscountCents,
+        document: directDocument,
       });
     } catch (error) {
       window.alert(
@@ -2291,152 +2342,7 @@ export function QuoteEditor() {
                   id="direct-invoice-preview"
                 >
                   <div className="handoff-preview-title">預覽發票</div>
-                  <article className="quotation-sheet invoice-sheet direct-invoice-document">
-                    <header className="quotation-head">
-                      <div className="quotation-brand">
-                        <img
-                          src="/company-logo.png"
-                          alt="好幫手家居裝修設計有限公司"
-                        />
-                      </div>
-                      <div className="quotation-contact">
-                        <span>
-                          九龍荔枝角長義街 2-4 號新昌工業大廈 2 樓 202A 室
-                        </span>
-                        <span>info@helpfulhomedesign.com.hk</span>
-                        <span>
-                          +852 6600 2878 · +852 3615 0180 · 3615 0198
-                        </span>
-                      </div>
-                    </header>
-                    <div className="quotation-title">
-                      <h1>工程Invoice</h1>
-                      <span>INVOICE</span>
-                    </div>
-                    <div className="quotation-meta-line">
-                      <div>
-                        No. <strong className="document-number">待建立</strong>
-                      </div>
-                      <div>
-                        日期：<strong>{invoiceDateDisplay}</strong>
-                      </div>
-                    </div>
-                    <div className="quotation-customer-lines">
-                      <div>
-                        <span>客戶姓名：</span>
-                        <strong>{customer.name || "待填客戶"}</strong>
-                        <span className="quotation-phone-label">
-                          聯絡電話：
-                        </span>
-                        <strong>{customer.phone}</strong>
-                      </div>
-                      <div>
-                        <span>客戶地址：</span>
-                        <strong>{customer.address || "待填地址"}</strong>
-                      </div>
-                    </div>
-                    <table className="document-table">
-                      <thead>
-                        <tr>
-                          <th>#</th>
-                          <th>工程項目</th>
-                          <th>數量</th>
-                          <th className="numeric">價錢</th>
-                          <th className="numeric">金額</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {lines.map((line, index) => {
-                          const pricingLine = pricing.lineAmounts.find((item) => item.id === line.id);
-                          const billedQty = Number(pricingLine?.billedQty ?? line.quantity) || 0;
-                          const amountCents = effectiveLineCents(line);
-                          const effectiveUnitPrice = billedQty > 0 ? amountCents / billedQty / 100 : amountCents / 100;
-                          const range =
-                            line.itemSnapshot.measure === "area" && ["清拆", "泥水"].includes(line.itemSnapshot.category)
-                              ? `${Number(line.quantity)} 平方呎`
-                              : line.itemSnapshot.measure === "area"
-                              ? `${line.length} × ${line.width} ${line.dimensionUnit}`
-                              : line.itemSnapshot.measure === "length"
-                                ? `${line.length} ${line.dimensionUnit}`
-                                : line.itemSnapshot.measure === "fixed"
-                                  ? "1項"
-                                  : `${Number(line.quantity)} ${line.itemSnapshot.unit}`;
-                          return (
-                            <tr key={line.id}>
-                              <td>{index + 1}</td>
-                              <td>
-                                <strong>{line.itemSnapshot.name}</strong>
-                                <small>
-                                  {line.position}
-                                  {line.style ? " · " + line.style : ""}
-                                </small>
-                                {line.itemSnapshot.details && <small>{line.itemSnapshot.details}</small>}
-                                {line.notes && <small>{line.notes}</small>}
-                                {line.showReasonOnInvoice && line.manualReason && <small>備註：{line.manualReason}</small>}
-                                {line.productStyle && <small>{line.productStyle.factoryName} · {line.productStyle.seriesName} · {line.productStyle.productCode}</small>}
-                              </td>
-                              <td>
-                                {range}
-                                {pricing.lineAmounts.find(
-                                  (item) => item.id === line.id,
-                                )?.minApplied && (
-                                  <small>按最低收費計算</small>
-                                )}
-                              </td>
-                              <td className="numeric">
-                                {money(effectiveUnitPrice)}
-                                <small>／{line.itemSnapshot.unit}</small>
-                              </td>
-                              <td className="numeric">{money(amountCents / 100)}</td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                    <div className="document-totals">
-                      <div>
-                        <span>工程小計</span>
-                        <strong>{money(pricing.subtotal)}</strong>
-                      </div>
-                      <div>
-                        <span>折扣／調整</span>
-                        <strong>{money((effectiveTotalCents - Math.round(pricing.subtotal * 100)) / 100)}</strong>
-                      </div>
-                      <div className="total">
-                        <span>成交總額</span>
-                        <strong>{money(effectiveTotalCents / 100)}</strong>
-                      </div>
-                      {directPaymentPlan.map((stage) => (
-                        <div key={stage.installment}>
-                          <span>
-                            第{stage.installment}期 · {stage.label}{" "}
-                            {stage.percentage}%
-                          </span>
-                          <strong>{money(stage.amount)}</strong>
-                        </div>
-                      ))}
-                    </div>
-                    <div className="quotation-bank">
-                      <div>
-                        <span>客戶入帳戶口</span>
-                        <strong>HELPFUL HOME DESIGN LIMITED</strong>
-                      </div>
-                      <div>
-                        <span>富邦銀行</span>
-                        <strong>128 865 02105259</strong>
-                      </div>
-                    </div>
-                    <div className="document-terms">
-                      <h3>付款及收款資料</h3>
-                      <p>
-                        此 Invoice 按已確認的報價版本發出；收款計劃及期款以開單員確認的付款安排為準。
-                      </p>
-                      <p>
-                        此工程單經客戶確認簽署後正式生效，表示客戶同意清楚明白報價單所有維修項目內容不能減少。如客戶要求取消工程，所付之訂金將不獲退還。如需更改工程日期，請於工程前兩星期通知，否則公司將有機會收取客人港幣 $1,500 行政費用。
-                      </p>
-                      <p>本報價單不等同收據；收款後將另行發出收據。</p>
-                    </div>
-                  </article>
+                  <InvoiceExcelPreview data={directDocument} />
                 </div>
               </div>
             </>
