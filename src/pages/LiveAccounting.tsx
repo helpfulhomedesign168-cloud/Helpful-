@@ -99,7 +99,7 @@ export function LiveAccountingDashboard() {
             </div>
           </div>
           {trendView === "list" ? (
-            <div className="table-scroll"><table className="accounting-job-table"><thead><tr><th>月份</th><th className="numeric">營業額</th><th className="numeric">退款</th><th className="numeric">淨營業額</th><th className="numeric">支出</th><th className="numeric">毛利</th></tr></thead><tbody>{data.months.map((row) => <tr key={row.month}><td>{row.month}</td><td className="numeric">{money(row.turnoverCents / 100)}</td><td className="numeric">{money(row.refundedCents / 100)}</td><td className="numeric">{money(row.netRevenueCents / 100)}</td><td className="numeric">{money(row.expensesCents / 100)}</td><td className="numeric">{money(row.grossProfitCents / 100)}</td></tr>)}</tbody></table></div>
+            <div className="table-scroll"><table className="report-table"><thead><tr><th>月份</th><th className="numeric">營業額</th><th className="numeric">退款</th><th className="numeric">淨營業額</th><th className="numeric">支出</th><th className="numeric">毛利</th></tr></thead><tbody>{data.months.map((row) => <tr key={row.month}><td>{row.month}</td><td className="numeric">{money(row.turnoverCents / 100)}</td><td className="numeric">{money(row.refundedCents / 100)}</td><td className="numeric">{money(row.netRevenueCents / 100)}</td><td className="numeric">{money(row.expensesCents / 100)}</td><td className="numeric">{money(row.grossProfitCents / 100)}</td></tr>)}</tbody></table></div>
           ) : <TrendChart rows={data.months} />}
           <div className="accounting-trend-total">毛利率：<strong>{data.turnoverCents > 0 ? (((data.turnoverCents - data.expensesCents) / data.turnoverCents) * 100).toFixed(1) : "0.0"}%</strong></div>
         </section>
