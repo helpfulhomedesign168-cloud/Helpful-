@@ -181,7 +181,7 @@ export function Shell() {
                     ["/audit-logs", "審計紀錄", FileText],
                   ]
                 : []),
-              ["/submissions", "提交報價", ArrowRightLeft],
+              ...(actor.role === "clerk" ? [["/submissions", "提交報價", ArrowRightLeft] as [string, string, typeof Files]] : []),
               ["/invoices", "單據管理", Files],
               ["/cancellation-cases", "退款", FileText],
               ["/municipal-orders", "市政單", FileText],

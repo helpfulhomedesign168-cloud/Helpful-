@@ -57,7 +57,10 @@ export function LiveCommissionPayouts() {
         <div className="business-order-toolbar commission-payout-toolbar">
           <label className="business-order-field">月份<input type="month" value={month} onChange={(e) => setMonth(e.target.value)} /></label>
           <label className="business-order-field">基準<select value={basis} onChange={(e) => setBasis(e.target.value as "invoice" | "collected")}><option value="invoice">Invoice（Accrual）</option><option value="collected">Collected（Cash）</option></select></label>
-          {canManage && <Button variant="primary" onClick={() => void create()} disabled={busy === "create" || hasActiveBatch}>{busy === "create" ? "建立中…" : hasActiveBatch ? "已有批次" : "建立批次"}</Button>}
+          {canManage && <div className="commission-payout-action">
+            <Button variant="primary" onClick={() => void create()} disabled={busy === "create" || hasActiveBatch}>{busy === "create" ? "建立中…" : hasActiveBatch ? "已有批次" : "建立批次"}</Button>
+            {hasActiveBatch && <small>此月份／基準已有 active 批次</small>}
+          </div>}
         </div>
         {error && <p className="commission-flash error">{error}</p>}
         {notice && <p className="commission-flash success">{notice}</p>}

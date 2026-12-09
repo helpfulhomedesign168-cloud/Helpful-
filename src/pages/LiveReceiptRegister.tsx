@@ -36,12 +36,12 @@ export function LiveReceiptRegister() {
     <>
       <PageHead eyebrow="會計 · 收據" title="收據登記冊" description="按發出日期查看已出收據；只顯示收據編號、Invoice、客戶名稱及收款方式。" />
       <div className="list-panel business-order-panel">
-        <div className="list-toolbar">
+        <div className="business-order-toolbar receipt-toolbar">
           <Search value={q} onChange={(value) => { setQ(value); setPage(1); }} placeholder="搜尋收據、Invoice 或客戶" />
-        </div>
-        <div className="business-order-toolbar">
-          <label className="business-order-field">由<input type="date" value={from} onChange={(e) => { setFrom(e.target.value); setPage(1); }} /></label>
-          <label className="business-order-field">至<input type="date" value={to} onChange={(e) => { setTo(e.target.value); setPage(1); }} /></label>
+          <div className="receipt-date-filters">
+            <label className="business-order-field">由<input type="date" value={from} onChange={(e) => { setFrom(e.target.value); setPage(1); }} /></label>
+            <label className="business-order-field">至<input type="date" value={to} onChange={(e) => { setTo(e.target.value); setPage(1); }} /></label>
+          </div>
         </div>
         {error ? <Empty title="未能讀取收據" description={error} /> : !data ? <p className="muted">正在讀取收據…</p> : (
           <>

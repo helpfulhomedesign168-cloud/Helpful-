@@ -13344,3 +13344,48 @@ textarea::placeholder {
   padding: 18px 20px 0;
   margin-bottom: 12px;
 }
+
+
+.commission-payout-toolbar {
+  align-items: flex-end;
+}
+.commission-payout-action {
+  display: grid;
+  gap: 5px;
+  margin-left: auto;
+  text-align: right;
+}
+.commission-payout-action small {
+  color: #9aa193;
+  font-size: 11px;
+}
+.receipt-toolbar {
+  align-items: flex-end;
+  gap: 18px;
+}
+.receipt-toolbar .search {
+  flex: 1 1 420px;
+  max-width: 540px;
+}
+.receipt-date-filters {
+  display: flex;
+  gap: 10px;
+  margin-left: auto;
+}
+@media (max-width: 800px) {
+  .receipt-toolbar,
+  .receipt-date-filters {
+    flex-wrap: wrap;
+  }
+  .receipt-toolbar .search {
+    flex-basis: 100%;
+    max-width: none;
+  }
+  .receipt-date-filters {
+    margin-left: 0;
+  }
+  .commission-payout-action {
+    margin-left: 0;
+    text-align: left;
+  }
+}
