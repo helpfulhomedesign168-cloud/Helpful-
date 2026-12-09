@@ -53,6 +53,22 @@ import {
 } from "../domain/types";
 import { canSelectService } from "../domain/serviceAvailability";
 
+type CustomPlanRow = { label: string; amount: string };
+
+function distributeCustomPlan(rows: CustomPlanRow[], totalCents: number) {
+  if (!rows.length) return rows;
+  const firstCents = Math.max(0, Math.round((Number(rows[0].amount) || 0) * 100));
+  const trailing = rows.length - 1;
+  if (!rows[0].amount || trailing <= 0) return rows.map((row, index) => index === 0 ? row : { ...row, amount: "" });
+  const remaining = Math.max(0, totalCents - firstCents);
+  const base = Math.floor(remaining / trailing);
+  return rows.map((row, index) => {
+    if (index === 0) return row;
+    const cents = index === trailing ? remaining - base * (trailing - 1) : base;
+    return { ...row, amount: (cents / 100).toFixed(2) };
+  });
+}
+
 type LiveStaff = { id: string; name: string; role: string };
 import {
   Badge,
@@ -993,6 +1009,13 @@ export function QuoteEditor() {
   const lineTotalCents = lines.reduce((sum, line) => sum + effectiveLineCents(line), 0);
   const invoiceDiscountCents = Math.max(0, Math.round((Number(invoiceDiscount) || 0) * 100));
   const effectiveTotalCents = Math.max(0, lineTotalCents - invoiceDiscountCents);
+  useEffect(() => {
+    setCustomPlan((current) => {
+      if (current.length < 2 || !current[0]?.amount) return current;
+      const next = distributeCustomPlan(current, effectiveTotalCents);
+      return next.some((row, index) => row.amount !== current[index]?.amount) ? next : current;
+    });
+  }, [effectiveTotalCents]);
   const customPlanTotalCents = customPlan.reduce((sum, row) => sum + Math.max(0, Math.round((Number(row.amount) || 0) * 100)), 0);
   const selectedPlanRows = planChoice === "custom"
     ? customPlan.map((row) => {
@@ -2306,16 +2329,19 @@ export function QuoteEditor() {
                         return <div className="payment-plan-row" key={index}>
                           <div className="payment-plan-row-head">
                             <input aria-label={`第${index + 1}期名稱`} value={row.label} onChange={(event) => setCustomPlan((current) => current.map((item, i) => i === index ? { ...item, label: event.target.value } : item))} placeholder="期數名稱" />
-                            <Button type="button" variant="ghost" disabled={customPlan.length <= 1} onClick={() => setCustomPlan((current) => current.filter((_, i) => i !== index))}>移除</Button>
+                            <Button type="button" variant="ghost" disabled={customPlan.length <= 1} onClick={() => setCustomPlan((current) => distributeCustomPlan(current.filter((_, i) => i !== index), effectiveTotalCents))}>移除</Button>
                           </div>
                           <div className="payment-plan-row-values">
-                            <label className="payment-plan-amount"><span>HK$</span><input aria-label={`第${index + 1}期金額`} type="number" min="0" step="0.01" value={row.amount} onChange={(event) => setCustomPlan((current) => current.map((item, i) => i === index ? { ...item, amount: event.target.value } : item))} placeholder="0.00" /></label>
+                            <label className="payment-plan-amount"><span>HK$</span><input aria-label={`第${index + 1}期金額`} type="number" min="0" step="0.01" value={row.amount} readOnly={index > 0} onChange={(event) => {
+                              const amount = event.target.value;
+                              setCustomPlan((current) => distributeCustomPlan(current.map((item, i) => i === index ? { ...item, amount } : item), effectiveTotalCents));
+                            }} placeholder="0.00" /></label>
                             <span className="payment-plan-percent">{percent.toFixed(2)}%</span>
                           </div>
                         </div>;
                       })}
                       <div className="payment-plan-footer">
-                        <Button type="button" variant="secondary" onClick={() => setCustomPlan((current) => [...current, { label: `第${current.length + 1}期`, amount: "" }])}>+ 加一期</Button>
+                        <Button type="button" variant="secondary" onClick={() => setCustomPlan((current) => distributeCustomPlan([...current, { label: `第${current.length + 1}期`, amount: "" }], effectiveTotalCents))}>+ 加一期</Button>
                         <span className={planIsValid ? "muted" : "form-error"}>合共 {money(customPlanTotalCents / 100)} / 應收 {money(effectiveTotalCents / 100)}{planIsValid ? "" : "（金額必須等於成交額）"}</span>
                       </div>
                     </div>

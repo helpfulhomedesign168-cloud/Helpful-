@@ -178,6 +178,7 @@ function addSummary(
   invoice: InvoiceDetailData,
   summaryRow: number,
   includeBankTerms: boolean,
+  stampId: number | null,
 ) {
   const amounts = invoiceAmounts(invoice);
   merge(sheet, summaryRow, 1, 7, "備註：工程項目以現場實際情況及雙方確認圖紙為準。");
@@ -239,11 +240,12 @@ function addSummary(
   merge(sheet, termsRow + 2, 1, 7, "公司蓋印：");
   style(sheet, termsRow + 2, 1, 7, { size: 11, wrap: false });
   sheet.getRow(termsRow + 2).height = 24;
+  addStamp(sheet, stampId, termsRow + 2);
 }
 
-function addStamp(sheet: import("exceljs").Worksheet, stampId: number | null) {
+function addStamp(sheet: import("exceljs").Worksheet, stampId: number | null, row: number) {
   if (stampId === null) return;
-  sheet.addImage(stampId, { tl: { col: 7, row: 25 }, ext: { width: 110, height: 108 } });
+  sheet.addImage(stampId, { tl: { col: 7, row }, ext: { width: 100, height: 98 } });
 }
 
 export async function exportLiveInvoiceExcel(invoice: InvoiceDetailData) {
@@ -271,7 +273,7 @@ export async function exportLiveInvoiceExcel(invoice: InvoiceDetailData) {
 
     if (isLast) {
       const summaryRow = Math.max(isFirst ? 16 : 9, endRow + 1);
-      addSummary(sheet, invoice, summaryRow, true);
+      addSummary(sheet, invoice, summaryRow, true, stampId);
     } else {
       merge(sheet, endRow, 1, 7, "備註：尚有工程項目，請參閱下一頁。");
       style(sheet, endRow, 1, 7, { size: 8.5, color: MUTED });
@@ -289,9 +291,13 @@ export async function exportLiveInvoiceExcel(invoice: InvoiceDetailData) {
         sheet.getRow(termsRow + 1).height = 28;
         merge(sheet, termsRow + 2, 1, 7, "公司蓋印：");
         style(sheet, termsRow + 2, 1, 7, { size: 11, wrap: false });
+        addStamp(sheet, stampId, termsRow + 2);
+      } else {
+        merge(sheet, endRow + 2, 1, 7, "公司蓋印：");
+        style(sheet, endRow + 2, 1, 7, { size: 11, wrap: false });
+        addStamp(sheet, stampId, endRow + 2);
       }
     }
-    addStamp(sheet, stampId);
   });
 
   const buffer = await workbook.xlsx.writeBuffer();
