@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../auth";
 import { apiRequest, ApiError } from "../api/client";
-import { Badge, Button, Empty, PageHead, Search } from "../components/ui";
+import { Badge, Button, Empty, PageHead, Pagination, Search, usePagination } from "../components/ui";
 import { money } from "../domain/types";
 
 type AccountingData = {
@@ -26,6 +26,7 @@ export function LiveAccountingDashboard() {
   const [data, setData] = useState<AccountingData | null>(null);
   const [error, setError] = useState("");
   const [trendView, setTrendView] = useState<"list" | "chart">("list");
+  const jobsPager = usePagination(data?.jobs ?? [], month, 5);
 
   useEffect(() => {
     setError("");
@@ -106,8 +107,20 @@ export function LiveAccountingDashboard() {
           ) : <TrendChart rows={data.months} />}
           <div className="accounting-trend-total">毛利率：<strong>{data.netTurnoverCents > 0 ? ((data.grossProfitCents / data.netTurnoverCents) * 100).toFixed(1) : "0.0"}%</strong></div>
         </section>
-      <section className="list-panel accounting-jobs"><div className="accounting-section-head"><div><h2>營業單</h2></div></div>
-        {data.jobs.length === 0 ? <Empty title="本月未有 Invoice" /> : <div className="table-scroll"><table className="accounting-job-table"><thead><tr><th>Invoice／工程單</th><th>客戶</th><th>Sales</th><th>分類</th><th className="numeric">收入</th><th className="numeric">退款</th><th className="numeric">淨收入</th><th className="numeric">支出</th><th className="numeric">毛利</th><th className="numeric">已收</th><th className="numeric">淨收</th><th>狀態</th></tr></thead><tbody>{data.jobs.map((job) => <tr key={job.invoiceId}><td><button type="button" className="text-button" onClick={() => navigate(`/invoices/${job.invoiceId}`)}><strong>{job.invoiceNumber}</strong><small>{job.orderNumber || "未出工程單"}</small></button></td><td>{job.customerName}</td><td>{job.salesName}</td><td>{job.category}</td><td className="numeric">{money(job.revenueCents / 100)}</td><td className="numeric">{money(job.refundedCents / 100)}</td><td className="numeric">{money(job.netRevenueCents / 100)}</td><td className="numeric">{money(job.expensesCents / 100)}</td><td className="numeric">{money(job.grossProfitCents / 100)}</td><td className="numeric">{money(job.collectedCents / 100)}</td><td className="numeric">{money(job.netCollectedCents / 100)}</td><td><Badge strong={job.completed}>{job.completed ? "已完成工程" : "進行中"}</Badge></td></tr>)}</tbody></table></div>}
+      <section className="list-panel accounting-jobs">
+        <div className="accounting-section-head">
+          <div><h2>營業單</h2></div>
+          <Link className="btn" to={`/business-orders?month=${month}`}>查看全部營業單</Link>
+        </div>
+        {data.jobs.length === 0 ? <Empty title="本月未有 Invoice" /> : (
+          <div className="table-scroll">
+            <table className="accounting-job-table">
+              <thead><tr><th>Invoice／工程單</th><th>客戶</th><th>Sales</th><th>分類</th><th className="numeric">收入</th><th className="numeric">支出</th><th className="numeric">毛利</th><th className="numeric">已收款</th><th>狀態</th></tr></thead>
+              <tbody>{jobsPager.items.map((job) => <tr key={job.invoiceId}><td><button type="button" className="text-button" onClick={() => navigate(`/invoices/${job.invoiceId}`)}><strong>{job.invoiceNumber}</strong><small>{job.orderNumber || "未出工程單"}</small></button></td><td>{job.customerName}</td><td>{job.salesName}</td><td>{job.category}</td><td className="numeric">{money(job.revenueCents / 100)}</td><td className="numeric">{money(job.expensesCents / 100)}</td><td className="numeric"><strong>{money(job.grossProfitCents / 100)}</strong><small>{job.margin.toFixed(1)}%</small></td><td className="numeric">{money(job.collectedCents / 100)}</td><td><Badge strong={job.completed}>{job.completed ? "已完成工程" : "進行中"}</Badge></td></tr>)}</tbody>
+            </table>
+          </div>
+        )}
+        <Pagination page={jobsPager.page} pages={jobsPager.pages} total={jobsPager.total} onChange={jobsPager.setPage} />
       </section>
       <section className="list-panel accounting-sales">
         <div className="accounting-section-head"><div><h2>每個 Sales 應計佣金</h2></div>{data.sales.some((row) => row.missingTeamCount > 0) && <Badge>未設定 Team：{data.sales.reduce((sum, row) => sum + row.missingTeamCount, 0)} 張</Badge>}</div>
@@ -178,9 +191,11 @@ type BusinessRow = {
 export function LiveBusinessOrders() {
   const { accessToken } = useAuth();
   const nav = useNavigate();
+  const [params] = useSearchParams();
   const now = new Date();
-  const [year, setYear] = useState(String(now.getFullYear()));
-  const [month, setMonth] = useState(String(now.getMonth() + 1).padStart(2, "0"));
+  const initialMonth = params.get("month") || `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  const [year, setYear] = useState(initialMonth.slice(0, 4));
+  const [month, setMonth] = useState(initialMonth.slice(5, 7));
   const [status, setStatus] = useState<"all" | "ongoing" | "completed" | "voided">("all");
   const [sales, setSales] = useState("all");
   const [category, setCategory] = useState("all");
@@ -202,6 +217,7 @@ export function LiveBusinessOrders() {
     .filter((row) => category === "all" || row.category === category)
     .filter((row) => `${row.invoiceNumber} ${row.orderNumber ?? ""} ${row.customerName}`.toLowerCase().includes(search.toLowerCase()));
   const sum = (key: "totalCents" | "validPaidCents" | "expensesCents") => filtered.reduce((total, row) => total + row[key], 0);
+  const pager = usePagination(filtered, `${year}-${month}-${status}-${sales}-${category}-${search}`);
   return (
     <>
       <PageHead title="營業單" />
@@ -218,8 +234,9 @@ export function LiveBusinessOrders() {
         </div>
         <div className="business-order-summary"><div><span>營業額</span><strong>{money(sum("totalCents") / 100)}</strong></div><div><span>工程支出</span><strong>{money(sum("expensesCents") / 100)}</strong></div><div><span>毛利</span><strong>{money((sum("totalCents") - sum("expensesCents")) / 100)}</strong></div><div><span>已收款</span><strong>{money(sum("validPaidCents") / 100)}</strong></div></div>
         {filtered.length === 0 ? <Empty title={status === "voided" ? "本月未有退單" : status === "completed" ? "本月未有完成單" : "找不到營業單"} /> : (
-          <div className="table-scroll"><table className="accounting-job-table business-order-table"><thead><tr><th>Invoice／工程單</th><th>開單日期</th><th>客戶</th><th>Sales</th><th>分類</th><th className="numeric">收入</th><th className="numeric">支出</th><th className="numeric">毛利</th><th className="numeric">已收款</th><th>狀態</th></tr></thead><tbody>{filtered.map((row) => <tr key={row.id}><td><button type="button" className="text-button" onClick={() => nav(`/invoices/${row.id}`)}><strong>{row.invoiceNumber}</strong><small>{row.orderNumber || "未出工程單"}</small></button></td><td>{row.createdAt.slice(0,10)}</td><td>{row.customerName}</td><td>{row.salesName || "—"}</td><td>{row.category}</td><td className="numeric">{money(row.totalCents/100)}</td><td className="numeric">{money(row.expensesCents/100)}</td><td className="numeric"><strong>{money(row.grossProfitCents/100)}</strong><small>{row.margin.toFixed(1)}%</small></td><td className="numeric">{money(row.validPaidCents/100)}</td><td><Badge strong={row.status !== "ongoing"}>{row.status === "voided" ? "退單" : row.status === "completed" ? "完成單" : "進行中"}</Badge></td></tr>)}</tbody></table></div>
+          <div className="table-scroll"><table className="accounting-job-table business-order-table"><thead><tr><th>Invoice／工程單</th><th>開單日期</th><th>客戶</th><th>Sales</th><th>分類</th><th className="numeric">收入</th><th className="numeric">支出</th><th className="numeric">毛利</th><th className="numeric">已收款</th><th>狀態</th></tr></thead><tbody>{pager.items.map((row) => <tr key={row.id}><td><button type="button" className="text-button" onClick={() => nav(`/invoices/${row.id}`)}><strong>{row.invoiceNumber}</strong><small>{row.orderNumber || "未出工程單"}</small></button></td><td>{row.createdAt.slice(0,10)}</td><td>{row.customerName}</td><td>{row.salesName || "—"}</td><td>{row.category}</td><td className="numeric">{money(row.totalCents/100)}</td><td className="numeric">{money(row.expensesCents/100)}</td><td className="numeric"><strong>{money(row.grossProfitCents/100)}</strong><small>{row.margin.toFixed(1)}%</small></td><td className="numeric">{money(row.validPaidCents/100)}</td><td><Badge strong={row.status !== "ongoing"}>{row.status === "voided" ? "退單" : row.status === "completed" ? "完成單" : "進行中"}</Badge></td></tr>)}</tbody></table></div>
         )}
+        <Pagination page={pager.page} pages={pager.pages} total={pager.total} onChange={pager.setPage} />
       </div>
     </>
   );
