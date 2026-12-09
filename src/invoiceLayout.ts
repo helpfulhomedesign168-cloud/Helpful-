@@ -72,6 +72,7 @@ export type InvoiceDocumentData = {
   date: string;
   isoDate?: string;
   customer: { name: string; phone: string; address: string };
+  categories: string[];
   lines: InvoiceDocumentLine[];
   subtotalCents: number;
   totalCents: number;
@@ -90,6 +91,7 @@ export function invoiceDocumentFromLive(invoice: InvoiceDetailData): InvoiceDocu
       phone: invoice.customer.phone,
       address: invoice.customer.address || invoice.customer.district || "—",
     },
+    categories: invoice.categories,
     lines: invoice.lines.map((line) => ({
       id: line.id,
       description: invoiceLineDescription(line),

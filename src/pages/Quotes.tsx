@@ -1032,6 +1032,7 @@ export function QuoteEditor() {
       phone: customer.phone || "",
       address: customer.address || "待填地址",
     },
+    categories: directCategories,
     lines: lines.map((line) => {
       const pricingLine = pricing.lineAmounts.find((item) => item.id === line.id);
       const billedQty = Number(pricingLine?.billedQty ?? line.quantity) || 0;

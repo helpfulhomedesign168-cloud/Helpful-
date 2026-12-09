@@ -92,53 +92,64 @@ function configureSheet(sheet: import("exceljs").Worksheet) {
   sheet.getRow(2).height = 58;
   sheet.getRow(3).height = 20;
   sheet.getRow(4).height = 32;
-  sheet.getRow(5).height = 42;
-  sheet.getRow(6).height = 27;
-  sheet.getRow(7).height = 27;
-  sheet.getRow(8).height = 27;
+  sheet.getRow(5).height = 28;
+  sheet.getRow(6).height = 42;
+  sheet.getRow(7).height = 29;
+  sheet.getRow(8).height = 29;
+  sheet.getRow(9).height = 29;
 }
 
 function addHeader(sheet: import("exceljs").Worksheet, invoice: InvoiceDetailData, logoId: number | null) {
   if (logoId !== null) sheet.addImage(logoId, { tl: { col: 1, row: 1 }, ext: { width: 330, height: 59 } });
   sheet.mergeCells("B2:F3");
   const number = mergeRows(sheet, 2, 8, 2, 9, invoice.number);
-  style(sheet, 2, 8, 9, { size: 18, bold: true, color: "FFC00000", align: "right" });
+  style(sheet, 2, 8, 9, { size: 20, bold: true, color: "FFC00000", align: "right" });
   const dateLabel = sheet.getCell(3, 8);
   dateLabel.value = "日期 :";
-  style(sheet, 3, 8, 8, { size: 10, align: "right", wrap: false });
+  style(sheet, 3, 8, 8, { size: 11, align: "right", wrap: false });
   const date = sheet.getCell(3, 9);
   date.value = invoiceDate(invoice.createdAt);
   date.numFmt = "dd / mm / yyyy";
-  style(sheet, 3, 9, 9, { size: 10, align: "center", numFmt: "dd / mm / yyyy" });
-  const company = mergeRows(sheet, 4, 2, 4, 9, "九龍荔枝角長義街 2-4 號新昌工業大廈 2 樓 202A 室\ninfo@helpfulhomedesign.com.hk   |   +852 6600 2878   |   +852 3615 0180");
-  style(sheet, 4, 2, 9, { size: 8.5, color: MUTED });
-  const title = mergeRows(sheet, 5, 2, 5, 9, "工程 Invoice / INVOICE");
-  style(sheet, 5, 2, 9, { size: 21, bold: true, align: "center", wrap: false });
+  style(sheet, 3, 9, 9, { size: 11, align: "center", numFmt: "dd / mm / yyyy" });
+  mergeRows(sheet, 4, 2, 4, 9, "九龍荔枝角長義街 2-4 號新昌工業大廈 2 樓 202A 室\ninfo@helpfulhomedesign.com.hk   |   +852 6600 2878   |   +852 3615 0180");
+  style(sheet, 4, 2, 9, { size: 9, color: MUTED });
+  const flags: Array<[string, string, number, number]> = [
+    ["group-buy", "團購", 2, 3],
+    ["grant-80k", "8萬資助", 4, 5],
+    ["self-pay", "自費", 6, 7],
+  ];
+  for (const [key, label, from, to] of flags) {
+    sheet.mergeCells(5, from, 5, to);
+    sheet.getCell(5, from).value = `${invoice.categories.includes(key) ? "✓ " : ""}${label}`;
+    style(sheet, 5, from, to, { size: 10, bold: invoice.categories.includes(key), align: "left" });
+  }
+  const title = mergeRows(sheet, 6, 2, 6, 9, "工程 Invoice / INVOICE");
+  style(sheet, 6, 2, 9, { size: 22, bold: true, align: "center", wrap: false });
   return number;
 }
 
 function addCustomer(sheet: import("exceljs").Worksheet, invoice: InvoiceDetailData) {
-  merge(sheet, 6, 1, 2, "客戶姓名");
-  style(sheet, 6, 1, 2, { size: 10, bold: true, fill: HEADER_FILL, align: "center" });
-  merge(sheet, 6, 3, 6, invoice.customer.name);
-  style(sheet, 6, 3, 6, { size: 10.5 });
-  const phoneLabel = sheet.getCell(6, 7);
+  merge(sheet, 7, 1, 2, "客戶姓名");
+  style(sheet, 7, 1, 2, { size: 12, bold: true, fill: HEADER_FILL, align: "center" });
+  merge(sheet, 7, 3, 6, invoice.customer.name);
+  style(sheet, 7, 3, 6, { size: 12 });
+  const phoneLabel = sheet.getCell(7, 7);
   phoneLabel.value = "客戶電話";
-  style(sheet, 6, 7, 7, { size: 9, bold: true, fill: HEADER_FILL, align: "center" });
-  merge(sheet, 6, 8, 9, invoice.customer.phone);
-  style(sheet, 6, 8, 9, { size: 10, align: "center" });
-  merge(sheet, 7, 1, 2, "客戶地址");
-  style(sheet, 7, 1, 2, { size: 10, bold: true, fill: HEADER_FILL, align: "center" });
-  merge(sheet, 7, 3, 9, invoice.customer.address || invoice.customer.district || "—");
-  style(sheet, 7, 3, 9, { size: 9.5 });
+  style(sheet, 7, 7, 7, { size: 10, bold: true, fill: HEADER_FILL, align: "center" });
+  merge(sheet, 7, 8, 9, invoice.customer.phone);
+  style(sheet, 7, 8, 9, { size: 11, align: "center" });
+  merge(sheet, 8, 1, 2, "客戶地址");
+  style(sheet, 8, 1, 2, { size: 12, bold: true, fill: HEADER_FILL, align: "center" });
+  merge(sheet, 8, 3, 9, invoice.customer.address || invoice.customer.district || "—");
+  style(sheet, 8, 3, 9, { size: 11.5 });
 }
 
 function addTableHeader(sheet: import("exceljs").Worksheet) {
-  const cells: Array<[number, number, number, string]> = [[8, 1, 1, "#"], [8, 2, 6, "工程項目"], [8, 7, 7, "數量"], [8, 8, 8, "價錢"], [8, 9, 9, "金額"]];
+  const cells: Array<[number, number, number, string]> = [[9, 1, 1, "#"], [9, 2, 6, "工程項目"], [9, 7, 7, "數量"], [9, 8, 8, "價錢"], [9, 9, 9, "金額"]];
   for (const [row, from, to, value] of cells) {
     if (from !== to) sheet.mergeCells(row, from, row, to);
     sheet.getCell(row, from).value = value;
-    style(sheet, row, from, to, { size: 10, bold: true, fill: HEADER_FILL, align: "center" });
+    style(sheet, row, from, to, { size: 11.5, bold: true, fill: HEADER_FILL, align: "center" });
   }
 }
 
@@ -147,17 +158,17 @@ function addItems(sheet: import("exceljs").Worksheet, invoice: InvoiceDetailData
     const row = startRow + index;
     const description = invoiceLineDescription(line);
     const lineCount = description.split("\n").length;
-    sheet.getRow(row).height = Math.max(38, 18 + lineCount * 14);
+    sheet.getRow(row).height = Math.max(42, 20 + lineCount * 15);
     sheet.getCell(row, 1).value = index + 1;
     sheet.mergeCells(row, 2, row, 6);
     sheet.getCell(row, 2).value = description;
     sheet.getCell(row, 7).value = invoiceQuantity(line);
     sheet.getCell(row, 8).value = invoiceUnitPrice(line) / 100;
     sheet.getCell(row, 9).value = line.amountCents / 100;
-    style(sheet, row, 1, 9, { size: 9.5, valign: "top" });
-    style(sheet, row, 1, 1, { size: 9.5, align: "center" });
-    style(sheet, row, 7, 7, { size: 9.5, align: "center", wrap: false });
-    style(sheet, row, 8, 9, { size: 9.5, align: "right", wrap: false, numFmt: MONEY });
+    style(sheet, row, 1, 9, { size: 11.5, valign: "top" });
+    style(sheet, row, 1, 1, { size: 11.5, align: "center" });
+    style(sheet, row, 7, 7, { size: 11.5, align: "center", wrap: false });
+    style(sheet, row, 8, 9, { size: 11.5, align: "right", wrap: false, numFmt: MONEY });
   });
   return startRow + lines.length;
 }
@@ -182,11 +193,11 @@ function addSummary(
     const row = summaryRow + index;
     const labelCell = sheet.getCell(row, 8);
     labelCell.value = label;
-    style(sheet, row, 8, 8, { size: total ? 10 : 9.5, bold: total, fill: total ? TOTAL_FILL : undefined, align: "right" });
+    style(sheet, row, 8, 8, { size: total ? 12 : 11, bold: total, fill: total ? TOTAL_FILL : undefined, align: "right" });
     const valueCell = sheet.getCell(row, 9);
     valueCell.value = value;
-    style(sheet, row, 9, 9, { size: total ? 11 : 9.5, bold: total, fill: total ? TOTAL_FILL : undefined, align: "right", numFmt: MONEY });
-    sheet.getRow(row).height = total ? 24 : 20;
+    style(sheet, row, 9, 9, { size: total ? 13 : 11, bold: total, fill: total ? TOTAL_FILL : undefined, align: "right", numFmt: MONEY });
+    sheet.getRow(row).height = total ? 27 : 22;
   });
 
   const first = amounts.plan[0];
@@ -206,27 +217,27 @@ function addSummary(
     const row = payStart + index;
     const labelCell = sheet.getCell(row, 8);
     labelCell.value = label;
-    style(sheet, row, 8, 8, { size: 9, align: "right", fill: HEADER_FILL });
+    style(sheet, row, 8, 8, { size: 10.5, align: "right", fill: HEADER_FILL });
     const valueCell = sheet.getCell(row, 9);
     valueCell.value = value;
-    style(sheet, row, 9, 9, { size: 9, align: "right", numFmt: MONEY });
-    sheet.getRow(row).height = 20;
+    style(sheet, row, 9, 9, { size: 10.5, align: "right", numFmt: MONEY });
+    sheet.getRow(row).height = 22;
   });
 
   if (!includeBankTerms) return;
   const bankRow = summaryRow + 1;
   mergeRows(sheet, bankRow, 1, bankRow + 2, 7, "客戶入賬戶口：HELPFUL HOME DESIGN LIMITED\n中國銀行：012 866 2028 1718　轉數快(FPS)：130341225\n匯豐銀行：004 521 363952 838　轉數快(FPS)：130739378");
-  style(sheet, bankRow, 1, 7, { size: 8.5, valign: "top" });
+  style(sheet, bankRow, 1, 7, { size: 10, valign: "top" });
   for (let row = bankRow; row < bankRow + 3; row += 1) sheet.getRow(row).height = 18;
 
   const termsRow = bankRow + 3;
   mergeRows(sheet, termsRow, 1, termsRow + 1, 7, "此工程單經客戶確認簽署後正式生效，表示客戶同意清楚明白價單所有維修項目內容不能減少。如客戶要求取消工程，所付之訂金將不獲退還。如需更改工程日期，請於工程前兩星期通知，否則公司將有機會收取客人港幣 $1,500 行政費用。完成工程後客戶須於 7 日內付清餘數。");
-  style(sheet, termsRow, 1, 7, { size: 8, color: MUTED, valign: "top" });
+  style(sheet, termsRow, 1, 7, { size: 8.5, color: MUTED, valign: "top" });
   sheet.getRow(termsRow).height = 28;
   sheet.getRow(termsRow + 1).height = 28;
 
   merge(sheet, termsRow + 2, 1, 7, "公司蓋印：");
-  style(sheet, termsRow + 2, 1, 7, { size: 10, wrap: false });
+  style(sheet, termsRow + 2, 1, 7, { size: 11, wrap: false });
   sheet.getRow(termsRow + 2).height = 24;
 }
 
@@ -255,11 +266,11 @@ export async function exportLiveInvoiceExcel(invoice: InvoiceDetailData) {
       addCustomer(sheet, invoice);
       addTableHeader(sheet);
     }
-    const startRow = isFirst ? 9 : 3;
+    const startRow = isFirst ? 10 : 3;
     const endRow = addItems(sheet, invoice, lines, startRow);
 
     if (isLast) {
-      const summaryRow = Math.max(isFirst ? 15 : 9, endRow + 1);
+      const summaryRow = Math.max(isFirst ? 16 : 9, endRow + 1);
       addSummary(sheet, invoice, summaryRow, true);
     } else {
       merge(sheet, endRow, 1, 7, "備註：尚有工程項目，請參閱下一頁。");
@@ -269,15 +280,15 @@ export async function exportLiveInvoiceExcel(invoice: InvoiceDetailData) {
       if (isFirst) {
         const bankRow = endRow + 1;
         mergeRows(sheet, bankRow, 1, bankRow + 2, 7, "客戶入賬戶口：HELPFUL HOME DESIGN LIMITED\n中國銀行：012 866 2028 1718　轉數快(FPS)：130341225\n匯豐銀行：004 521 363952 838　轉數快(FPS)：130739378");
-        style(sheet, bankRow, 1, 7, { size: 8.5, valign: "top" });
+        style(sheet, bankRow, 1, 7, { size: 10, valign: "top" });
         for (let row = bankRow; row < bankRow + 3; row += 1) sheet.getRow(row).height = 18;
         const termsRow = bankRow + 3;
         mergeRows(sheet, termsRow, 1, termsRow + 1, 7, "此工程單經客戶確認簽署後正式生效，表示客戶同意清楚明白價單所有維修項目內容不能減少。如客戶要求取消工程，所付之訂金將不獲退還。如需更改工程日期，請於工程前兩星期通知，否則公司將有機會收取客人港幣 $1,500 行政費用。完成工程後客戶須於 7 日內付清餘數。");
-        style(sheet, termsRow, 1, 7, { size: 8, color: MUTED, valign: "top" });
+        style(sheet, termsRow, 1, 7, { size: 8.5, color: MUTED, valign: "top" });
         sheet.getRow(termsRow).height = 28;
         sheet.getRow(termsRow + 1).height = 28;
         merge(sheet, termsRow + 2, 1, 7, "公司蓋印：");
-        style(sheet, termsRow + 2, 1, 7, { size: 10, wrap: false });
+        style(sheet, termsRow + 2, 1, 7, { size: 11, wrap: false });
       }
     }
     addStamp(sheet, stampId);

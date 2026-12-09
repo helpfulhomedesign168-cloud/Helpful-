@@ -31,6 +31,11 @@ function InvoicePage({ data, lines, index, total }: { data: InvoiceDocumentData;
             <div className="excel-invoice-no"><strong>{data.number}</strong><span>日期 : <b>{data.date}</b></span></div>
           </header>
           <div className="excel-company-line">九龍荔枝角長義街 2-4 號新昌工業大廈 2 樓 202A 室<br />info@helpfulhomedesign.com.hk　|　+852 6600 2878　|　+852 3615 0180</div>
+          <div className="excel-category-flags" aria-label="發票分類">
+            <span className={data.categories.includes("group-buy") ? "active" : ""}><b>{data.categories.includes("group-buy") ? "✓" : ""}</b>團購</span>
+            <span className={data.categories.includes("grant-80k") ? "active" : ""}><b>{data.categories.includes("grant-80k") ? "✓" : ""}</b>8萬資助</span>
+            <span className={data.categories.includes("self-pay") ? "active" : ""}><b>{data.categories.includes("self-pay") ? "✓" : ""}</b>自費</span>
+          </div>
           <h1 className="excel-invoice-title">工程 Invoice / INVOICE</h1>
           <div className="excel-customer">
             <div><span>客戶姓名</span><strong>{data.customer.name}</strong></div>

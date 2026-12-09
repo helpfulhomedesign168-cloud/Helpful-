@@ -6249,7 +6249,7 @@ textarea {
 .user-code-note {
   margin: 8px 0 0;
   color: #8a9282;
-  font-size: 11px;
+  font-size: 12pt;
   line-height: 1.5;
 }
 @media (max-width: 1000px) {
@@ -13569,47 +13569,51 @@ textarea::placeholder {
   color: #111827;
   box-shadow: 0 10px 30px rgba(15, 35, 60, .14);
   font-family: "Microsoft JhengHei", "Noto Sans TC", "PingFang HK", sans-serif;
-  font-size: 10px;
-  line-height: 1.45;
+  font-size: 11px;
+  line-height: 1.5;
 }
 .excel-invoice-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; min-height: 64px; }
 .excel-invoice-logo { width: 310px; max-width: 55%; height: auto; display: block; }
 .excel-invoice-no { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; min-width: 180px; }
-.excel-invoice-no strong { color: #b91c1c; font-size: 21px; letter-spacing: -.02em; white-space: nowrap; }
-.excel-invoice-no span { padding-top: 8px; border-top: 1px solid #d1d5db; color: #4b5563; font-size: 10px; }
+.excel-invoice-no strong { color: #b91c1c; font-size: 20pt; letter-spacing: -.02em; white-space: nowrap; }
+.excel-invoice-no span { padding-top: 8px; border-top: 1px solid #d1d5db; color: #4b5563; font-size: 11pt; }
 .excel-invoice-no b { margin-left: 6px; color: #111827; font-weight: 500; }
-.excel-company-line { margin-top: 9px; padding-top: 7px; border-top: 1px solid #c7ced8; color: #64748b; font-size: 8px; line-height: 1.55; }
-.excel-invoice-title { margin: 20px 0 16px; text-align: center; font-size: 23px; letter-spacing: .01em; font-weight: 700; }
+.excel-company-line { margin-top: 9px; padding-top: 7px; border-top: 1px solid #c7ced8; color: #64748b; font-size: 9pt; line-height: 1.55; }
+.excel-category-flags { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 10px; }
+.excel-category-flags span { display: inline-flex; align-items: center; gap: 4px; min-width: 82px; padding: 3px 7px; border: 1px solid #b8c0cc; color: #6b7280; font-size: 10pt; line-height: 1.4; }
+.excel-category-flags span.active { border-color: #1f2937; color: #111827; font-weight: 600; }
+.excel-category-flags b { display: inline-block; width: 10px; color: #111827; font-size: 11px; font-weight: 700; }
+.excel-invoice-title { margin: 17px 0 14px; text-align: center; font-size: 22pt; letter-spacing: .01em; font-weight: 700; }
 .excel-customer { display: grid; grid-template-columns: 1.2fr 1fr; gap: 1px; border: 1px solid #b8c0cc; background: #b8c0cc; margin-bottom: 12px; }
-.excel-customer > div { display: grid; grid-template-columns: 76px 1fr; min-height: 28px; background: #fff; }
+.excel-customer > div { display: grid; grid-template-columns: 80px 1fr; min-height: 30px; background: #fff; }
 .excel-customer > div.wide { grid-column: 1 / -1; }
-.excel-customer span { display: flex; align-items: center; justify-content: center; padding: 5px 7px; background: #d9dde3; font-size: 9px; font-weight: 700; }
-.excel-customer strong { display: flex; align-items: center; padding: 5px 9px; font-size: 9.5px; font-weight: 500; overflow-wrap: anywhere; }
-.excel-invoice-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 9px; }
-.excel-invoice-table th { padding: 7px 6px; border: 1px solid #b8c0cc; background: #d9dde3; font-weight: 700; text-align: center; }
+.excel-customer span { display: flex; align-items: center; justify-content: center; padding: 5px 7px; background: #d9dde3; font-size: 12.5pt; font-weight: 700; }
+.excel-customer strong { display: flex; align-items: center; padding: 5px 9px; font-size: 12.5pt; font-weight: 500; overflow-wrap: anywhere; }
+.excel-invoice-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 12pt; }
+.excel-invoice-table th { padding: 8px 6px; border: 1px solid #b8c0cc; background: #d9dde3; font-size: 12pt; font-weight: 700; text-align: center; }
 .excel-invoice-table th:nth-child(1) { width: 6%; }
 .excel-invoice-table th:nth-child(2) { width: 51%; }
 .excel-invoice-table th:nth-child(3) { width: 12%; }
 .excel-invoice-table th:nth-child(4) { width: 15%; }
 .excel-invoice-table th:nth-child(5) { width: 16%; }
-.excel-invoice-table td { padding: 7px 7px; border: 1px solid #c7ced8; vertical-align: top; white-space: pre-line; }
+.excel-invoice-table td { padding: 8px 7px; border: 1px solid #c7ced8; vertical-align: top; white-space: pre-line; font-size: 12pt; }
 .excel-invoice-table td:first-child { text-align: center; vertical-align: middle; }
 .excel-invoice-table td:nth-child(3), .excel-invoice-table td:nth-child(4), .excel-invoice-table td:nth-child(5) { text-align: center; vertical-align: middle; white-space: nowrap; }
 .excel-invoice-table td:nth-child(5) { text-align: right; }
 .excel-continuation-table { margin-top: 0; }
 .excel-bottom { display: grid; grid-template-columns: minmax(0, 1fr) 276px; gap: 14px; margin-top: 14px; padding-bottom: 4px; }
 .excel-bottom-left { min-width: 0; }
-.excel-note { margin: 0 0 7px; color: #64748b; font-size: 8px; }
-.excel-bank { display: grid; gap: 2px; padding: 7px 0; border-top: 1px solid #d1d5db; border-bottom: 1px solid #d1d5db; color: #4b5563; font-size: 8px; }
-.excel-bank strong { color: #111827; font-size: 8.5px; }
-.excel-terms { margin: 7px 0 0; color: #64748b; font-size: 7.5px; line-height: 1.55; }
-.excel-seal-line { margin: 15px 0 0; font-size: 9px; }
+.excel-note { margin: 0 0 7px; color: #64748b; font-size: 9pt; }
+.excel-bank { display: grid; gap: 2px; padding: 7px 0; border-top: 1px solid #d1d5db; border-bottom: 1px solid #d1d5db; color: #4b5563; font-size: 9.5pt; }
+.excel-bank strong { color: #111827; font-size: 10pt; }
+.excel-terms { margin: 7px 0 0; color: #64748b; font-size: 8.5pt; line-height: 1.6; }
+.excel-seal-line { margin: 15px 0 0; font-size: 10.5pt; }
 .excel-summary { align-self: start; border-top: 1px solid #9ca3af; }
-.excel-summary > div { display: flex; justify-content: space-between; gap: 10px; padding: 6px 7px; border-bottom: 1px solid #e5e7eb; font-size: 9px; }
+.excel-summary > div { display: flex; justify-content: space-between; gap: 10px; padding: 6px 7px; border-bottom: 1px solid #e5e7eb; font-size: 10.5pt; }
 .excel-summary > div span { color: #4b5563; }
 .excel-summary > div strong { font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
-.excel-summary > div.total { margin-top: 3px; background: #f2f4f7; font-size: 10px; font-weight: 700; }
-.excel-summary > div.total strong { font-size: 12px; }
+.excel-summary > div.total { margin-top: 3px; background: #f2f4f7; font-size: 11.5pt; font-weight: 700; }
+.excel-summary > div.total strong { font-size: 13pt; }
 .excel-invoice-stamp { position: absolute; right: 3px; bottom: 0; width: 98px; height: 96px; object-fit: contain; }
 .excel-continue { display: flex; justify-content: space-between; gap: 16px; margin-top: 12px; padding-top: 8px; border-top: 1px solid #d1d5db; color: #64748b; font-size: 9px; }
 .excel-continue strong { color: #111827; font-size: 10px; }
