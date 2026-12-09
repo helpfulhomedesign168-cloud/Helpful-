@@ -66,6 +66,7 @@ describe.skipIf(!testDbUrl)("expenses + commission payouts integration", () => {
 
     const { expensesRoute } = await import("../../server/routes/expenses");
     const { commissionPayoutsRoute } = await import("../../server/routes/commissionPayouts");
+    const { reportsRoute } = await import("../../server/routes/reports");
     app = new Hono<AppEnv>();
     app.use("*", async (c, next) => {
       c.set("requestId", "integration-test");
@@ -73,6 +74,7 @@ describe.skipIf(!testDbUrl)("expenses + commission payouts integration", () => {
     });
     app.route("/expenses", expensesRoute);
     app.route("/commission-payouts", commissionPayoutsRoute);
+    app.route("/reports", reportsRoute);
   }, 30_000);
 
   afterAll(async () => {
@@ -115,6 +117,15 @@ describe.skipIf(!testDbUrl)("expenses + commission payouts integration", () => {
 
     const list = await app.request("/expenses?from=2026-12-01&to=2026-12-31");
     expect((await list.json() as { total: number }).total).toBe(1);
+
+    const accounting = await app.request("/reports/accounting?month=2026-12");
+    const accountingBody = await accounting.json() as {
+      plBasis: string; overheadAccrualCents: number; netProfitCents: number; accrualNetProfitCents: number;
+    };
+    expect(accounting.status).toBe(200);
+    expect(accountingBody.plBasis).toBe("accrual");
+    expect(accountingBody.overheadAccrualCents).toBe(1234);
+    expect(accountingBody.netProfitCents).toBe(accountingBody.accrualNetProfitCents);
 
     const voided = await app.request(`/expenses/${created.id}`, { method: "DELETE" });
     expect(voided.status).toBe(200);

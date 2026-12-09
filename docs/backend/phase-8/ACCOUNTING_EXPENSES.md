@@ -62,3 +62,14 @@ Accrued work-order costs remain in the accounting report; they are not automatic
   pnpm db:preflight-payouts
   pnpm db:report-legacy-commission-expenses
   ```
+
+## Formal P&L basis: Accrual
+
+Product decision: management P&L is **accrual**.
+
+- Project cost: work-order assignment fee + extra works, less material deduction.
+- Overhead accrual: recorded `materials` and `other` expenses, plus unlinked `contractor_fee`; commission is excluded because it is accrued separately.
+- Commission: gross commission less invoice-basis reversals.
+- `accrualNetProfitCents` is the formal P&L and `netProfitCents` now aliases it.
+- `cashNetProfitCents` remains a cashflow reference only.
+- `cashExpensesCents` remains actual paid company expenses.

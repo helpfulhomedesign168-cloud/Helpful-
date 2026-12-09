@@ -39554,6 +39554,15 @@ reportsRoute.get(
     }
     const [cashExpenseTotal] = await db.select({ total: sql`coalesce(sum(${expenses.amountCents}), 0)::bigint` }).from(expenses).where(and(isNull(expenses.voidedAt), sql`to_char(${expenses.paidAt}, 'YYYY-MM') = ${month}`));
     const cashExpensesCents = Number(cashExpenseTotal?.total ?? 0);
+    const [overheadAccrualTotal] = await db.select({ total: sql`coalesce(sum(${expenses.amountCents}), 0)::bigint` }).from(expenses).where(and(
+      isNull(expenses.voidedAt),
+      sql`to_char(${expenses.paidAt}, 'YYYY-MM') = ${month}`,
+      or(
+        inArray(expenses.category, ["materials", "other"]),
+        and(eq(expenses.category, "contractor_fee"), isNull(expenses.workOrderId))
+      )
+    ));
+    const overheadAccrualCents = Number(overheadAccrualTotal?.total ?? 0);
     const orderRows = await db.select({ id: workOrders.id, invoiceId: workOrders.invoiceId, number: workOrders.number, status: workOrders.status }).from(workOrders);
     const assignmentRows = await db.select({
       workOrderId: workOrderAssignments.workOrderId,
@@ -39657,8 +39666,8 @@ reportsRoute.get(
     const commissionsCents = sum("commissionCents");
     const commissionReversalsCents = sum("commissionReversalCents");
     const netCommissionsCents = sum("netCommissionCents");
-    const accruedTotalExpensesCents = expensesCents + netCommissionsCents;
-    const accrualNetProfitCents = netTurnoverCents - expensesCents - netCommissionsCents;
+    const accruedTotalExpensesCents = expensesCents + overheadAccrualCents + netCommissionsCents;
+    const accrualNetProfitCents = netTurnoverCents - accruedTotalExpensesCents;
     const cashNetProfitCents = netCollectedTotalCents - cashExpensesCents;
     const dataQualityWarnings = [];
     if (jobs.some((job) => job.refundedCents > job.collectedCents)) {
@@ -39694,15 +39703,17 @@ reportsRoute.get(
       netCollectedCents: netCollectedTotalCents,
       outstandingCents,
       expensesCents,
+      overheadAccrualCents,
       cashExpensesCents,
       accruedTotalExpensesCents,
+      plBasis: "accrual",
       grossProfitCents: netTurnoverCents - expensesCents,
       commissionsCents,
       commissionReversalsCents,
       netCommissionsCents,
       accrualNetProfitCents,
       cashNetProfitCents,
-      netProfitCents: cashNetProfitCents,
+      netProfitCents: accrualNetProfitCents,
       dataQualityWarnings,
       jobCount: jobs.length,
       completedJobs: jobs.filter((job) => job.completed).length,

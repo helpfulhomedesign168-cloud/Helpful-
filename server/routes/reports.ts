@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { and, desc, eq, gte, isNull, lte, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { getDb } from "../db/client";
 import {
@@ -571,6 +571,21 @@ reportsRoute.get(
       .from(expenses)
       .where(and(isNull(expenses.voidedAt), sql`to_char(${expenses.paidAt}, 'YYYY-MM') = ${month}`));
     const cashExpensesCents = Number(cashExpenseTotal?.total ?? 0);
+    // Accrual P&L: project costs are accrued from work orders. Non-project
+    // overhead is recognised in the month it is recorded; contractor fees
+    // already accrued through a work order are excluded to avoid double count.
+    const [overheadAccrualTotal] = await db
+      .select({ total: sql<number>`coalesce(sum(${expenses.amountCents}), 0)::bigint` })
+      .from(expenses)
+      .where(and(
+        isNull(expenses.voidedAt),
+        sql`to_char(${expenses.paidAt}, 'YYYY-MM') = ${month}`,
+        or(
+          inArray(expenses.category, ["materials", "other"]),
+          and(eq(expenses.category, "contractor_fee"), isNull(expenses.workOrderId)),
+        ),
+      ));
+    const overheadAccrualCents = Number(overheadAccrualTotal?.total ?? 0);
     const orderRows = await db
       .select({ id: workOrders.id, invoiceId: workOrders.invoiceId, number: workOrders.number, status: workOrders.status })
       .from(workOrders);
@@ -690,8 +705,8 @@ reportsRoute.get(
     const commissionsCents = sum("commissionCents");
     const commissionReversalsCents = sum("commissionReversalCents");
     const netCommissionsCents = sum("netCommissionCents");
-    const accruedTotalExpensesCents = expensesCents + netCommissionsCents;
-    const accrualNetProfitCents = netTurnoverCents - expensesCents - netCommissionsCents;
+    const accruedTotalExpensesCents = expensesCents + overheadAccrualCents + netCommissionsCents;
+    const accrualNetProfitCents = netTurnoverCents - accruedTotalExpensesCents;
     const cashNetProfitCents = netCollectedTotalCents - cashExpensesCents;
     const dataQualityWarnings: string[] = [];
     if (jobs.some((job) => job.refundedCents > job.collectedCents)) {
@@ -727,15 +742,17 @@ reportsRoute.get(
       netCollectedCents: netCollectedTotalCents,
       outstandingCents,
       expensesCents,
+      overheadAccrualCents,
       cashExpensesCents,
       accruedTotalExpensesCents,
+      plBasis: "accrual",
       grossProfitCents: netTurnoverCents - expensesCents,
       commissionsCents,
       commissionReversalsCents,
       netCommissionsCents,
       accrualNetProfitCents,
       cashNetProfitCents,
-      netProfitCents: cashNetProfitCents,
+      netProfitCents: accrualNetProfitCents,
       dataQualityWarnings,
       jobCount: jobs.length,
       completedJobs: jobs.filter((job) => job.completed).length,

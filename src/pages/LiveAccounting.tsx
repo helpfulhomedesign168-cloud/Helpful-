@@ -9,7 +9,7 @@ type AccountingData = {
   month: string;
   turnoverCents: number; refundedCents: number; netTurnoverCents: number;
   collectedCents: number; netCollectedCents: number; outstandingCents: number;
-  expensesCents: number; cashExpensesCents: number; accruedTotalExpensesCents: number;
+  expensesCents: number; overheadAccrualCents: number; cashExpensesCents: number; accruedTotalExpensesCents: number; plBasis: "accrual";
   grossProfitCents: number; commissionsCents: number; commissionReversalsCents: number; netCommissionsCents: number;
   accrualNetProfitCents: number; cashNetProfitCents: number; netProfitCents: number;
   dataQualityWarnings?: string[];
@@ -54,7 +54,7 @@ export function LiveAccountingDashboard() {
             <div className="acct-split"><span>已收款 <b>{money(data.collectedCents / 100)}</b></span><span>應收未收 <b>{money(data.outstandingCents / 100)}</b></span></div>
           </article>
           <article className="acct-metric">
-            <span>應計淨利</span>
+            <span>淨利（Accrual）</span>
             <strong>{money(data.accrualNetProfitCents / 100)}</strong>
             <div className="acct-split"><span>淨利率 <b>{data.netTurnoverCents ? ((data.accrualNetProfitCents / data.netTurnoverCents) * 100).toFixed(1) : "0.0"}%</b></span><span>淨佣金 <b>{money(data.netCommissionsCents / 100)}</b></span></div>
           </article>
@@ -75,6 +75,7 @@ export function LiveAccountingDashboard() {
             <div className="acct-group-head"><h2>支出</h2><em>Accrual vs Cash</em></div>
             <div className="acct-rows">
               <div className="acct-row"><span>工程支出（Accrual）</span><strong>{money(data.expensesCents / 100)}</strong></div>
+              <div className="acct-row"><span>營運支出（Accrual）</span><strong>{money(data.overheadAccrualCents / 100)}</strong></div>
               <div className="acct-row"><span>公司支出（Cash）</span><strong>{money(data.cashExpensesCents / 100)}</strong></div>
               <div className="acct-row"><span>應計 Sales 佣金</span><strong>{money(data.commissionsCents / 100)}</strong></div>
               <div className="acct-row negative"><span>佣金 Reversal</span><strong>−{money(data.commissionReversalsCents / 100)}</strong></div>
@@ -85,12 +86,12 @@ export function LiveAccountingDashboard() {
             <div className="acct-rows">
               <div className="acct-row"><span>毛利</span><strong>{money(data.grossProfitCents / 100)}</strong></div>
               <div className="acct-row"><span>淨佣金</span><strong>−{money(data.netCommissionsCents / 100)}</strong></div>
-              <div className="acct-row"><span>現金淨利</span><strong>{signedMoney(data.cashNetProfitCents)}</strong></div>
-              <div className="acct-row total"><span>應計淨利</span><strong>{money(data.accrualNetProfitCents / 100)}</strong></div>
+              <div className="acct-row"><span>現金淨利（參考）</span><strong>{signedMoney(data.cashNetProfitCents)}</strong></div>
+              <div className="acct-row total"><span>淨利（Accrual）</span><strong>{money(data.accrualNetProfitCents / 100)}</strong></div>
             </div>
           </article>
         </section>
-        <div className="acct-footnote"><span><strong>{data.jobCount} 張</strong> Invoice · <strong>{data.completedJobs} 張</strong> 已完成工程</span><span>現金支出只計已記錄於公司支出 ledger 的付款</span></div>
+        <div className="acct-footnote"><span><strong>{data.jobCount} 張</strong> Invoice · <strong>{data.completedJobs} 張</strong> 已完成工程</span><span>正式 P&L 以 Accrual 為準；現金淨利只作現金流參考</span></div>
       </div>
         <section className="list-panel accounting-trend">
           <div className="accounting-section-head">
