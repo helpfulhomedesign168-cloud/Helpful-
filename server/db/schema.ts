@@ -331,6 +331,7 @@ export const commissionPayouts = pgTable(
     totalCommissionCents: integer("total_commission_cents").default(0).notNull(),
     totalReversalCents: integer("total_reversal_cents").default(0).notNull(),
     totalNetCents: integer("total_net_cents").default(0).notNull(),
+    adjustmentOfId: uuid("adjustment_of_id").references((): AnyPgColumn => commissionPayouts.id, { onDelete: "set null" }),
     createdBy: uuid("created_by").notNull().references(() => users.id),
     approvedBy: uuid("approved_by").references(() => users.id),
     approvedAt: timestamp("approved_at", { withTimezone: true }),
@@ -341,7 +342,7 @@ export const commissionPayouts = pgTable(
     index("commission_payouts_period_basis_idx").on(table.period, table.basis),
     uniqueIndex("commission_payouts_active_period_basis_unique")
       .on(table.period, table.basis)
-      .where(sql`${table.status} in ('draft', 'approved', 'paid')`),
+      .where(sql`${table.status} in ('draft', 'approved', 'paid') and ${table.adjustmentOfId} is null`),
   ],
 );
 

@@ -34071,6 +34071,7 @@ var commissionPayouts = pgTable(
     totalCommissionCents: integer("total_commission_cents").default(0).notNull(),
     totalReversalCents: integer("total_reversal_cents").default(0).notNull(),
     totalNetCents: integer("total_net_cents").default(0).notNull(),
+    adjustmentOfId: uuid("adjustment_of_id").references(() => commissionPayouts.id, { onDelete: "set null" }),
     createdBy: uuid("created_by").notNull().references(() => users.id),
     approvedBy: uuid("approved_by").references(() => users.id),
     approvedAt: timestamp("approved_at", { withTimezone: true }),
@@ -34079,7 +34080,7 @@ var commissionPayouts = pgTable(
   },
   (table2) => [
     index("commission_payouts_period_basis_idx").on(table2.period, table2.basis),
-    uniqueIndex("commission_payouts_active_period_basis_unique").on(table2.period, table2.basis).where(sql`${table2.status} in ('draft', 'approved', 'paid')`)
+    uniqueIndex("commission_payouts_active_period_basis_unique").on(table2.period, table2.basis).where(sql`${table2.status} in ('draft', 'approved', 'paid') and ${table2.adjustmentOfId} is null`)
   ]
 );
 var commissionEntries = pgTable(
@@ -39765,6 +39766,31 @@ async function commissionRowsForMonth(db, month, basis) {
   return { rows, dataQualityWarning };
 }
 
+// server/commissionAdjustment.ts
+function buildCommissionAdjustmentRows(parentRows, currentRows) {
+  const key2 = (row) => `${row.invoiceId}|${row.beneficiaryName.trim()}|${row.role}`;
+  const parent = new Map(parentRows.map((row) => [key2(row), row]));
+  const current = new Map(currentRows.map((row) => [key2(row), row]));
+  const keys = /* @__PURE__ */ new Set([...parent.keys(), ...current.keys()]);
+  return [...keys].map((rowKey) => {
+    const before = parent.get(rowKey);
+    const after2 = current.get(rowKey);
+    const commissionCents = (after2?.commissionCents ?? 0) - (before?.commissionCents ?? 0);
+    const reversalCents = (after2?.reversalCents ?? 0) - (before?.reversalCents ?? 0);
+    const netCommissionCents = (after2?.netCommissionCents ?? 0) - (before?.netCommissionCents ?? 0);
+    return {
+      invoiceId: after2?.invoiceId ?? before.invoiceId,
+      beneficiaryName: after2?.beneficiaryName ?? before.beneficiaryName,
+      role: after2?.role ?? before.role,
+      rate: after2?.rate ?? Number(before.rate),
+      baseCents: (after2?.baseCents ?? 0) - (before?.baseCents ?? 0),
+      commissionCents,
+      reversalCents,
+      netCommissionCents
+    };
+  }).filter((row) => row.commissionCents !== 0 || row.reversalCents !== 0 || row.netCommissionCents !== 0);
+}
+
 // server/routes/commissionPayouts.ts
 var createSchema4 = external_exports.object({
   period: external_exports.string().refine(isValidMonth, "\u6708\u4EFD\u683C\u5F0F\u4E0D\u6B63\u78BA\u3002"),
@@ -39781,6 +39807,7 @@ async function payoutDetail(id) {
     totalCommissionCents: commissionPayouts.totalCommissionCents,
     totalReversalCents: commissionPayouts.totalReversalCents,
     totalNetCents: commissionPayouts.totalNetCents,
+    adjustmentOfId: commissionPayouts.adjustmentOfId,
     createdBy: commissionPayouts.createdBy,
     approvedBy: commissionPayouts.approvedBy,
     approvedAt: commissionPayouts.approvedAt,
@@ -39831,6 +39858,7 @@ commissionPayoutsRoute.get(
       totalCommissionCents: commissionPayouts.totalCommissionCents,
       totalReversalCents: commissionPayouts.totalReversalCents,
       totalNetCents: commissionPayouts.totalNetCents,
+      adjustmentOfId: commissionPayouts.adjustmentOfId,
       createdAt: commissionPayouts.createdAt,
       approvedAt: commissionPayouts.approvedAt,
       paidAt: commissionPayouts.paidAt,
@@ -39862,6 +39890,7 @@ commissionPayoutsRoute.post(
         const [existing] = await tx.select({ id: commissionPayouts.id }).from(commissionPayouts).where(and(
           eq(commissionPayouts.period, parsed.data.period),
           eq(commissionPayouts.basis, parsed.data.basis),
+          isNull(commissionPayouts.adjustmentOfId),
           inArray(commissionPayouts.status, ["draft", "approved", "paid"])
         )).limit(1);
         if (existing) throw new Error("PAYOUT_EXISTS");
@@ -39917,6 +39946,75 @@ commissionPayoutsRoute.post(
       if (caught.code === "23505") {
         return c2.json(error67("PAYOUT_EXISTS", "\u6B64\u6708\u4EFD\u53CA\u57FA\u6E96\u5DF2\u6709\u4F63\u91D1\u6279\u6B21\u3002"), 409);
       }
+      throw caught;
+    }
+  }
+);
+commissionPayoutsRoute.post(
+  "/:id/adjust",
+  requireAuth,
+  requireCapability("commission.payout"),
+  async (c2) => {
+    const parentId = c2.req.param("id");
+    try {
+      const result = await getDb().transaction(async (tx) => {
+        const [parent] = await tx.select().from(commissionPayouts).where(eq(commissionPayouts.id, parentId)).for("update");
+        if (!parent) throw new Error("NOT_FOUND");
+        if (parent.status !== "paid") throw new Error("PARENT_NOT_PAID");
+        if (parent.adjustmentOfId) throw new Error("ADJUSTMENT_OF_ADJUSTMENT");
+        const [existingAdjustment] = await tx.select({ id: commissionPayouts.id }).from(commissionPayouts).where(and(
+          eq(commissionPayouts.adjustmentOfId, parent.id),
+          inArray(commissionPayouts.status, ["draft", "approved", "paid"])
+        )).limit(1);
+        if (existingAdjustment) throw new Error("ADJUSTMENT_EXISTS");
+        const { rows } = await commissionRowsForMonth(tx, parent.period, parent.basis);
+        const parentEntries = await tx.select().from(commissionEntries).where(eq(commissionEntries.payoutId, parent.id));
+        const deltas = buildCommissionAdjustmentRows(parentEntries, rows);
+        if (deltas.length === 0) throw new Error("NO_ADJUSTMENT");
+        const totals = deltas.reduce((summary, row) => ({
+          commission: summary.commission + row.commissionCents,
+          reversal: summary.reversal + row.reversalCents,
+          net: summary.net + row.netCommissionCents
+        }), { commission: 0, reversal: 0, net: 0 });
+        const [created] = await tx.insert(commissionPayouts).values({
+          period: parent.period,
+          basis: parent.basis,
+          adjustmentOfId: parent.id,
+          totalCommissionCents: totals.commission,
+          totalReversalCents: totals.reversal,
+          totalNetCents: totals.net,
+          createdBy: c2.get("user").id
+        }).returning();
+        await tx.insert(commissionEntries).values(deltas.map((row) => ({
+          payoutId: created.id,
+          invoiceId: row.invoiceId,
+          beneficiaryName: row.beneficiaryName,
+          role: row.role,
+          rate: String(row.rate),
+          baseCents: row.baseCents,
+          commissionCents: row.commissionCents,
+          reversalCents: row.reversalCents,
+          netCommissionCents: row.netCommissionCents,
+          status: "accrued"
+        })));
+        await tx.insert(auditLogs).values({
+          actorId: c2.get("user").id,
+          action: "commission_payout_adjustment_created",
+          entityType: "commission_payout",
+          entityId: created.id,
+          after: { parentPayoutId: parent.id, ...totals, entryCount: deltas.length },
+          requestId: c2.get("requestId")
+        });
+        return created;
+      });
+      return c2.json(await payoutDetail(result.id), 201);
+    } catch (caught) {
+      const message2 = caught instanceof Error ? caught.message : "";
+      if (message2 === "NOT_FOUND") return c2.json(error67("NOT_FOUND", "\u627E\u4E0D\u5230\u4F63\u91D1\u6279\u6B21\u3002"), 404);
+      if (message2 === "PARENT_NOT_PAID") return c2.json(error67("PARENT_NOT_PAID", "\u53EA\u6709\u5DF2\u4ED8\u6B3E\u6279\u6B21\u53EF\u4EE5\u5EFA\u7ACB\u8ABF\u6574\u3002"), 409);
+      if (message2 === "ADJUSTMENT_OF_ADJUSTMENT") return c2.json(error67("INVALID_ADJUSTMENT", "\u8ABF\u6574\u6279\u6B21\u4E0D\u53EF\u518D\u5EFA\u7ACB\u8ABF\u6574\u3002"), 409);
+      if (message2 === "ADJUSTMENT_EXISTS") return c2.json(error67("ADJUSTMENT_EXISTS", "\u6B64\u6279\u6B21\u5DF2\u6709\u8ABF\u6574\u6279\u6B21\u3002"), 409);
+      if (message2 === "NO_ADJUSTMENT") return c2.json(error67("NO_ADJUSTMENT", "\u6B64\u6279\u6B21\u6C92\u6709\u9700\u8981\u8ABF\u6574\u7684\u4F63\u91D1\u3002"), 422);
       throw caught;
     }
   }

@@ -1,0 +1,4 @@
+DROP INDEX "commission_payouts_active_period_basis_unique";--> statement-breakpoint
+ALTER TABLE "commission_payouts" ADD COLUMN "adjustment_of_id" uuid;--> statement-breakpoint
+ALTER TABLE "commission_payouts" ADD CONSTRAINT "commission_payouts_adjustment_of_id_commission_payouts_id_fk" FOREIGN KEY ("adjustment_of_id") REFERENCES "public"."commission_payouts"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+CREATE UNIQUE INDEX "commission_payouts_active_period_basis_unique" ON "commission_payouts" USING btree ("period","basis") WHERE "commission_payouts"."status" in ('draft', 'approved', 'paid') and "commission_payouts"."adjustment_of_id" is null;

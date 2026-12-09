@@ -6,7 +6,7 @@ import { money } from "../domain/types";
 
 type CommissionRow = { invoiceId: string; invoiceNumber: string; salesName: string | null; supervisorName: string | null; headName: string | null; beneficiaryName: string; role: string; rate: number; baseCents: number; commissionCents: number; reversalCents: number; netCommissionCents: number };
 type CommissionData = { month: string; basis: "invoice" | "collected"; summary: { commissionCents: number; reversalCents: number; netCommissionCents: number; rowCount: number }; rows: CommissionRow[]; dataQualityWarning?: string };
-type Payout = { id: string; period: string; basis: "invoice" | "collected"; status: string; totalCommissionCents: number; totalReversalCents: number; totalNetCents: number; entryCount: number };
+type Payout = { id: string; period: string; basis: "invoice" | "collected"; status: string; totalCommissionCents: number; totalReversalCents: number; totalNetCents: number; entryCount: number; adjustmentOfId: string | null };
 const ROLE_LABELS: Record<string, string> = { sales: "Sales", supervisor: "Supervisor", head: "Head" };
 const STATUS_LABELS: Record<string, string> = { draft: "草稿", approved: "已批核", paid: "已付款", cancelled: "已取消" };
 function monthNow() { return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Hong_Kong" }).format(new Date()).slice(0, 7); }
@@ -42,6 +42,15 @@ export function LiveCommissions() {
       setNotice("佣金批次已建立，狀態為草稿。");
       await loadPayouts();
     } catch (e) { setError(e instanceof ApiError ? e.message : "未能建立佣金批次。"); }
+    finally { setBusy(""); }
+  }
+  async function adjust(id: string) {
+    setBusy("adjust"); setError(""); setNotice("");
+    try {
+      await apiRequest(`/commission-payouts/${id}/adjust`, accessToken, { method: "POST" });
+      setNotice("佣金調整批次已建立，請批核。");
+      await loadPayouts();
+    } catch (e) { setError(e instanceof ApiError ? e.message : "未能建立佣金調整。"); }
     finally { setBusy(""); }
   }
   async function action(id: string, kind: "approve" | "paid" | "cancel") {
@@ -91,9 +100,10 @@ export function LiveCommissions() {
           <section className="list-panel commission-history-panel">
             <div className="accounting-section-head"><div><h2>佣金批次</h2></div></div>
             {payouts.length === 0 ? <Empty title="未有佣金批次" /> : <div className="table-scroll"><table className="report-table">
-              <thead><tr><th>月份</th><th>基準</th><th>狀態</th><th className="numeric">Commission</th><th className="numeric">Reversal</th><th className="numeric">Net</th><th className="numeric">項目</th></tr></thead>
+              <thead><tr><th>月份</th><th>基準</th><th>狀態</th><th className="numeric">Commission</th><th className="numeric">Reversal</th><th className="numeric">Net</th><th className="numeric">項目</th><th /></tr></thead>
               <tbody>{payouts.map((payout) => <tr key={payout.id} className={active?.id === payout.id ? "commission-active-row" : ""}>
-                <td><strong>{payout.period}</strong></td><td>{payout.basis === "invoice" ? "Invoice" : "Collected"}</td><td><Badge strong={payout.status === "paid"}>{STATUS_LABELS[payout.status] ?? payout.status}</Badge></td><td className="numeric">{money(payout.totalCommissionCents / 100)}</td><td className="numeric">{money(payout.totalReversalCents / 100)}</td><td className="numeric"><strong>{money(payout.totalNetCents / 100)}</strong></td><td className="numeric">{payout.entryCount}</td>
+                <td><strong>{payout.period}</strong>{payout.adjustmentOfId ? <small>調整</small> : null}</td><td>{payout.basis === "invoice" ? "Invoice" : "Collected"}</td><td><Badge strong={payout.status === "paid"}>{STATUS_LABELS[payout.status] ?? payout.status}</Badge></td><td className="numeric">{money(payout.totalCommissionCents / 100)}</td><td className="numeric">{money(payout.totalReversalCents / 100)}</td><td className="numeric"><strong>{money(payout.totalNetCents / 100)}</strong></td><td className="numeric">{payout.entryCount}</td>
+                <td>{canManage && payout.status === "paid" && !payout.adjustmentOfId && <Button variant="ghost" onClick={() => void adjust(payout.id)} disabled={busy === "adjust"}>建立調整</Button>}</td>
               </tr>)}</tbody>
             </table></div>}
           </section>

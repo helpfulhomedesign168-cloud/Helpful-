@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "../db/client";
 import {
@@ -15,6 +15,7 @@ import type { AppEnv } from "../auth";
 import { requireAuth } from "../auth";
 import { requireCapability } from "../guards";
 import { commissionRowsForMonth } from "../commissionLedger";
+import { buildCommissionAdjustmentRows } from "../commissionAdjustment";
 import { hktDate, isValidMonth } from "../accounting";
 
 const createSchema = z.object({
@@ -35,6 +36,7 @@ async function payoutDetail(id: string) {
       totalCommissionCents: commissionPayouts.totalCommissionCents,
       totalReversalCents: commissionPayouts.totalReversalCents,
       totalNetCents: commissionPayouts.totalNetCents,
+      adjustmentOfId: commissionPayouts.adjustmentOfId,
       createdBy: commissionPayouts.createdBy,
       approvedBy: commissionPayouts.approvedBy,
       approvedAt: commissionPayouts.approvedAt,
@@ -108,6 +110,7 @@ commissionPayoutsRoute.get(
         totalCommissionCents: commissionPayouts.totalCommissionCents,
         totalReversalCents: commissionPayouts.totalReversalCents,
         totalNetCents: commissionPayouts.totalNetCents,
+        adjustmentOfId: commissionPayouts.adjustmentOfId,
         createdAt: commissionPayouts.createdAt,
         approvedAt: commissionPayouts.approvedAt,
         paidAt: commissionPayouts.paidAt,
@@ -148,6 +151,7 @@ commissionPayoutsRoute.post(
           .where(and(
             eq(commissionPayouts.period, parsed.data.period),
             eq(commissionPayouts.basis, parsed.data.basis),
+            isNull(commissionPayouts.adjustmentOfId),
             inArray(commissionPayouts.status, ["draft", "approved", "paid"]),
           ))
           .limit(1);
@@ -207,6 +211,76 @@ commissionPayoutsRoute.post(
       if ((caught as { code?: string }).code === "23505") {
         return c.json(error("PAYOUT_EXISTS", "此月份及基準已有佣金批次。"), 409);
       }
+      throw caught;
+    }
+  },
+);
+
+commissionPayoutsRoute.post(
+  "/:id/adjust",
+  requireAuth,
+  requireCapability("commission.payout"),
+  async (c) => {
+    const parentId = c.req.param("id");
+    try {
+      const result = await getDb().transaction(async (tx) => {
+        const [parent] = await tx.select().from(commissionPayouts).where(eq(commissionPayouts.id, parentId)).for("update");
+        if (!parent) throw new Error("NOT_FOUND");
+        if (parent.status !== "paid") throw new Error("PARENT_NOT_PAID");
+        if (parent.adjustmentOfId) throw new Error("ADJUSTMENT_OF_ADJUSTMENT");
+        const [existingAdjustment] = await tx.select({ id: commissionPayouts.id }).from(commissionPayouts).where(and(
+          eq(commissionPayouts.adjustmentOfId, parent.id),
+          inArray(commissionPayouts.status, ["draft", "approved", "paid"]),
+        )).limit(1);
+        if (existingAdjustment) throw new Error("ADJUSTMENT_EXISTS");
+        const { rows } = await commissionRowsForMonth(tx as never, parent.period, parent.basis);
+        const parentEntries = await tx.select().from(commissionEntries).where(eq(commissionEntries.payoutId, parent.id));
+        const deltas = buildCommissionAdjustmentRows(parentEntries, rows);
+        if (deltas.length === 0) throw new Error("NO_ADJUSTMENT");
+        const totals = deltas.reduce((summary, row) => ({
+          commission: summary.commission + row.commissionCents,
+          reversal: summary.reversal + row.reversalCents,
+          net: summary.net + row.netCommissionCents,
+        }), { commission: 0, reversal: 0, net: 0 });
+        const [created] = await tx.insert(commissionPayouts).values({
+          period: parent.period,
+          basis: parent.basis,
+          adjustmentOfId: parent.id,
+          totalCommissionCents: totals.commission,
+          totalReversalCents: totals.reversal,
+          totalNetCents: totals.net,
+          createdBy: c.get("user").id,
+        }).returning();
+        await tx.insert(commissionEntries).values(deltas.map((row) => ({
+          payoutId: created.id,
+          invoiceId: row.invoiceId,
+          beneficiaryName: row.beneficiaryName,
+          role: row.role,
+          rate: String(row.rate),
+          baseCents: row.baseCents,
+          commissionCents: row.commissionCents,
+          reversalCents: row.reversalCents,
+          netCommissionCents: row.netCommissionCents,
+          status: "accrued" as const,
+        })));
+        await tx.insert(auditLogs).values({
+          actorId: c.get("user").id,
+          action: "commission_payout_adjustment_created",
+          entityType: "commission_payout",
+          entityId: created.id,
+          after: { parentPayoutId: parent.id, ...totals, entryCount: deltas.length },
+          requestId: c.get("requestId"),
+        });
+        return created;
+      });
+      return c.json(await payoutDetail(result.id), 201);
+    } catch (caught) {
+      const message = caught instanceof Error ? caught.message : "";
+      if (message === "NOT_FOUND") return c.json(error("NOT_FOUND", "找不到佣金批次。"), 404);
+      if (message === "PARENT_NOT_PAID") return c.json(error("PARENT_NOT_PAID", "只有已付款批次可以建立調整。"), 409);
+      if (message === "ADJUSTMENT_OF_ADJUSTMENT") return c.json(error("INVALID_ADJUSTMENT", "調整批次不可再建立調整。"), 409);
+      if (message === "ADJUSTMENT_EXISTS") return c.json(error("ADJUSTMENT_EXISTS", "此批次已有調整批次。"), 409);
+      if (message === "NO_ADJUSTMENT") return c.json(error("NO_ADJUSTMENT", "此批次沒有需要調整的佣金。"), 422);
       throw caught;
     }
   },

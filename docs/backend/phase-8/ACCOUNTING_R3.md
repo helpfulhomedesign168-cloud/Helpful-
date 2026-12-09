@@ -36,3 +36,11 @@ Capability: `commission.payout` (admin, finance_supervisor). Reads use `report.r
 - ACC-013 receipt void/reissue.
 - ACC-014 GL / journal export.
 - Multi-refund ledger adjustments after a payout is paid; a later refund requires a new adjustment batch or R3 extension.
+
+## Paid payout adjustments
+
+- `commission_payouts.adjustment_of_id` links an adjustment batch to a paid parent.
+- `POST /commission-payouts/:id/adjust` requires a paid parent and no existing active adjustment.
+- It snapshots the difference between current commission and the paid parent entries (including refund reversals) and creates a draft adjustment batch.
+- Adjustment batches use the same approve/pay/cancel workflow; the active period/basis unique index excludes adjustment batches.
+- A positive adjustment paid creates a commission expense; negative/zero adjustments do not create a cash expense.
