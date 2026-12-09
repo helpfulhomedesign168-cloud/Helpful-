@@ -34,26 +34,62 @@ export function LiveAccountingDashboard() {
 
   if (error) return <Empty title="未能讀取會計數據" description={error} />;
   if (!data) return <p className="muted">正在讀取會計數據…</p>;
-  const kpis = [
-    ["營業額 (Gross)", data.turnoverCents, `${data.jobCount} 張 Invoice`, "primary"],
-    ["退款", data.refundedCents, "已完成退款", ""],
-    ["淨營業額", data.netTurnoverCents, "Gross − Refund", ""],
-    ["已收款 (Gross)", data.collectedCents, "有效付款", ""],
-    ["淨收款", data.netCollectedCents, "Gross − Refund", ""],
-    ["應收未收", data.outstandingCents, "只計未退款 open invoice", ""],
-    ["工程支出（Accrual）", data.expensesCents, "師傅及額外工程", ""],
-    ["現金支出（Cash）", data.cashExpensesCents, "已記錄實際支出", ""],
-    ["應計 vs 現金差額", data.expenseVarianceCents, "Accrual − Cash", ""],
-    ["毛利", data.grossProfitCents, "淨營業額 − 工程支出", ""],
-    ["應計 Sales 佣金", data.commissionsCents, "按已開單營業額計算", ""],
-    ["佣金 Reversal", data.commissionReversalsCents, "退款扣回", ""],
-    ["扣除佣金後淨利", data.netProfitCents, `${data.completedJobs} 張工程已完成`, "net"],
-  ] as const;
+
   return (
     <>
       <PageHead title="儀表板" actions={<label className="month-picker"><span>統計月份</span><input type="month" aria-label="統計月份" value={month} onChange={(event) => setMonth(event.target.value)} /></label>} />
       {data.dataQualityWarnings?.map((warning) => <p className="form-error" key={warning}>{warning}</p>)}
-      <div className="accounting-kpis">{kpis.map(([label, cents, note, tone]) => <div className={`accounting-kpi ${tone}`} key={label}><span>{label}</span><strong>{money(cents / 100)}</strong><small>{note}</small></div>)}</div>
+      <div className="acct-overview">
+        <section className="acct-hero" aria-label="主要指標">
+          <article className="acct-hero-card">
+            <span>成交總額</span>
+            <strong>{money(data.turnoverCents / 100)}</strong>
+            <div className="acct-meta"><span className="acct-chip">{data.jobCount} 張 Invoice</span><span className="acct-chip">退款 −{money(data.refundedCents / 100)}</span></div>
+          </article>
+          <article className="acct-metric">
+            <span>淨收款</span>
+            <strong>{money(data.netCollectedCents / 100)}</strong>
+            <div className="acct-split"><span>已收款 <b>{money(data.collectedCents / 100)}</b></span><span>應收未收 <b>{money(data.outstandingCents / 100)}</b></span></div>
+          </article>
+          <article className="acct-metric">
+            <span>扣除佣金後淨利</span>
+            <strong>{money(data.netProfitCents / 100)}</strong>
+            <div className="acct-split"><span>淨利率 <b>{data.netTurnoverCents ? ((data.netProfitCents / data.netTurnoverCents) * 100).toFixed(1) : "0.0"}%</b></span><span>淨佣金 <b>{money(data.netCommissionsCents / 100)}</b></span></div>
+          </article>
+        </section>
+
+        <section className="acct-groups" aria-label="收入支出分組">
+          <article className="acct-group">
+            <div className="acct-group-head"><h2>收入</h2><em>Accrual + Cash</em></div>
+            <div className="acct-rows">
+              <div className="acct-row"><span>成交總額</span><strong>{money(data.turnoverCents / 100)}</strong></div>
+              <div className="acct-row negative"><span>退款</span><strong>−{money(data.refundedCents / 100)}</strong></div>
+              <div className="acct-row total"><span>淨營業額</span><strong>{money(data.netTurnoverCents / 100)}</strong></div>
+              <div className="acct-row"><span>已收款</span><strong>{money(data.collectedCents / 100)}</strong></div>
+              <div className="acct-row total"><span>淨收款</span><strong>{money(data.netCollectedCents / 100)}</strong></div>
+            </div>
+          </article>
+          <article className="acct-group">
+            <div className="acct-group-head"><h2>支出</h2><em>Accrual vs Cash</em></div>
+            <div className="acct-rows">
+              <div className="acct-row"><span>工程支出（Accrual）</span><strong>{money(data.expensesCents / 100)}</strong></div>
+              <div className="acct-row"><span>公司支出（Cash）</span><strong>{money(data.cashExpensesCents / 100)}</strong></div>
+              <div className="acct-row"><span>應計 Sales 佣金</span><strong>{money(data.commissionsCents / 100)}</strong></div>
+              <div className="acct-row negative"><span>佣金 Reversal</span><strong>−{money(data.commissionReversalsCents / 100)}</strong></div>
+              <div className="acct-row total"><span>應計 vs 現金差額</span><strong>{signedMoney(data.expenseVarianceCents)}</strong></div>
+            </div>
+          </article>
+          <article className="acct-group net">
+            <div className="acct-group-head"><h2>淨額</h2><em>管理層視角</em></div>
+            <div className="acct-rows">
+              <div className="acct-row"><span>毛利</span><strong>{money(data.grossProfitCents / 100)}</strong></div>
+              <div className="acct-row"><span>淨佣金</span><strong>−{money(data.netCommissionsCents / 100)}</strong></div>
+              <div className="acct-row total"><span>淨利</span><strong>{money(data.netProfitCents / 100)}</strong></div>
+            </div>
+          </article>
+        </section>
+        <div className="acct-footnote"><span><strong>{data.jobCount} 張</strong> Invoice · <strong>{data.completedJobs} 張</strong> 已完成工程</span><span>現金支出只計已記錄於公司支出 ledger 的付款</span></div>
+      </div>
         <section className="list-panel accounting-trend">
           <div className="accounting-section-head">
             <div><h2>營運趨勢</h2></div>
@@ -119,6 +155,10 @@ function TrendChart({ rows }: { rows: AccountingData["months"] }) {
       </svg>
     </div>
   );
+}
+
+function signedMoney(cents: number) {
+  return `${cents < 0 ? "−" : ""}${money(Math.abs(cents) / 100)}`;
 }
 
 const STATUS_LABELS: Record<string, string> = {
