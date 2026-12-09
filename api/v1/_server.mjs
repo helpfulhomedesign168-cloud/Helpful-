@@ -33761,6 +33761,7 @@ __export(schema_exports, {
   files: () => files,
   invoiceCategoryEnum: () => invoiceCategoryEnum,
   invoiceLines: () => invoiceLines,
+  invoiceNumberReservations: () => invoiceNumberReservations,
   invoicePaymentPlan: () => invoicePaymentPlan,
   invoiceStatusEnum: () => invoiceStatusEnum,
   invoiceVersions: () => invoiceVersions,
@@ -33944,6 +33945,27 @@ var invoices = pgTable("invoices", {
   createdBy: uuid("created_by").notNull().references(() => users.id),
   ...timestamps
 });
+var invoiceNumberReservations = pgTable(
+  "invoice_number_reservations",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    number: text("number").notNull().unique(),
+    prefix: text("prefix").notNull(),
+    year: text("year").notNull(),
+    sequence: integer("sequence").notNull(),
+    invoiceDate: text("invoice_date").notNull(),
+    salesName: text("sales_name"),
+    supervisorName: text("supervisor_name"),
+    status: text("status").default("reserved").notNull(),
+    consumedInvoiceId: uuid("consumed_invoice_id").references(() => invoices.id, { onDelete: "set null" }),
+    idempotencyKey: text("idempotency_key").unique(),
+    createdBy: uuid("created_by").notNull().references(() => users.id),
+    ...timestamps
+  },
+  (table2) => [
+    index("invoice_number_reservations_status_idx").on(table2.status, table2.createdAt)
+  ]
+);
 var invoiceVersions = pgTable(
   "invoice_versions",
   {
@@ -36446,6 +36468,37 @@ async function allocateInvoiceNumber(tx, input2) {
   const allocated = Number(sequence.nextValue) - 1;
   return formatInvoiceNumber(input2.prefix, input2.date, allocated);
 }
+async function reserveInvoiceNumber(tx, input2) {
+  const prefix = invoiceNumberPrefix(input2.salesName, input2.supervisorName);
+  const year = input2.date.slice(2, 4);
+  if (input2.idempotencyKey) {
+    const [existing] = await tx.select().from(invoiceNumberReservations).where(sql`${invoiceNumberReservations.idempotencyKey} = ${input2.idempotencyKey}`).limit(1);
+    if (existing) {
+      if (existing.invoiceDate !== input2.date || (existing.salesName ?? "") !== (input2.salesName ?? "") || (existing.supervisorName ?? "") !== (input2.supervisorName ?? "")) {
+        throw new InvoiceNumberingError("\u6B64\u9810\u7559\u865F\u78BC\u8207\u76EE\u524D\u7684\u767C\u7968\u8CC7\u6599\u4E0D\u4E00\u81F4\u3002");
+      }
+      return existing;
+    }
+  }
+  const [sequence] = await tx.insert(numberSequences).values({ key: "invoice:numbering:v2", period: year, nextValue: 2 }).onConflictDoUpdate({
+    target: [numberSequences.key, numberSequences.period],
+    set: { nextValue: sql`${numberSequences.nextValue} + 1` }
+  }).returning({ nextValue: numberSequences.nextValue });
+  const allocated = Number(sequence.nextValue) - 1;
+  const number5 = formatInvoiceNumber(prefix, input2.date, allocated);
+  const [created] = await tx.insert(invoiceNumberReservations).values({
+    number: number5,
+    prefix,
+    year,
+    sequence: allocated,
+    invoiceDate: input2.date,
+    salesName: input2.salesName ?? null,
+    supervisorName: input2.supervisorName ?? null,
+    createdBy: input2.createdBy,
+    idempotencyKey: input2.idempotencyKey ?? null
+  }).returning();
+  return created;
+}
 
 // server/routes/invoices.ts
 var categorySchema2 = external_exports.enum(["self-pay", "grant-80k", "group-buy"]);
@@ -36502,6 +36555,7 @@ var createSchema3 = external_exports.object({
     address: external_exports.string().trim().max(300).optional(),
     district: external_exports.string().trim().max(80).optional()
   }),
+  invoiceNumberReservationId: external_exports.string().uuid().optional(),
   lines: external_exports.array(lineSchema).min(1).max(300)
 });
 var amendSchema = createSchema3.extend({
@@ -37224,6 +37278,37 @@ invoicesRoute.post(
   }
 );
 invoicesRoute.post(
+  "/reserve",
+  requireAuth,
+  requireCapability("invoice.create"),
+  async (c2) => {
+    const parsed = external_exports.object({
+      date: external_exports.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      salesName: external_exports.string().trim().min(1).max(120),
+      supervisorName: external_exports.string().trim().min(1).max(120)
+    }).safeParse(await c2.req.json().catch(() => null));
+    if (!parsed.success) {
+      return c2.json(error63("VALIDATION_ERROR", "\u9810\u7559\u767C\u7968\u865F\u78BC\u9700\u8981\u65E5\u671F\u3001Sales\u53CASales\u4E3B\u7BA1\u3002"), 400);
+    }
+    try {
+      const reservation = await getDb().transaction(async (tx) => reserveInvoiceNumber(tx, {
+        ...parsed.data,
+        createdBy: c2.get("user").id,
+        idempotencyKey: c2.req.header("Idempotency-Key")?.trim() || null
+      }));
+      return c2.json(reservation, 201);
+    } catch (caught) {
+      if (caught instanceof InvoiceNumberingError) {
+        return c2.json(error63("INVOICE_NUMBERING_ERROR", caught.message), 422);
+      }
+      if (caught.code === "23505") {
+        return c2.json(error63("RESERVATION_CONFLICT", "\u767C\u7968\u865F\u78BC\u9810\u7559\u885D\u7A81\uFF0C\u8ACB\u91CD\u8A66\u3002"), 409);
+      }
+      throw caught;
+    }
+  }
+);
+invoicesRoute.post(
   "/",
   requireAuth,
   requireCapability("invoice.create"),
@@ -37346,7 +37431,19 @@ invoicesRoute.post(
           }).returning({ id: customers.id });
           customerId = createdCustomer[0].id;
         }
-        const number5 = await allocateInvoiceNumber(tx, { date: input2.date, prefix: numberPrefix });
+        let number5;
+        let reservation;
+        if (input2.invoiceNumberReservationId) {
+          const [reserved] = await tx.select().from(invoiceNumberReservations).where(eq(invoiceNumberReservations.id, input2.invoiceNumberReservationId)).for("update");
+          if (!reserved) throw new InvoiceNumberingError("\u627E\u4E0D\u5230\u767C\u7968\u865F\u78BC\u9810\u7559\u3002");
+          if (reserved.createdBy !== actorId) throw new InvoiceNumberingError("\u6B64\u767C\u7968\u865F\u78BC\u9810\u7559\u4E0D\u5C6C\u65BC\u76EE\u524D\u7528\u6236\u3002");
+          if (reserved.status !== "reserved") throw new InvoiceNumberingError("\u6B64\u767C\u7968\u865F\u78BC\u5DF2\u88AB\u4F7F\u7528\u3002");
+          if (reserved.invoiceDate !== input2.date || (reserved.salesName ?? "") !== (input2.salesName ?? "") || (reserved.supervisorName ?? "") !== (input2.supervisorName ?? "")) throw new InvoiceNumberingError("\u767C\u7968\u865F\u78BC\u9810\u7559\u8207\u76EE\u524D\u8CC7\u6599\u4E0D\u4E00\u81F4\u3002");
+          reservation = reserved;
+          number5 = reserved.number;
+        } else {
+          number5 = await allocateInvoiceNumber(tx, { date: input2.date, prefix: numberPrefix });
+        }
         const createdInvoice = await tx.insert(invoices).values({
           number: number5,
           customerId,
@@ -37422,6 +37519,13 @@ invoicesRoute.post(
             } : null
           }))
         );
+        if (reservation) {
+          await tx.update(invoiceNumberReservations).set({
+            status: "consumed",
+            consumedInvoiceId: invoiceId,
+            updatedAt: /* @__PURE__ */ new Date()
+          }).where(eq(invoiceNumberReservations.id, reservation.id));
+        }
         await tx.insert(auditLogs).values({
           actorId,
           action: "invoice_created",
@@ -37442,6 +37546,9 @@ invoicesRoute.post(
         });
       });
     } catch (caught) {
+      if (caught instanceof InvoiceNumberingError) {
+        return c2.json(error63("INVOICE_NUMBERING_ERROR", caught.message), 422);
+      }
       if (caught.code === "23505" && idempotencyKey) {
         const [existing] = await getDb().select({ id: invoices.id, createdBy: invoices.createdBy, hash: invoices.idempotencyHash }).from(invoices).where(eq(invoices.idempotencyKey, idempotencyKey)).limit(1);
         if (existing && existing.createdBy === actorId && existing.hash === idempotencyHash) {

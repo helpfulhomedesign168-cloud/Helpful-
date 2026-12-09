@@ -174,6 +174,28 @@ export const invoices = pgTable("invoices", {
   ...timestamps,
 });
 
+export const invoiceNumberReservations = pgTable(
+  "invoice_number_reservations",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    number: text("number").notNull().unique(),
+    prefix: text("prefix").notNull(),
+    year: text("year").notNull(),
+    sequence: integer("sequence").notNull(),
+    invoiceDate: text("invoice_date").notNull(),
+    salesName: text("sales_name"),
+    supervisorName: text("supervisor_name"),
+    status: text("status").default("reserved").notNull(),
+    consumedInvoiceId: uuid("consumed_invoice_id").references(() => invoices.id, { onDelete: "set null" }),
+    idempotencyKey: text("idempotency_key").unique(),
+    createdBy: uuid("created_by").notNull().references(() => users.id),
+    ...timestamps,
+  },
+  (table) => [
+    index("invoice_number_reservations_status_idx").on(table.status, table.createdAt),
+  ],
+);
+
 export const invoiceVersions = pgTable(
   "invoice_versions",
   {

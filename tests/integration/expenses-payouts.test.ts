@@ -183,7 +183,27 @@ describe.skipIf(!testDbUrl)("expenses + commission payouts integration", () => {
         lines: [{ name: "Numbering test", quantity: 1, unit: "項", unitPriceCents: 1000 }],
       }),
     });
-    const first = await request("Karen", "Don", "90000001");
+    const reserved = await app.request("/invoices/reserve", {
+      method: "POST",
+      headers: { "content-type": "application/json", "idempotency-key": "reservation-test-1" },
+      body: JSON.stringify({ date: "2026-12-09", salesName: "Karen", supervisorName: "Don" }),
+    });
+    expect(reserved.status).toBe(201);
+    const reservation = await reserved.json() as { id: string; number: string };
+    expect(reservation.number).toBe("D4260001");
+    const first = await app.request("/invoices", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        date: "2026-12-09",
+        salesName: "Karen",
+        supervisorName: "Don",
+        invoiceNumberReservationId: reservation.id,
+        categories: ["self-pay"],
+        customer: { name: "Numbering Customer", phone: "90000001" },
+        lines: [{ name: "Numbering test", quantity: 1, unit: "項", unitPriceCents: 1000 }],
+      }),
+    });
     expect(first.status).toBe(201);
     expect((await first.json() as { number: string }).number).toBe("D4260001");
     const second = await request("Jason", "圖", "90000002");

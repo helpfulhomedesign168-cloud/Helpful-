@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Link,
   Navigate,
@@ -780,6 +780,9 @@ export function QuoteEditor() {
       : "custom",
   );
   const [reason, setReason] = useState("");
+  const [reservation, setReservation] = useState<{ id: string; number: string; invoiceDate: string; salesName: string | null; supervisorName: string | null } | null>(null);
+  const reservationKeyRef = useRef(crypto.randomUUID());
+  const [reserving, setReserving] = useState(false);
   const [wizardStep, setWizardStep] = useState<1 | 2 | 3>(
     editingInvoice || orderEdit || resumeStep === "2" ? 2 : 1,
   );
@@ -1035,7 +1038,7 @@ export function QuoteEditor() {
   const directSalesName = live ? liveSalesName : (salesOptions.find((item) => item.id === salesId)?.name ?? "");
   const directSupervisorName = live ? liveSupervisorName : (supervisorOptions.find((item) => item.id === supervisorId)?.name ?? "");
   const directDocument: InvoiceDocumentData = {
-    number: invoiceNumberPreview(directSalesName, directSupervisorName, invoiceDate),
+    number: reservation?.number ?? invoiceNumberPreview(directSalesName, directSupervisorName, invoiceDate),
     date: invoiceDate ? invoiceDate.split("-").reverse().join(" / ") : "—",
     isoDate: invoiceDate,
     customer: {
@@ -1083,6 +1086,11 @@ export function QuoteEditor() {
       amountCents: Math.round(stage.amount * 100),
     })),
   };
+  useEffect(() => {
+    reservationKeyRef.current = crypto.randomUUID();
+    setReservation(null);
+  }, [invoiceDate, directSalesName, directSupervisorName]);
+
   useEffect(() => {
     if (!live || !accessToken) return;
     apiRequest<Array<{ id: string; name: string; phone: string; whatsapp: string | null; address: string | null; district: string | null }>>("/customers", accessToken)
@@ -1231,6 +1239,30 @@ export function QuoteEditor() {
     );
     if (updated) nav("/invoices");
   }
+  async function ensureReservation() {
+    if (!live || !directInvoice) return true;
+    if (reservation && reservation.invoiceDate === invoiceDate && reservation.salesName === directSalesName && reservation.supervisorName === directSupervisorName) return true;
+    if (!directSalesName || !directSupervisorName) {
+      window.alert("請先選擇 Sales 及 Sales 主管，才能預留發票號碼。");
+      return false;
+    }
+    setReserving(true);
+    try {
+      const created = await apiRequest<{ id: string; number: string; invoiceDate: string; salesName: string | null; supervisorName: string | null }>("/invoices/reserve", accessToken, {
+        method: "POST",
+        headers: { "Idempotency-Key": reservationKeyRef.current },
+        body: JSON.stringify({ date: invoiceDate, salesName: directSalesName, supervisorName: directSupervisorName }),
+      });
+      setReservation(created);
+      return true;
+    } catch (error) {
+      window.alert(error instanceof ApiError ? error.message : "未能預留發票號碼。");
+      return false;
+    } finally {
+      setReserving(false);
+    }
+  }
+
   async function createDirectInvoice() {
     if (!live) {
       const invoice = run(
@@ -1283,6 +1315,7 @@ export function QuoteEditor() {
           date: invoiceDate,
           salesName,
           supervisorName,
+          invoiceNumberReservationId: reservation?.id,
           team: invoiceTeam || null,
           isAdditional,
           parentInvoiceId: isAdditional && parentInvoiceId ? parentInvoiceId : null,
@@ -2510,10 +2543,12 @@ export function QuoteEditor() {
             ) : (
               <Button
                 variant="primary"
-                disabled={pendingCount > 0 || onlyCustom || !lines.length}
-                onClick={() => setWizardStep(3)}
+                disabled={pendingCount > 0 || onlyCustom || !lines.length || reserving}
+                onClick={async () => {
+                  if (await ensureReservation()) setWizardStep(3);
+                }}
               >
-                下一步：預覽發票 <ArrowRight size={18} />
+                {reserving ? "預留號碼中…" : "下一步：預覽發票"} <ArrowRight size={18} />
               </Button>
             )
           ) : wizardStep === 3 && directInvoice ? (

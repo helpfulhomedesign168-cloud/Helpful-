@@ -12,6 +12,7 @@ import {
   customers,
   files,
   invoiceLines,
+  invoiceNumberReservations,
   invoicePaymentPlan,
   invoiceVersions,
   invoices,
@@ -27,7 +28,7 @@ import { requireAuth } from "../auth";
 import { requireCapability } from "../guards";
 import { hasCapability } from "../permissions";
 import { netCollectedCents, outstandingForStatus, refundStatus } from "../accounting";
-import { allocateInvoiceNumber, invoiceNumberPrefix, InvoiceNumberingError } from "../invoiceNumber";
+import { allocateInvoiceNumber, invoiceNumberPrefix, InvoiceNumberingError, reserveInvoiceNumber } from "../invoiceNumber";
 import type { Role } from "../roles";
 import { deletePaymentProof, signedPaymentProof } from "../storage";
 
@@ -89,6 +90,7 @@ const createSchema = z.object({
     address: z.string().trim().max(300).optional(),
     district: z.string().trim().max(80).optional(),
   }),
+  invoiceNumberReservationId: z.string().uuid().optional(),
   lines: z.array(lineSchema).min(1).max(300),
 });
 
@@ -974,6 +976,38 @@ invoicesRoute.post(
 );
 
 invoicesRoute.post(
+  "/reserve",
+  requireAuth,
+  requireCapability("invoice.create"),
+  async (c) => {
+    const parsed = z.object({
+      date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      salesName: z.string().trim().min(1).max(120),
+      supervisorName: z.string().trim().min(1).max(120),
+    }).safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) {
+      return c.json(error("VALIDATION_ERROR", "預留發票號碼需要日期、Sales及Sales主管。"), 400);
+    }
+    try {
+      const reservation = await getDb().transaction(async (tx) => reserveInvoiceNumber(tx, {
+        ...parsed.data,
+        createdBy: c.get("user").id,
+        idempotencyKey: c.req.header("Idempotency-Key")?.trim() || null,
+      }));
+      return c.json(reservation, 201);
+    } catch (caught) {
+      if (caught instanceof InvoiceNumberingError) {
+        return c.json(error("INVOICE_NUMBERING_ERROR", caught.message), 422);
+      }
+      if ((caught as { code?: string }).code === "23505") {
+        return c.json(error("RESERVATION_CONFLICT", "發票號碼預留衝突，請重試。"), 409);
+      }
+      throw caught;
+    }
+  },
+);
+
+invoicesRoute.post(
   "/",
   requireAuth,
   requireCapability("invoice.create"),
@@ -1121,7 +1155,27 @@ invoicesRoute.post(
         customerId = createdCustomer[0].id;
       }
 
-      const number = await allocateInvoiceNumber(tx, { date: input.date, prefix: numberPrefix });
+      let number: string;
+      let reservation: any;
+      if (input.invoiceNumberReservationId) {
+        const [reserved] = await tx
+          .select()
+          .from(invoiceNumberReservations)
+          .where(eq(invoiceNumberReservations.id, input.invoiceNumberReservationId))
+          .for("update");
+        if (!reserved) throw new InvoiceNumberingError("找不到發票號碼預留。");
+        if (reserved.createdBy !== actorId) throw new InvoiceNumberingError("此發票號碼預留不屬於目前用戶。");
+        if (reserved.status !== "reserved") throw new InvoiceNumberingError("此發票號碼已被使用。");
+        if (
+          reserved.invoiceDate !== input.date ||
+          (reserved.salesName ?? "") !== (input.salesName ?? "") ||
+          (reserved.supervisorName ?? "") !== (input.supervisorName ?? "")
+        ) throw new InvoiceNumberingError("發票號碼預留與目前資料不一致。");
+        reservation = reserved;
+        number = reserved.number;
+      } else {
+        number = await allocateInvoiceNumber(tx, { date: input.date, prefix: numberPrefix });
+      }
 
       const createdInvoice = await tx
         .insert(invoices)
@@ -1214,6 +1268,13 @@ invoicesRoute.post(
         })),
       );
 
+      if (reservation) {
+        await tx.update(invoiceNumberReservations).set({
+          status: "consumed",
+          consumedInvoiceId: invoiceId,
+          updatedAt: new Date(),
+        }).where(eq(invoiceNumberReservations.id, reservation.id));
+      }
       await tx.insert(auditLogs).values({
         actorId,
         action: "invoice_created",
@@ -1234,6 +1295,9 @@ invoicesRoute.post(
       });
     });
     } catch (caught) {
+      if (caught instanceof InvoiceNumberingError) {
+        return c.json(error("INVOICE_NUMBERING_ERROR", caught.message), 422);
+      }
       if ((caught as { code?: string }).code === "23505" && idempotencyKey) {
         const [existing] = await getDb()
           .select({ id: invoices.id, createdBy: invoices.createdBy, hash: invoices.idempotencyHash })
