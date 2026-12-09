@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatInvoiceNumber, invoiceNumberPrefix } from "../server/invoiceNumber";
+import { formatInvoiceNumber, invoiceNumberPrefix, invoiceNumberPreview } from "../shared/invoiceNumber";
 
 describe("invoice number prefix", () => {
   it("maps the team and salesperson codes", () => {
@@ -14,6 +14,12 @@ describe("invoice number prefix", () => {
     expect(formatInvoiceNumber("D4", "2026-12-09", 1)).toBe("D4260001");
     expect(formatInvoiceNumber("T01", "2026-12-09", 12)).toBe("T01260012");
     expect(formatInvoiceNumber("D4", "2027-01-02", 1)).toBe("D4270001");
+  });
+
+  it("shows the team/sales/year combination before the sequence is allocated", () => {
+    expect(invoiceNumberPreview("Karen", "Don", "2026-12-09")).toBe("D426（待建立）");
+    expect(invoiceNumberPreview("Jason", "圖", "2026-12-09")).toBe("T0126（待建立）");
+    expect(invoiceNumberPreview("", "Don", "2026-12-09")).toBe("待建立");
   });
 
   it("rejects unknown names instead of falling back to the old format", () => {
