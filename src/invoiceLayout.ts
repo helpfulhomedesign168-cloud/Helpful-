@@ -21,7 +21,8 @@ export function invoiceLineDescription(line: InvoiceDetailData["lines"][number])
 
 export function invoiceQuantity(line: InvoiceDetailData["lines"][number]) {
   const quantity = Number(line.quantity);
-  return `${Number.isFinite(quantity) ? quantity : line.quantity} ${line.unit}`;
+  const value = Number.isFinite(quantity) ? String(quantity) : line.quantity;
+  return line.unit ? `${value} ${line.unit}` : value;
 }
 
 export function invoiceUnitPrice(line: InvoiceDetailData["lines"][number]) {

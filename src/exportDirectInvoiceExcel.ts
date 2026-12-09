@@ -60,7 +60,7 @@ export async function exportDirectInvoiceExcel(input: Input) {
         id: line.id,
         name: line.description,
         position: null,
-        quantity: "1",
+        quantity: line.quantity,
         unit: "",
         unitPriceCents: line.unitPriceCents,
         amountCents: line.amountCents,
