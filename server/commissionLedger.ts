@@ -56,6 +56,7 @@ export async function commissionRowsForMonth(
     const map = new Map<string, number>();
     for (const item of normalizeCommissionReversals(row.commissionReversals)) {
       const name = typeof item.actorName === "string" ? item.actorName.trim() : "";
+      const role = typeof item.role === "string" ? item.role : null;
       const amount = typeof item.amountCents === "number"
         ? item.amountCents
         : typeof item.amount === "number"
@@ -65,7 +66,10 @@ export async function commissionRowsForMonth(
         dataQualityWarning = true;
         continue;
       }
-      map.set(name, (map.get(name) ?? 0) + amount);
+      // Legacy reversals had no role. Keep them in a legacy key so they
+      // cannot be applied to every role for the same person.
+      const key = role ? `${role}|${name}` : `legacy|${name}`;
+      map.set(key, (map.get(key) ?? 0) + amount);
     }
     reversalsByInvoice.set(row.invoiceId, map);
   }
@@ -92,7 +96,10 @@ export async function commissionRowsForMonth(
           const commissionCents = Math.round(baseCents * item.rate);
           // Collected basis already uses net collected; subtracting the refund
           // reversal again would double-count the clawback.
-          const reversalCents = basis === "collected" ? 0 : reversalMap.get(item.name!.trim()) ?? 0;
+          const name = item.name!.trim();
+          const exactReversal = reversalMap.get(`${item.role}|${name}`) ?? 0;
+          const legacyReversal = item.role === "sales" ? reversalMap.get(`legacy|${name}`) ?? 0 : 0;
+          const reversalCents = basis === "collected" ? 0 : exactReversal + legacyReversal;
           return {
             invoiceId: invoice.id,
             invoiceNumber: invoice.number,

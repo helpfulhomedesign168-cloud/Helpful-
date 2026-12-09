@@ -16,8 +16,14 @@ describe("commission rates", () => {
     expect(rates.supervisor).toBe(0);
     expect(rates.head).toBe(0);
     expect(commissionShares({ ...base, team: null }, "Head")).toEqual([
-      { actorName: "Sales", amountCents: 8000 },
+      { actorName: "Sales", role: "sales", amountCents: 8000 },
     ]);
+  });
+
+  it("keeps sales and supervisor as separate roles when the same person holds both", () => {
+    const shares = commissionShares({ ...base, salesName: "Milo", supervisorName: "Milo", team: "A" }, null);
+    expect(shares.map((share) => share.role)).toEqual(["sales", "supervisor"]);
+    expect(shares.map((share) => share.amountCents)).toEqual([8000, 4000]);
   });
 
   it("keeps Team A/B rates when team is set", () => {

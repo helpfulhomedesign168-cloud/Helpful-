@@ -47,3 +47,18 @@ Accrued work-order costs remain in the accounting report; they are not automatic
 - Commission basis collected no longer subtracts refund reversal twice.
 - Active commission payout period+basis has a partial unique index.
 - Invoice delete checks commission entries to avoid FK 500.
+
+## Re-check H6–H10
+
+- Accounting now returns both `accrualNetProfitCents` and `cashNetProfitCents`; `netProfitCents` is the cash P&L value.
+- Cash expenses (including rent/materials/other and paid commission) affect `cashNetProfitCents`.
+- `expenseVarianceCents` (a misleading cross-population variance) was removed from the API/UI.
+- Commission reversal keys include role; same person in multiple roles no longer receives the same reversal multiple times. Legacy reversals without a role are applied once (sales fallback) and flagged as data-quality risk.
+- Negative regular commission batches are rejected; negative adjustments create a negative commission expense (recovery).
+- Multiple paid adjustments are allowed; only one draft/approved adjustment per parent.
+- Payout stale checks now include invoice changes, new payments, refund changes and a recomputed ledger snapshot.
+- Preflight/report scripts:
+  ```bash
+  pnpm db:preflight-payouts
+  pnpm db:report-legacy-commission-expenses
+  ```

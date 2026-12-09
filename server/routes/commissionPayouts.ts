@@ -9,6 +9,7 @@ import {
   commissionPayouts,
   expenses,
   invoices,
+  payments,
   users,
 } from "../db/schema";
 import type { AppEnv } from "../auth";
@@ -81,8 +82,40 @@ async function payoutDetail(id: string) {
   };
 }
 
+async function ledgerSnapshotChanged(payout: { id: string; period: string; basis: "invoice" | "collected"; adjustmentOfId: string | null }) {
+  if (payout.adjustmentOfId) return false;
+  const db = getDb();
+  const { rows } = await commissionRowsForMonth(db, payout.period, payout.basis);
+  const entries = await db
+    .select({
+      invoiceId: commissionEntries.invoiceId,
+      beneficiaryName: commissionEntries.beneficiaryName,
+      role: commissionEntries.role,
+      commissionCents: commissionEntries.commissionCents,
+      reversalCents: commissionEntries.reversalCents,
+      netCommissionCents: commissionEntries.netCommissionCents,
+    })
+    .from(commissionEntries)
+    .where(eq(commissionEntries.payoutId, payout.id));
+  if (rows.length !== entries.length) return true;
+  const key = (row: { invoiceId: string; beneficiaryName: string; role: string }) =>
+    `${row.invoiceId}|${row.beneficiaryName}|${row.role}`;
+  const current = new Map(rows.map((row) => [key(row), row]));
+  for (const entry of entries) {
+    const row = current.get(key(entry));
+    if (!row) return true;
+    if (
+      row.commissionCents !== entry.commissionCents ||
+      row.reversalCents !== entry.reversalCents ||
+      row.netCommissionCents !== entry.netCommissionCents
+    ) return true;
+  }
+  return false;
+}
+
 async function refundsChangedSince(payoutId: string, createdAt: Date) {
-  const [row] = await getDb()
+  const db = getDb();
+  const [refund] = await db
     .select({ id: cancellationCases.id })
     .from(cancellationCases)
     .innerJoin(commissionEntries, eq(commissionEntries.invoiceId, cancellationCases.invoiceId))
@@ -91,7 +124,28 @@ async function refundsChangedSince(payoutId: string, createdAt: Date) {
       sql`${cancellationCases.updatedAt} > ${createdAt.toISOString()}::timestamptz`,
     ))
     .limit(1);
-  return Boolean(row);
+  if (refund) return true;
+  const [invoiceChange] = await db
+    .select({ id: invoices.id })
+    .from(invoices)
+    .innerJoin(commissionEntries, eq(commissionEntries.invoiceId, invoices.id))
+    .where(and(
+      eq(commissionEntries.payoutId, payoutId),
+      sql`${invoices.updatedAt} > ${createdAt.toISOString()}::timestamptz`,
+    ))
+    .limit(1);
+  if (invoiceChange) return true;
+  const [paymentChange] = await db
+    .select({ id: payments.id })
+    .from(payments)
+    .innerJoin(commissionEntries, eq(commissionEntries.invoiceId, payments.invoiceId))
+    .where(and(
+      eq(commissionEntries.payoutId, payoutId),
+      inArray(payments.status, ["valid", "pending"]),
+      sql`${payments.createdAt} > ${createdAt.toISOString()}::timestamptz`,
+    ))
+    .limit(1);
+  return Boolean(paymentChange);
 }
 
 export const commissionPayoutsRoute = new Hono<AppEnv>();
@@ -163,6 +217,7 @@ commissionPayoutsRoute.post(
           reversal: summary.reversal + row.reversalCents,
           net: summary.net + row.netCommissionCents,
         }), { commission: 0, reversal: 0, net: 0 });
+        if (totals.net < 0) throw new Error("NEGATIVE_COMMISSION");
         const [created] = await tx
           .insert(commissionPayouts)
           .values({
@@ -208,6 +263,9 @@ commissionPayoutsRoute.post(
       if (caught instanceof Error && caught.message === "NO_COMMISSION") {
         return c.json(error("NO_COMMISSION", "此月份沒有可計算佣金。"), 422);
       }
+      if (caught instanceof Error && caught.message === "NEGATIVE_COMMISSION") {
+        return c.json(error("NEGATIVE_COMMISSION", "佣金淨額為負數，請先處理退款或建立調整。"), 422);
+      }
       if ((caught as { code?: string }).code === "23505") {
         return c.json(error("PAYOUT_EXISTS", "此月份及基準已有佣金批次。"), 409);
       }
@@ -230,10 +288,10 @@ commissionPayoutsRoute.post(
         if (parent.adjustmentOfId) throw new Error("ADJUSTMENT_OF_ADJUSTMENT");
         const [existingAdjustment] = await tx.select({ id: commissionPayouts.id }).from(commissionPayouts).where(and(
           eq(commissionPayouts.adjustmentOfId, parent.id),
-          inArray(commissionPayouts.status, ["draft", "approved", "paid"]),
+          inArray(commissionPayouts.status, ["draft", "approved"]),
         )).limit(1);
         if (existingAdjustment) throw new Error("ADJUSTMENT_EXISTS");
-        const { rows } = await commissionRowsForMonth(tx as never, parent.period, parent.basis);
+        const { rows, dataQualityWarning } = await commissionRowsForMonth(tx as never, parent.period, parent.basis);
         const parentEntries = await tx.select().from(commissionEntries).where(eq(commissionEntries.payoutId, parent.id));
         const deltas = buildCommissionAdjustmentRows(parentEntries, rows);
         if (deltas.length === 0) throw new Error("NO_ADJUSTMENT");
@@ -271,9 +329,12 @@ commissionPayoutsRoute.post(
           after: { parentPayoutId: parent.id, ...totals, entryCount: deltas.length },
           requestId: c.get("requestId"),
         });
-        return created;
+        return { created, dataQualityWarning };
       });
-      return c.json(await payoutDetail(result.id), 201);
+      return c.json({
+        ...(await payoutDetail(result.created.id)),
+        ...(result.dataQualityWarning ? { dataQualityWarning: "部分 reversal 格式不完整，調整可能不完整。" } : {}),
+      }, 201);
     } catch (caught) {
       const message = caught instanceof Error ? caught.message : "";
       if (message === "NOT_FOUND") return c.json(error("NOT_FOUND", "找不到佣金批次。"), 404);
@@ -296,8 +357,8 @@ commissionPayoutsRoute.post(
       const [payout] = await tx.select().from(commissionPayouts).where(eq(commissionPayouts.id, id)).for("update");
       if (!payout) return { status: 404, body: error("NOT_FOUND", "找不到佣金批次。") };
       if (payout.status !== "draft") return { status: 409, body: error("INVALID_STATUS", "只有 draft 批次可以批核。") };
-      if (await refundsChangedSince(id, payout.createdAt)) {
-        return { status: 409, body: error("PAYOUT_STALE", "批次建立後有退款更新，請重新建立批次。") };
+      if (await refundsChangedSince(id, payout.createdAt) || await ledgerSnapshotChanged(payout)) {
+        return { status: 409, body: error("PAYOUT_STALE", "批次建立後有退款、Invoice 或付款更新，請重新建立批次。") };
       }
       const [updated] = await tx.update(commissionPayouts).set({
         status: "approved",
@@ -331,8 +392,8 @@ commissionPayoutsRoute.post(
       const [payout] = await tx.select().from(commissionPayouts).where(eq(commissionPayouts.id, id)).for("update");
       if (!payout) return { status: 404, body: error("NOT_FOUND", "找不到佣金批次。") };
       if (payout.status !== "approved") return { status: 409, body: error("INVALID_STATUS", "只有已批核批次可以標記已付款。") };
-      if (await refundsChangedSince(id, payout.createdAt)) {
-        return { status: 409, body: error("PAYOUT_STALE", "批次建立後有退款更新，請重新建立批次。") };
+      if (await refundsChangedSince(id, payout.createdAt) || await ledgerSnapshotChanged(payout)) {
+        return { status: 409, body: error("PAYOUT_STALE", "批次建立後有退款、Invoice 或付款更新，請重新建立批次。") };
       }
       const [updated] = await tx.update(commissionPayouts).set({
         status: "paid",
@@ -340,7 +401,7 @@ commissionPayoutsRoute.post(
         updatedAt: new Date(),
       }).where(eq(commissionPayouts.id, id)).returning();
       await tx.update(commissionEntries).set({ status: "paid", updatedAt: new Date() }).where(eq(commissionEntries.payoutId, id));
-      if (payout.totalNetCents > 0) {
+      if (payout.totalNetCents !== 0) {
         await tx.insert(expenses).values({
           category: "commission",
           amountCents: payout.totalNetCents,

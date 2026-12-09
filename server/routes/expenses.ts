@@ -87,18 +87,35 @@ async function listPayload(c: any) {
     .offset((page - 1) * pageSize);
   const [totals] = await db.select({
     total: sql<number>`count(*)::int`,
-    totalCents: sql<number>`coalesce(sum(${expenses.amountCents}), 0)::int`,
+    totalCents: sql<number>`coalesce(sum(${expenses.amountCents}), 0)::bigint`,
   }).from(expenses).where(where);
   const categoryRows = await db.select({
     category: expenses.category,
     count: sql<number>`count(*)::int`,
-    amountCents: sql<number>`coalesce(sum(${expenses.amountCents}), 0)::int`,
+    amountCents: sql<number>`coalesce(sum(${expenses.amountCents}), 0)::bigint`,
   }).from(expenses).where(where).groupBy(expenses.category);
+  const [legacyManualCommission] = await db.select({
+    count: sql<number>`count(*)::int`,
+  }).from(expenses).where(and(
+    eq(expenses.category, "commission"),
+    isNull(expenses.commissionPayoutId),
+    isNull(expenses.voidedAt),
+  ));
   const byCategory = Object.keys(categoryNames).map((key) => {
     const row = categoryRows.find((item) => item.category === key);
     return { category: key, label: categoryNames[key as keyof typeof categoryNames], count: Number(row?.count ?? 0), amountCents: Number(row?.amountCents ?? 0) };
   });
-  return { from, to, page, pageSize, total: Number(totals?.total ?? 0), totalCents: Number(totals?.totalCents ?? 0), byCategory, rows };
+  return {
+    from,
+    to,
+    page,
+    pageSize,
+    total: Number(totals?.total ?? 0),
+    totalCents: Number(totals?.totalCents ?? 0),
+    legacyManualCommissionCount: Number(legacyManualCommission?.count ?? 0),
+    byCategory,
+    rows,
+  };
 }
 
 export const expensesRoute = new Hono<AppEnv>();
@@ -107,7 +124,12 @@ expensesRoute.get("/", requireAuth, requireCapability("report.read"), async (c) 
   try {
     return c.json(await listPayload(c));
   } catch (e) {
-    return c.json(error("VALIDATION_ERROR", e instanceof Error && e.message === "INVALID_PAGE" ? "page/pageSize 不正確。" : "日期或類別不正確。"), 400);
+    const code = e instanceof Error ? e.message : "";
+    if (code === "INVALID_PAGE") return c.json(error("VALIDATION_ERROR", "page/pageSize 不正確。"), 400);
+    if (code === "INVALID_RANGE" || code === "INVALID_CATEGORY") {
+      return c.json(error("VALIDATION_ERROR", "日期或類別不正確。"), 400);
+    }
+    throw e;
   }
 });
 
@@ -154,7 +176,18 @@ expensesRoute.post("/", requireAuth, requireCapability("expense.manage"), async 
         action: "expense_created",
         entityType: "expense",
         entityId: row.id,
-        after: { category: row.category, amountCents: row.amountCents, paidAt: row.paidAt, method: row.method, workOrderId: row.workOrderId },
+        after: {
+          category: row.category,
+          amountCents: row.amountCents,
+          paidAt: row.paidAt,
+          method: row.method,
+          workOrderId: row.workOrderId,
+          contractorId: row.contractorId,
+          supplierId: row.supplierId,
+          reference: row.reference,
+          notes: row.notes,
+          commissionPayoutId: row.commissionPayoutId,
+        },
         requestId: c.get("requestId"),
       });
       return row;
@@ -188,7 +221,17 @@ expensesRoute.delete("/:id", requireAuth, requireCapability("expense.manage"), a
       action: "expense_voided",
       entityType: "expense",
       entityId: existing.id,
-      before: { category: existing.category, amountCents: existing.amountCents, paidAt: existing.paidAt, method: existing.method, reference: existing.reference },
+      before: {
+        category: existing.category,
+        amountCents: existing.amountCents,
+        paidAt: existing.paidAt,
+        method: existing.method,
+        reference: existing.reference,
+        contractorId: existing.contractorId,
+        supplierId: existing.supplierId,
+        notes: existing.notes,
+        commissionPayoutId: existing.commissionPayoutId,
+      },
       requestId: c.get("requestId"),
     });
     return voided;

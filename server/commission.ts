@@ -24,17 +24,18 @@ export function commissionShares(
   headName: string | null,
 ) {
   const rates = commissionRates(invoice);
-  const shares: Array<{ actorName: string; amountCents: number }> = [];
-  const add = (name: string | null, rate: number) => {
+  const shares: Array<{ actorName: string; role: "sales" | "supervisor" | "head"; amountCents: number }> = [];
+  const add = (name: string | null, rate: number, role: "sales" | "supervisor" | "head") => {
     if (!name?.trim() || rate <= 0) return;
     shares.push({
       actorName: name.trim(),
+      role,
       amountCents: Math.round(invoice.totalCents * rate),
     });
   };
-  add(invoice.salesName, rates.sales);
-  add(invoice.supervisorName, rates.supervisor);
-  if (rates.head > 0) add(headName, rates.head);
+  add(invoice.salesName, rates.sales, "sales");
+  add(invoice.supervisorName, rates.supervisor, "supervisor");
+  if (rates.head > 0) add(headName, rates.head, "head");
   return shares;
 }
 

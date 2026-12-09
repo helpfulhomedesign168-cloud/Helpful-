@@ -314,6 +314,7 @@ cancellationsRoute.post(
       ).map((share) => ({
         actorId: null,
         actorName: share.actorName,
+        role: share.role,
         amountCents: share.amountCents,
       }));
       await tx.update(cancellationCases).set({ status: "completed", commissionReversals: shares, completedAt: new Date(), completedBy: c.get("user").id, updatedAt: new Date() }).where(eq(cancellationCases.id, item.id));

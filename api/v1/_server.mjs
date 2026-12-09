@@ -39081,16 +39081,17 @@ function commissionRates(invoice) {
 function commissionShares(invoice, headName) {
   const rates = commissionRates(invoice);
   const shares = [];
-  const add = (name, rate) => {
+  const add = (name, rate, role) => {
     if (!name?.trim() || rate <= 0) return;
     shares.push({
       actorName: name.trim(),
+      role,
       amountCents: Math.round(invoice.totalCents * rate)
     });
   };
-  add(invoice.salesName, rates.sales);
-  add(invoice.supervisorName, rates.supervisor);
-  if (rates.head > 0) add(headName, rates.head);
+  add(invoice.salesName, rates.sales, "sales");
+  add(invoice.supervisorName, rates.supervisor, "supervisor");
+  if (rates.head > 0) add(headName, rates.head, "head");
   return shares;
 }
 function commissionTotalCents(invoice, headName) {
@@ -39474,7 +39475,10 @@ reportsRoute.get(
         { role: "head", name: rates.head > 0 ? head?.name ?? null : null, rate: rates.head }
       ].filter((item) => Boolean(item.name?.trim()) && item.rate > 0).map((item) => {
         const commissionCents = Math.round(baseCents * item.rate);
-        const reversalCents = basis === "collected" ? 0 : reversalMap.get(item.name.trim()) ?? 0;
+        const name = item.name.trim();
+        const exactReversal = reversalMap.get(`${item.role}|${name}`) ?? 0;
+        const legacyReversal = item.role === "sales" ? reversalMap.get(`legacy|${name}`) ?? 0 : 0;
+        const reversalCents = basis === "collected" ? 0 : exactReversal + legacyReversal;
         return {
           invoiceId: invoice.id,
           invoiceNumber: invoice.number,
@@ -39548,15 +39552,20 @@ reportsRoute.get(
       }, 0);
       commissionReversalByInvoice.set(row.invoiceId, total);
     }
-    const [cashExpenseTotal] = await db.select({ total: sql`coalesce(sum(${expenses.amountCents}), 0)::int` }).from(expenses).where(and(isNull(expenses.voidedAt), sql`to_char(${expenses.paidAt}, 'YYYY-MM') = ${month}`));
+    const [cashExpenseTotal] = await db.select({ total: sql`coalesce(sum(${expenses.amountCents}), 0)::bigint` }).from(expenses).where(and(isNull(expenses.voidedAt), sql`to_char(${expenses.paidAt}, 'YYYY-MM') = ${month}`));
     const cashExpensesCents = Number(cashExpenseTotal?.total ?? 0);
     const orderRows = await db.select({ id: workOrders.id, invoiceId: workOrders.invoiceId, number: workOrders.number, status: workOrders.status }).from(workOrders);
-    const assignmentRows = await db.select({ workOrderId: workOrderAssignments.workOrderId, feeCents: workOrderAssignments.feeCents }).from(workOrderAssignments);
+    const assignmentRows = await db.select({
+      workOrderId: workOrderAssignments.workOrderId,
+      feeCents: workOrderAssignments.feeCents,
+      materialDeductionAmountCents: workOrderAssignments.materialDeductionAmountCents
+    }).from(workOrderAssignments);
     const extraRows = await db.select({ workOrderId: workOrderExtraWorks.workOrderId, priceCents: workOrderExtraWorks.priceCents }).from(workOrderExtraWorks);
     const orderByInvoice = new Map(orderRows.map((order2) => [order2.invoiceId, order2]));
     const expenseByOrder = /* @__PURE__ */ new Map();
     for (const assignment of assignmentRows) {
-      expenseByOrder.set(assignment.workOrderId, (expenseByOrder.get(assignment.workOrderId) ?? 0) + assignment.feeCents);
+      const netFeeCents = Math.max(0, assignment.feeCents - assignment.materialDeductionAmountCents);
+      expenseByOrder.set(assignment.workOrderId, (expenseByOrder.get(assignment.workOrderId) ?? 0) + netFeeCents);
     }
     for (const extra of extraRows) {
       expenseByOrder.set(extra.workOrderId, (expenseByOrder.get(extra.workOrderId) ?? 0) + extra.priceCents);
@@ -39649,7 +39658,8 @@ reportsRoute.get(
     const commissionReversalsCents = sum("commissionReversalCents");
     const netCommissionsCents = sum("netCommissionCents");
     const accruedTotalExpensesCents = expensesCents + netCommissionsCents;
-    const expenseVarianceCents = accruedTotalExpensesCents - cashExpensesCents;
+    const accrualNetProfitCents = netTurnoverCents - expensesCents - netCommissionsCents;
+    const cashNetProfitCents = netCollectedTotalCents - cashExpensesCents;
     const dataQualityWarnings = [];
     if (jobs.some((job) => job.refundedCents > job.collectedCents)) {
       dataQualityWarnings.push("\u6709\u9000\u6B3E\u91D1\u984D\u9AD8\u65BC\u5DF2\u6536\u91D1\u984D\u7684\u8CC7\u6599\uFF0C\u6DE8\u6536\u6B3E\u5DF2\u4EE5 0 \u70BA\u4E0B\u9650\u3002");
@@ -39686,12 +39696,13 @@ reportsRoute.get(
       expensesCents,
       cashExpensesCents,
       accruedTotalExpensesCents,
-      expenseVarianceCents,
       grossProfitCents: netTurnoverCents - expensesCents,
       commissionsCents,
       commissionReversalsCents,
       netCommissionsCents,
-      netProfitCents: netTurnoverCents - expensesCents - netCommissionsCents,
+      accrualNetProfitCents,
+      cashNetProfitCents,
+      netProfitCents: cashNetProfitCents,
       dataQualityWarnings,
       jobCount: jobs.length,
       completedJobs: jobs.filter((job) => job.completed).length,
@@ -39727,12 +39738,14 @@ async function commissionRowsForMonth(db, month, basis) {
     const map2 = /* @__PURE__ */ new Map();
     for (const item of normalizeCommissionReversals(row.commissionReversals)) {
       const name = typeof item.actorName === "string" ? item.actorName.trim() : "";
+      const role = typeof item.role === "string" ? item.role : null;
       const amount = typeof item.amountCents === "number" ? item.amountCents : typeof item.amount === "number" ? Math.round(item.amount * 100) : NaN;
       if (!name || !Number.isFinite(amount)) {
         dataQualityWarning = true;
         continue;
       }
-      map2.set(name, (map2.get(name) ?? 0) + amount);
+      const key2 = role ? `${role}|${name}` : `legacy|${name}`;
+      map2.set(key2, (map2.get(key2) ?? 0) + amount);
     }
     reversalsByInvoice.set(row.invoiceId, map2);
   }
@@ -39749,7 +39762,10 @@ async function commissionRowsForMonth(db, month, basis) {
       { role: "head", name: rates.head > 0 ? head?.name ?? null : null, rate: rates.head }
     ].filter((item) => Boolean(item.name?.trim()) && item.rate > 0).map((item) => {
       const commissionCents = Math.round(baseCents * item.rate);
-      const reversalCents = basis === "collected" ? 0 : reversalMap.get(item.name.trim()) ?? 0;
+      const name = item.name.trim();
+      const exactReversal = reversalMap.get(`${item.role}|${name}`) ?? 0;
+      const legacyReversal = item.role === "sales" ? reversalMap.get(`legacy|${name}`) ?? 0 : 0;
+      const reversalCents = basis === "collected" ? 0 : exactReversal + legacyReversal;
       return {
         invoiceId: invoice.id,
         invoiceNumber: invoice.number,
@@ -39837,12 +39853,46 @@ async function payoutDetail(id) {
     entries
   };
 }
+async function ledgerSnapshotChanged(payout) {
+  if (payout.adjustmentOfId) return false;
+  const db = getDb();
+  const { rows } = await commissionRowsForMonth(db, payout.period, payout.basis);
+  const entries = await db.select({
+    invoiceId: commissionEntries.invoiceId,
+    beneficiaryName: commissionEntries.beneficiaryName,
+    role: commissionEntries.role,
+    commissionCents: commissionEntries.commissionCents,
+    reversalCents: commissionEntries.reversalCents,
+    netCommissionCents: commissionEntries.netCommissionCents
+  }).from(commissionEntries).where(eq(commissionEntries.payoutId, payout.id));
+  if (rows.length !== entries.length) return true;
+  const key2 = (row) => `${row.invoiceId}|${row.beneficiaryName}|${row.role}`;
+  const current = new Map(rows.map((row) => [key2(row), row]));
+  for (const entry of entries) {
+    const row = current.get(key2(entry));
+    if (!row) return true;
+    if (row.commissionCents !== entry.commissionCents || row.reversalCents !== entry.reversalCents || row.netCommissionCents !== entry.netCommissionCents) return true;
+  }
+  return false;
+}
 async function refundsChangedSince(payoutId, createdAt) {
-  const [row] = await getDb().select({ id: cancellationCases.id }).from(cancellationCases).innerJoin(commissionEntries, eq(commissionEntries.invoiceId, cancellationCases.invoiceId)).where(and(
+  const db = getDb();
+  const [refund] = await db.select({ id: cancellationCases.id }).from(cancellationCases).innerJoin(commissionEntries, eq(commissionEntries.invoiceId, cancellationCases.invoiceId)).where(and(
     eq(commissionEntries.payoutId, payoutId),
     sql`${cancellationCases.updatedAt} > ${createdAt.toISOString()}::timestamptz`
   )).limit(1);
-  return Boolean(row);
+  if (refund) return true;
+  const [invoiceChange] = await db.select({ id: invoices.id }).from(invoices).innerJoin(commissionEntries, eq(commissionEntries.invoiceId, invoices.id)).where(and(
+    eq(commissionEntries.payoutId, payoutId),
+    sql`${invoices.updatedAt} > ${createdAt.toISOString()}::timestamptz`
+  )).limit(1);
+  if (invoiceChange) return true;
+  const [paymentChange] = await db.select({ id: payments.id }).from(payments).innerJoin(commissionEntries, eq(commissionEntries.invoiceId, payments.invoiceId)).where(and(
+    eq(commissionEntries.payoutId, payoutId),
+    inArray(payments.status, ["valid", "pending"]),
+    sql`${payments.createdAt} > ${createdAt.toISOString()}::timestamptz`
+  )).limit(1);
+  return Boolean(paymentChange);
 }
 var commissionPayoutsRoute = new Hono3();
 commissionPayoutsRoute.get(
@@ -39901,6 +39951,7 @@ commissionPayoutsRoute.post(
           reversal: summary.reversal + row.reversalCents,
           net: summary.net + row.netCommissionCents
         }), { commission: 0, reversal: 0, net: 0 });
+        if (totals.net < 0) throw new Error("NEGATIVE_COMMISSION");
         const [created] = await tx.insert(commissionPayouts).values({
           period: parsed.data.period,
           basis: parsed.data.basis,
@@ -39943,6 +39994,9 @@ commissionPayoutsRoute.post(
       if (caught instanceof Error && caught.message === "NO_COMMISSION") {
         return c2.json(error67("NO_COMMISSION", "\u6B64\u6708\u4EFD\u6C92\u6709\u53EF\u8A08\u7B97\u4F63\u91D1\u3002"), 422);
       }
+      if (caught instanceof Error && caught.message === "NEGATIVE_COMMISSION") {
+        return c2.json(error67("NEGATIVE_COMMISSION", "\u4F63\u91D1\u6DE8\u984D\u70BA\u8CA0\u6578\uFF0C\u8ACB\u5148\u8655\u7406\u9000\u6B3E\u6216\u5EFA\u7ACB\u8ABF\u6574\u3002"), 422);
+      }
       if (caught.code === "23505") {
         return c2.json(error67("PAYOUT_EXISTS", "\u6B64\u6708\u4EFD\u53CA\u57FA\u6E96\u5DF2\u6709\u4F63\u91D1\u6279\u6B21\u3002"), 409);
       }
@@ -39964,10 +40018,10 @@ commissionPayoutsRoute.post(
         if (parent.adjustmentOfId) throw new Error("ADJUSTMENT_OF_ADJUSTMENT");
         const [existingAdjustment] = await tx.select({ id: commissionPayouts.id }).from(commissionPayouts).where(and(
           eq(commissionPayouts.adjustmentOfId, parent.id),
-          inArray(commissionPayouts.status, ["draft", "approved", "paid"])
+          inArray(commissionPayouts.status, ["draft", "approved"])
         )).limit(1);
         if (existingAdjustment) throw new Error("ADJUSTMENT_EXISTS");
-        const { rows } = await commissionRowsForMonth(tx, parent.period, parent.basis);
+        const { rows, dataQualityWarning } = await commissionRowsForMonth(tx, parent.period, parent.basis);
         const parentEntries = await tx.select().from(commissionEntries).where(eq(commissionEntries.payoutId, parent.id));
         const deltas = buildCommissionAdjustmentRows(parentEntries, rows);
         if (deltas.length === 0) throw new Error("NO_ADJUSTMENT");
@@ -40005,9 +40059,12 @@ commissionPayoutsRoute.post(
           after: { parentPayoutId: parent.id, ...totals, entryCount: deltas.length },
           requestId: c2.get("requestId")
         });
-        return created;
+        return { created, dataQualityWarning };
       });
-      return c2.json(await payoutDetail(result.id), 201);
+      return c2.json({
+        ...await payoutDetail(result.created.id),
+        ...result.dataQualityWarning ? { dataQualityWarning: "\u90E8\u5206 reversal \u683C\u5F0F\u4E0D\u5B8C\u6574\uFF0C\u8ABF\u6574\u53EF\u80FD\u4E0D\u5B8C\u6574\u3002" } : {}
+      }, 201);
     } catch (caught) {
       const message2 = caught instanceof Error ? caught.message : "";
       if (message2 === "NOT_FOUND") return c2.json(error67("NOT_FOUND", "\u627E\u4E0D\u5230\u4F63\u91D1\u6279\u6B21\u3002"), 404);
@@ -40029,8 +40086,8 @@ commissionPayoutsRoute.post(
       const [payout] = await tx.select().from(commissionPayouts).where(eq(commissionPayouts.id, id)).for("update");
       if (!payout) return { status: 404, body: error67("NOT_FOUND", "\u627E\u4E0D\u5230\u4F63\u91D1\u6279\u6B21\u3002") };
       if (payout.status !== "draft") return { status: 409, body: error67("INVALID_STATUS", "\u53EA\u6709 draft \u6279\u6B21\u53EF\u4EE5\u6279\u6838\u3002") };
-      if (await refundsChangedSince(id, payout.createdAt)) {
-        return { status: 409, body: error67("PAYOUT_STALE", "\u6279\u6B21\u5EFA\u7ACB\u5F8C\u6709\u9000\u6B3E\u66F4\u65B0\uFF0C\u8ACB\u91CD\u65B0\u5EFA\u7ACB\u6279\u6B21\u3002") };
+      if (await refundsChangedSince(id, payout.createdAt) || await ledgerSnapshotChanged(payout)) {
+        return { status: 409, body: error67("PAYOUT_STALE", "\u6279\u6B21\u5EFA\u7ACB\u5F8C\u6709\u9000\u6B3E\u3001Invoice \u6216\u4ED8\u6B3E\u66F4\u65B0\uFF0C\u8ACB\u91CD\u65B0\u5EFA\u7ACB\u6279\u6B21\u3002") };
       }
       const [updated] = await tx.update(commissionPayouts).set({
         status: "approved",
@@ -40063,8 +40120,8 @@ commissionPayoutsRoute.post(
       const [payout] = await tx.select().from(commissionPayouts).where(eq(commissionPayouts.id, id)).for("update");
       if (!payout) return { status: 404, body: error67("NOT_FOUND", "\u627E\u4E0D\u5230\u4F63\u91D1\u6279\u6B21\u3002") };
       if (payout.status !== "approved") return { status: 409, body: error67("INVALID_STATUS", "\u53EA\u6709\u5DF2\u6279\u6838\u6279\u6B21\u53EF\u4EE5\u6A19\u8A18\u5DF2\u4ED8\u6B3E\u3002") };
-      if (await refundsChangedSince(id, payout.createdAt)) {
-        return { status: 409, body: error67("PAYOUT_STALE", "\u6279\u6B21\u5EFA\u7ACB\u5F8C\u6709\u9000\u6B3E\u66F4\u65B0\uFF0C\u8ACB\u91CD\u65B0\u5EFA\u7ACB\u6279\u6B21\u3002") };
+      if (await refundsChangedSince(id, payout.createdAt) || await ledgerSnapshotChanged(payout)) {
+        return { status: 409, body: error67("PAYOUT_STALE", "\u6279\u6B21\u5EFA\u7ACB\u5F8C\u6709\u9000\u6B3E\u3001Invoice \u6216\u4ED8\u6B3E\u66F4\u65B0\uFF0C\u8ACB\u91CD\u65B0\u5EFA\u7ACB\u6279\u6B21\u3002") };
       }
       const [updated] = await tx.update(commissionPayouts).set({
         status: "paid",
@@ -40072,7 +40129,7 @@ commissionPayoutsRoute.post(
         updatedAt: /* @__PURE__ */ new Date()
       }).where(eq(commissionPayouts.id, id)).returning();
       await tx.update(commissionEntries).set({ status: "paid", updatedAt: /* @__PURE__ */ new Date() }).where(eq(commissionEntries.payoutId, id));
-      if (payout.totalNetCents > 0) {
+      if (payout.totalNetCents !== 0) {
         await tx.insert(expenses).values({
           category: "commission",
           amountCents: payout.totalNetCents,
@@ -40183,25 +40240,47 @@ async function listPayload(c2) {
   }).from(expenses).leftJoin(workOrders, eq(expenses.workOrderId, workOrders.id)).leftJoin(invoices, eq(workOrders.invoiceId, invoices.id)).leftJoin(customers, eq(invoices.customerId, customers.id)).leftJoin(contractors, eq(expenses.contractorId, contractors.id)).leftJoin(suppliers, eq(expenses.supplierId, suppliers.id)).innerJoin(users, eq(expenses.createdBy, users.id)).where(where).orderBy(desc(expenses.paidAt), desc(expenses.createdAt)).limit(pageSize).offset((page - 1) * pageSize);
   const [totals] = await db.select({
     total: sql`count(*)::int`,
-    totalCents: sql`coalesce(sum(${expenses.amountCents}), 0)::int`
+    totalCents: sql`coalesce(sum(${expenses.amountCents}), 0)::bigint`
   }).from(expenses).where(where);
   const categoryRows = await db.select({
     category: expenses.category,
     count: sql`count(*)::int`,
-    amountCents: sql`coalesce(sum(${expenses.amountCents}), 0)::int`
+    amountCents: sql`coalesce(sum(${expenses.amountCents}), 0)::bigint`
   }).from(expenses).where(where).groupBy(expenses.category);
+  const [legacyManualCommission] = await db.select({
+    count: sql`count(*)::int`
+  }).from(expenses).where(and(
+    eq(expenses.category, "commission"),
+    isNull(expenses.commissionPayoutId),
+    isNull(expenses.voidedAt)
+  ));
   const byCategory = Object.keys(categoryNames).map((key2) => {
     const row = categoryRows.find((item) => item.category === key2);
     return { category: key2, label: categoryNames[key2], count: Number(row?.count ?? 0), amountCents: Number(row?.amountCents ?? 0) };
   });
-  return { from, to, page, pageSize, total: Number(totals?.total ?? 0), totalCents: Number(totals?.totalCents ?? 0), byCategory, rows };
+  return {
+    from,
+    to,
+    page,
+    pageSize,
+    total: Number(totals?.total ?? 0),
+    totalCents: Number(totals?.totalCents ?? 0),
+    legacyManualCommissionCount: Number(legacyManualCommission?.count ?? 0),
+    byCategory,
+    rows
+  };
 }
 var expensesRoute = new Hono3();
 expensesRoute.get("/", requireAuth, requireCapability("report.read"), async (c2) => {
   try {
     return c2.json(await listPayload(c2));
   } catch (e) {
-    return c2.json(error68("VALIDATION_ERROR", e instanceof Error && e.message === "INVALID_PAGE" ? "page/pageSize \u4E0D\u6B63\u78BA\u3002" : "\u65E5\u671F\u6216\u985E\u5225\u4E0D\u6B63\u78BA\u3002"), 400);
+    const code = e instanceof Error ? e.message : "";
+    if (code === "INVALID_PAGE") return c2.json(error68("VALIDATION_ERROR", "page/pageSize \u4E0D\u6B63\u78BA\u3002"), 400);
+    if (code === "INVALID_RANGE" || code === "INVALID_CATEGORY") {
+      return c2.json(error68("VALIDATION_ERROR", "\u65E5\u671F\u6216\u985E\u5225\u4E0D\u6B63\u78BA\u3002"), 400);
+    }
+    throw e;
   }
 });
 expensesRoute.post("/", requireAuth, requireCapability("expense.manage"), async (c2) => {
@@ -40247,7 +40326,18 @@ expensesRoute.post("/", requireAuth, requireCapability("expense.manage"), async 
         action: "expense_created",
         entityType: "expense",
         entityId: row.id,
-        after: { category: row.category, amountCents: row.amountCents, paidAt: row.paidAt, method: row.method, workOrderId: row.workOrderId },
+        after: {
+          category: row.category,
+          amountCents: row.amountCents,
+          paidAt: row.paidAt,
+          method: row.method,
+          workOrderId: row.workOrderId,
+          contractorId: row.contractorId,
+          supplierId: row.supplierId,
+          reference: row.reference,
+          notes: row.notes,
+          commissionPayoutId: row.commissionPayoutId
+        },
         requestId: c2.get("requestId")
       });
       return row;
@@ -40280,7 +40370,17 @@ expensesRoute.delete("/:id", requireAuth, requireCapability("expense.manage"), a
       action: "expense_voided",
       entityType: "expense",
       entityId: existing.id,
-      before: { category: existing.category, amountCents: existing.amountCents, paidAt: existing.paidAt, method: existing.method, reference: existing.reference },
+      before: {
+        category: existing.category,
+        amountCents: existing.amountCents,
+        paidAt: existing.paidAt,
+        method: existing.method,
+        reference: existing.reference,
+        contractorId: existing.contractorId,
+        supplierId: existing.supplierId,
+        notes: existing.notes,
+        commissionPayoutId: existing.commissionPayoutId
+      },
       requestId: c2.get("requestId")
     });
     return voided;
@@ -40657,6 +40757,7 @@ cancellationsRoute.post(
       ).map((share) => ({
         actorId: null,
         actorName: share.actorName,
+        role: share.role,
         amountCents: share.amountCents
       }));
       await tx.update(cancellationCases).set({ status: "completed", commissionReversals: shares, completedAt: /* @__PURE__ */ new Date(), completedBy: c2.get("user").id, updatedAt: /* @__PURE__ */ new Date() }).where(eq(cancellationCases.id, item.id));

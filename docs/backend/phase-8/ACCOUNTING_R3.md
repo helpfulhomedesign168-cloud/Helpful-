@@ -44,3 +44,10 @@ Capability: `commission.payout` (admin, finance_supervisor). Reads use `report.r
 - It snapshots the difference between current commission and the paid parent entries (including refund reversals) and creates a draft adjustment batch.
 - Adjustment batches use the same approve/pay/cancel workflow; the active period/basis unique index excludes adjustment batches.
 - A positive adjustment paid creates a commission expense; negative/zero adjustments do not create a cash expense.
+
+## Re-check updates
+
+- Multiple paid adjustments are allowed; only draft/approved adjustments block another.
+- Negative adjustments create a negative commission expense when paid, representing recovery; positive adjustments create a positive expense.
+- Role-aware reversals prevent the same person being reversed separately for every role.
+- Stale checks now include invoice updates, new payments, cancellation updates and a recomputed ledger snapshot.

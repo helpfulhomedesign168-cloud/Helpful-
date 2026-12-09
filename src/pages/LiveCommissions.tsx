@@ -82,10 +82,10 @@ export function LiveCommissions() {
               <label className="business-order-field">月份<input type="month" value={month} onChange={(e) => { setMonth(e.target.value); setNotice(""); }} /></label>
               <label className="business-order-field">基準<select value={basis} onChange={(e) => { setBasis(e.target.value as "invoice" | "collected"); setNotice(""); }}><option value="invoice">Invoice（Accrual）</option><option value="collected">Collected（Cash）</option></select></label>
               <div className="commission-payout-action">
-                {active && <Badge strong={active.status === "paid"}>{STATUS_LABELS[active.status]}</Badge>}
+                {active && <Badge strong={active.status === "paid"}>{active.totalNetCents < 0 && active.status === "paid" ? "已收回" : STATUS_LABELS[active.status]}</Badge>}
                 {canManage && !active && <Button variant="primary" onClick={() => void create()} disabled={busy === "create"}>{busy === "create" ? "建立中…" : "建立批次"}</Button>}
                 {canManage && active?.status === "draft" && <Button variant="primary" onClick={() => void action(active.id, "approve")} disabled={busy === "approve"}>批核</Button>}
-                {canManage && active?.status === "approved" && <Button variant="primary" onClick={() => void action(active.id, "paid")} disabled={busy === "paid"}>標記已付款</Button>}
+                {canManage && active?.status === "approved" && <Button variant="primary" onClick={() => void action(active.id, "paid")} disabled={busy === "paid"}>{active.totalNetCents < 0 ? "記錄收回" : "標記已付款"}</Button>}
                 {canManage && active && ["draft", "approved"].includes(active.status) && <Button variant="ghost" onClick={() => void action(active.id, "cancel")} disabled={busy === "cancel"}>取消</Button>}
               </div>
             </div>
@@ -102,8 +102,8 @@ export function LiveCommissions() {
             {payouts.length === 0 ? <Empty title="未有佣金批次" /> : <div className="table-scroll"><table className="report-table">
               <thead><tr><th>月份</th><th>基準</th><th>狀態</th><th className="numeric">Commission</th><th className="numeric">Reversal</th><th className="numeric">Net</th><th className="numeric">項目</th><th /></tr></thead>
               <tbody>{payouts.map((payout) => <tr key={payout.id} className={active?.id === payout.id ? "commission-active-row" : ""}>
-                <td><strong>{payout.period}</strong>{payout.adjustmentOfId ? <small>調整</small> : null}</td><td>{payout.basis === "invoice" ? "Invoice" : "Collected"}</td><td><Badge strong={payout.status === "paid"}>{STATUS_LABELS[payout.status] ?? payout.status}</Badge></td><td className="numeric">{money(payout.totalCommissionCents / 100)}</td><td className="numeric">{money(payout.totalReversalCents / 100)}</td><td className="numeric"><strong>{money(payout.totalNetCents / 100)}</strong></td><td className="numeric">{payout.entryCount}</td>
-                <td>{canManage && payout.status === "paid" && !payout.adjustmentOfId && <Button variant="ghost" onClick={() => void adjust(payout.id)} disabled={busy === "adjust"}>建立調整</Button>}</td>
+                <td><strong>{payout.period}</strong>{payout.adjustmentOfId ? <small>調整</small> : null}</td><td>{payout.basis === "invoice" ? "Invoice" : "Collected"}</td><td><Badge strong={payout.status === "paid"}>{payout.status === "paid" && payout.totalNetCents < 0 ? "已收回" : STATUS_LABELS[payout.status] ?? payout.status}</Badge></td><td className="numeric">{money(payout.totalCommissionCents / 100)}</td><td className="numeric">{money(payout.totalReversalCents / 100)}</td><td className="numeric"><strong>{money(payout.totalNetCents / 100)}</strong></td><td className="numeric">{payout.entryCount}</td>
+                <td>{canManage && payout.status === "paid" && !payout.adjustmentOfId && !payouts.some((candidate) => candidate.adjustmentOfId === payout.id && ["draft", "approved"].includes(candidate.status)) && <Button variant="ghost" onClick={() => void adjust(payout.id)} disabled={busy === "adjust"}>建立調整</Button>}</td>
               </tr>)}</tbody>
             </table></div>}
           </section>

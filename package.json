@@ -17,7 +17,9 @@
     "prod:setup": "tsx server/scripts/setup-production.ts",
     "api:bundle": "esbuild server/app.ts --bundle --platform=node --format=esm --target=node22 --outfile=api/v1/_server.mjs --external:node:*",
     "test:smoke": "playwright test -c playwright.smoke.config.ts",
-    "db:backfill-partial-refunds": "tsx server/scripts/backfillPartialRefunds.ts"
+    "db:backfill-partial-refunds": "tsx server/scripts/backfillPartialRefunds.ts",
+    "db:preflight-payouts": "tsx server/scripts/preflightCommissionPayouts.ts",
+    "db:report-legacy-commission-expenses": "tsx server/scripts/reportLegacyCommissionExpenses.ts"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",

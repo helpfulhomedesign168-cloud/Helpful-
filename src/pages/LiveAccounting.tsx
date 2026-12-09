@@ -9,8 +9,9 @@ type AccountingData = {
   month: string;
   turnoverCents: number; refundedCents: number; netTurnoverCents: number;
   collectedCents: number; netCollectedCents: number; outstandingCents: number;
-  expensesCents: number; cashExpensesCents: number; accruedTotalExpensesCents: number; expenseVarianceCents: number;
-  grossProfitCents: number; commissionsCents: number; commissionReversalsCents: number; netCommissionsCents: number; netProfitCents: number;
+  expensesCents: number; cashExpensesCents: number; accruedTotalExpensesCents: number;
+  grossProfitCents: number; commissionsCents: number; commissionReversalsCents: number; netCommissionsCents: number;
+  accrualNetProfitCents: number; cashNetProfitCents: number; netProfitCents: number;
   dataQualityWarnings?: string[];
   jobCount: number; completedJobs: number;
   jobs: Array<{ invoiceId: string; invoiceNumber: string; orderNumber: string | null; customerName: string; salesName: string; category: string; revenueCents: number; refundedCents: number; netRevenueCents: number; collectedCents: number; netCollectedCents: number; outstandingCents: number; expensesCents: number; grossProfitCents: number; margin: number; commissionReversalCents: number; netCommissionCents: number; completed: boolean }>;
@@ -27,8 +28,9 @@ export function LiveAccountingDashboard() {
   const [trendView, setTrendView] = useState<"list" | "chart">("list");
 
   useEffect(() => {
+    setError("");
     apiRequest<AccountingData>(`/reports/accounting?month=${month}`, accessToken)
-      .then(setData)
+      .then((next) => { setData(next); setError(""); })
       .catch((e) => setError(e instanceof ApiError ? e.message : "未能讀取會計數據。"));
   }, [accessToken, month]);
 
@@ -52,9 +54,9 @@ export function LiveAccountingDashboard() {
             <div className="acct-split"><span>已收款 <b>{money(data.collectedCents / 100)}</b></span><span>應收未收 <b>{money(data.outstandingCents / 100)}</b></span></div>
           </article>
           <article className="acct-metric">
-            <span>扣除佣金後淨利</span>
-            <strong>{money(data.netProfitCents / 100)}</strong>
-            <div className="acct-split"><span>淨利率 <b>{data.netTurnoverCents ? ((data.netProfitCents / data.netTurnoverCents) * 100).toFixed(1) : "0.0"}%</b></span><span>淨佣金 <b>{money(data.netCommissionsCents / 100)}</b></span></div>
+            <span>應計淨利</span>
+            <strong>{money(data.accrualNetProfitCents / 100)}</strong>
+            <div className="acct-split"><span>淨利率 <b>{data.netTurnoverCents ? ((data.accrualNetProfitCents / data.netTurnoverCents) * 100).toFixed(1) : "0.0"}%</b></span><span>淨佣金 <b>{money(data.netCommissionsCents / 100)}</b></span></div>
           </article>
         </section>
 
@@ -76,7 +78,6 @@ export function LiveAccountingDashboard() {
               <div className="acct-row"><span>公司支出（Cash）</span><strong>{money(data.cashExpensesCents / 100)}</strong></div>
               <div className="acct-row"><span>應計 Sales 佣金</span><strong>{money(data.commissionsCents / 100)}</strong></div>
               <div className="acct-row negative"><span>佣金 Reversal</span><strong>−{money(data.commissionReversalsCents / 100)}</strong></div>
-              <div className="acct-row total"><span>應計 vs 現金差額</span><strong>{signedMoney(data.expenseVarianceCents)}</strong></div>
             </div>
           </article>
           <article className="acct-group net">
@@ -84,7 +85,8 @@ export function LiveAccountingDashboard() {
             <div className="acct-rows">
               <div className="acct-row"><span>毛利</span><strong>{money(data.grossProfitCents / 100)}</strong></div>
               <div className="acct-row"><span>淨佣金</span><strong>−{money(data.netCommissionsCents / 100)}</strong></div>
-              <div className="acct-row total"><span>淨利</span><strong>{money(data.netProfitCents / 100)}</strong></div>
+              <div className="acct-row"><span>現金淨利</span><strong>{signedMoney(data.cashNetProfitCents)}</strong></div>
+              <div className="acct-row total"><span>應計淨利</span><strong>{money(data.accrualNetProfitCents / 100)}</strong></div>
             </div>
           </article>
         </section>
@@ -101,15 +103,15 @@ export function LiveAccountingDashboard() {
           {trendView === "list" ? (
             <div className="table-scroll"><table className="report-table"><thead><tr><th>月份</th><th className="numeric">營業額</th><th className="numeric">退款</th><th className="numeric">淨營業額</th><th className="numeric">支出</th><th className="numeric">毛利</th></tr></thead><tbody>{data.months.map((row) => <tr key={row.month}><td>{row.month}</td><td className="numeric">{money(row.turnoverCents / 100)}</td><td className="numeric">{money(row.refundedCents / 100)}</td><td className="numeric">{money(row.netRevenueCents / 100)}</td><td className="numeric">{money(row.expensesCents / 100)}</td><td className="numeric">{money(row.grossProfitCents / 100)}</td></tr>)}</tbody></table></div>
           ) : <TrendChart rows={data.months} />}
-          <div className="accounting-trend-total">毛利率：<strong>{data.turnoverCents > 0 ? (((data.turnoverCents - data.expensesCents) / data.turnoverCents) * 100).toFixed(1) : "0.0"}%</strong></div>
+          <div className="accounting-trend-total">毛利率：<strong>{data.netTurnoverCents > 0 ? ((data.grossProfitCents / data.netTurnoverCents) * 100).toFixed(1) : "0.0"}%</strong></div>
         </section>
-      <section className="list-panel accounting-jobs"><div className="accounting-section-head"><div><h2>營業單</h2><p>只計已安排師傅及額外工程的實際支出；未安排工程支出暫為 HK$0。</p></div></div>
+      <section className="list-panel accounting-jobs"><div className="accounting-section-head"><div><h2>營業單</h2></div></div>
         {data.jobs.length === 0 ? <Empty title="本月未有 Invoice" /> : <div className="table-scroll"><table className="accounting-job-table"><thead><tr><th>Invoice／工程單</th><th>客戶</th><th>Sales</th><th>分類</th><th className="numeric">收入</th><th className="numeric">退款</th><th className="numeric">淨收入</th><th className="numeric">支出</th><th className="numeric">毛利</th><th className="numeric">已收</th><th className="numeric">淨收</th><th>狀態</th></tr></thead><tbody>{data.jobs.map((job) => <tr key={job.invoiceId}><td><button type="button" className="text-button" onClick={() => navigate(`/invoices/${job.invoiceId}`)}><strong>{job.invoiceNumber}</strong><small>{job.orderNumber || "未出工程單"}</small></button></td><td>{job.customerName}</td><td>{job.salesName}</td><td>{job.category}</td><td className="numeric">{money(job.revenueCents / 100)}</td><td className="numeric">{money(job.refundedCents / 100)}</td><td className="numeric">{money(job.netRevenueCents / 100)}</td><td className="numeric">{money(job.expensesCents / 100)}</td><td className="numeric">{money(job.grossProfitCents / 100)}</td><td className="numeric">{money(job.collectedCents / 100)}</td><td className="numeric">{money(job.netCollectedCents / 100)}</td><td><Badge strong={job.completed}>{job.completed ? "已完成工程" : "進行中"}</Badge></td></tr>)}</tbody></table></div>}
       </section>
       <section className="list-panel accounting-sales">
         <div className="accounting-section-head"><div><h2>每個 Sales 應計佣金</h2></div>{data.sales.some((row) => row.missingTeamCount > 0) && <Badge>未設定 Team：{data.sales.reduce((sum, row) => sum + row.missingTeamCount, 0)} 張</Badge>}</div>
         {data.sales.length === 0 ? <Empty title="本月未有 Sales 佣金" /> : (
-          <div className="table-scroll"><table className="accounting-sales-table"><thead><tr><th>Sales</th><th className="numeric">單數</th><th className="numeric">營業額</th><th className="numeric">Sales 佣金</th><th className="numeric">Supervisor 佣金</th><th className="numeric">Head 佣金</th><th className="numeric">Reversal</th><th className="numeric">Net</th></tr></thead><tbody>{data.sales.map((row) => <tr key={row.name}><td><strong>{row.name}</strong></td><td className="numeric">{row.jobCount}</td><td className="numeric">{money(row.revenueCents / 100)}</td><td className="numeric">{money(row.salesCommissionCents / 100)}</td><td className="numeric">{money(row.supervisorCommissionCents / 100)}</td><td className="numeric">{money(row.headCommissionCents / 100)}</td><td className="numeric">{money((row.commissionCents - row.netCommissionCents) / 100)}</td><td className="numeric"><strong>{money(row.netCommissionCents / 100)}</strong></td></tr>)}</tbody><tfoot><tr><td colSpan={3}>佣金合計</td><td className="numeric">{money(data.sales.reduce((sum, row) => sum + row.salesCommissionCents, 0) / 100)}</td><td className="numeric">{money(data.sales.reduce((sum, row) => sum + row.supervisorCommissionCents, 0) / 100)}</td><td className="numeric">{money(data.sales.reduce((sum, row) => sum + row.headCommissionCents, 0) / 100)}</td><td className="numeric">{money(data.commissionReversalsCents / 100)}</td><td className="numeric">{money(data.netCommissionsCents / 100)}</td></tr></tfoot></table></div>
+          <div className="table-scroll"><table className="accounting-sales-table"><thead><tr><th>Sales</th><th className="numeric">單數</th><th className="numeric">營業額</th><th className="numeric">Sales 佣金</th><th className="numeric">Supervisor 佣金</th><th className="numeric">Head 佣金</th><th className="numeric">合計</th></tr></thead><tbody>{data.sales.map((row) => <tr key={row.name}><td><strong>{row.name}</strong></td><td className="numeric">{row.jobCount}</td><td className="numeric">{money(row.revenueCents / 100)}</td><td className="numeric">{money(row.salesCommissionCents / 100)}</td><td className="numeric">{money(row.supervisorCommissionCents / 100)}</td><td className="numeric">{money(row.headCommissionCents / 100)}</td><td className="numeric"><strong>{money(row.commissionCents / 100)}</strong></td></tr>)}</tbody><tfoot><tr><td colSpan={3}>佣金合計</td><td className="numeric">{money(data.sales.reduce((sum, row) => sum + row.salesCommissionCents, 0) / 100)}</td><td className="numeric">{money(data.sales.reduce((sum, row) => sum + row.supervisorCommissionCents, 0) / 100)}</td><td className="numeric">{money(data.sales.reduce((sum, row) => sum + row.headCommissionCents, 0) / 100)}</td><td className="numeric">{money(data.commissionsCents / 100)}</td></tr></tfoot></table></div>
         )}
 
       </section>
@@ -145,7 +147,7 @@ function TrendChart({ rows }: { rows: AccountingData["months"] }) {
           const y = padTop + plotHeight * ratio;
           return <g key={ratio}>
             <line x1={padX} x2={width - padX} y1={y} y2={y} className="chart-grid" />
-            <text x={4} y={y + 4} className="chart-axis">{ratio === 0 ? "0" : `${Math.round((maxValue * (1 - ratio)) / 1_000_000)}萬`}</text>
+            <text x={4} y={y + 4} className="chart-axis">{ratio === 1 ? "0" : `${Math.round((maxValue * (1 - ratio)) / 1_000_000)}萬`}</text>
           </g>;
         })}
         {rows.map((row, index) => <rect key={row.month} x={xFor(index) - barWidth / 2} y={yFor(row.turnoverCents)} width={barWidth} height={padTop + plotHeight - yFor(row.turnoverCents)} rx={2} className="chart-revenue" />)}

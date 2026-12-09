@@ -7,7 +7,7 @@ import { money } from "../domain/types";
 type ExpenseCategory = "contractor_fee" | "commission" | "materials" | "other";
 type ManualCategory = Exclude<ExpenseCategory, "commission">;
 type ExpenseRow = { id: string; category: ExpenseCategory; amountCents: number; paidAt: string; method: string; reference: string | null; notes: string | null; workOrderNumber: string | null; invoiceNumber: string | null; customerName: string | null; contractorName: string | null; supplierName: string | null; commissionPayoutId: string | null; createdByName: string; };
-type ExpenseData = { from: string; to: string; page: number; pageSize: number; total: number; totalCents: number; rows: ExpenseRow[]; byCategory: Array<{ category: ExpenseCategory; label: string; count: number; amountCents: number }> };
+type ExpenseData = { from: string; to: string; page: number; pageSize: number; total: number; totalCents: number; legacyManualCommissionCount: number; rows: ExpenseRow[]; byCategory: Array<{ category: ExpenseCategory; label: string; count: number; amountCents: number }> };
 type WorkOrderOption = { id: string; number: string; invoiceNumber: string; customerName: string };
 type ContractorOption = { id: string; name: string };
 type SupplierOption = { id: string; name: string };
@@ -28,6 +28,7 @@ export function LiveExpenses() {
   const [page, setPage] = useState(1);
   const [error, setError] = useState("");
   const [open, setOpen] = useState(false);
+  const [formKey, setFormKey] = useState(() => crypto.randomUUID());
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({ category: "contractor_fee" as ManualCategory, amount: "", paidAt: today(), method: "transfer", reference: "", workOrderId: "", contractorId: "", supplierId: "", notes: "" });
   const canManage = ["admin", "finance", "finance_supervisor"].includes(user?.role ?? "");
@@ -48,13 +49,18 @@ export function LiveExpenses() {
     apiRequest<SupplierOption[]>("/suppliers", accessToken).then(setSuppliers).catch(() => setSuppliers([]));
   }, [accessToken]);
 
+  function startCreate() {
+    setFormKey(crypto.randomUUID());
+    setOpen(true);
+  }
+
   async function create(event: React.FormEvent) {
     event.preventDefault();
     setSaving(true); setError("");
     try {
       await apiRequest("/expenses", accessToken, {
         method: "POST",
-        headers: { "Idempotency-Key": crypto.randomUUID() },
+        headers: { "Idempotency-Key": formKey },
         body: JSON.stringify({
           category: form.category,
           amountCents: Math.round((Number(form.amount) || 0) * 100),
@@ -68,6 +74,7 @@ export function LiveExpenses() {
         }),
       });
       setOpen(false);
+      setFormKey(crypto.randomUUID());
       setForm({ category: "contractor_fee", amount: "", paidAt: today(), method: "transfer", reference: "", workOrderId: "", contractorId: "", supplierId: "", notes: "" });
       await load();
     } catch (e) { setError(e instanceof ApiError ? e.message : "未能記錄支出。"); }
@@ -84,7 +91,7 @@ export function LiveExpenses() {
 
   return (
     <>
-      <PageHead title="公司支出" actions={canManage ? <Button variant="primary" onClick={() => setOpen(true)}>記錄支出</Button> : undefined} />
+      <PageHead title="公司支出" actions={canManage ? <Button variant="primary" onClick={startCreate}>記錄支出</Button> : undefined} />
       <div className="accounting-kpis">
         {(data?.byCategory ?? []).map((row) => <div className={`accounting-kpi ${row.category === "commission" ? "net" : ""}`} key={row.category}><span>{row.label}</span><strong>{money(row.amountCents / 100)}</strong></div>)}
       </div>
@@ -96,6 +103,7 @@ export function LiveExpenses() {
           <button type="button" className="text-button" onClick={() => setCategory("all")}>總支出 {money((data?.totalCents ?? 0) / 100)}</button>
         </div>
         {error && <p className="commission-flash error">{error}</p>}
+        {(data?.legacyManualCommissionCount ?? 0) > 0 && <p className="commission-flash error">有 {data?.legacyManualCommissionCount} 筆舊上手動佣金支出，需與佣金批次對數後作廢。</p>}
         {data?.rows.length === 0 ? <Empty title="此期間未有支出" /> : <div className="table-scroll"><table className="report-table">
           <thead><tr><th>付款日期</th><th>類別</th><th>關聯</th><th className="numeric">金額</th><th>方式</th><th>參考</th><th>建立人</th><th /></tr></thead>
           <tbody>{(data?.rows ?? []).map((row) => <tr key={row.id}>
@@ -111,7 +119,7 @@ export function LiveExpenses() {
         <form onSubmit={create}>
           <div className="form-grid two">
             <Field label="類別" required><select value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value as ManualCategory })}>{Object.entries(MANUAL_CATEGORY_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></Field>
-            <Field label="金額" required><input type="number" min="0" step="0.01" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} /></Field>
+            <Field label="金額" required><input type="number" min="0.01" step="0.01" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} /></Field>
             <Field label="付款日期" required><input type="date" value={form.paidAt} onChange={(e) => setForm({ ...form, paidAt: e.target.value })} /></Field>
             <Field label="付款方式" required><select value={form.method} onChange={(e) => setForm({ ...form, method: e.target.value })}>{Object.entries(METHOD_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></Field>
             <Field label="工程單"><select value={form.workOrderId} onChange={(e) => setForm({ ...form, workOrderId: e.target.value })}><option value="">不關聯工程單</option>{orders.map((order) => <option key={order.id} value={order.id}>{order.number} · {order.customerName}</option>)}</select></Field>

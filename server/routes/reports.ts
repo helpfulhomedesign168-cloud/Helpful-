@@ -473,7 +473,10 @@ reportsRoute.get(
           .filter((item) => Boolean(item.name?.trim()) && item.rate > 0)
           .map((item) => {
             const commissionCents = Math.round(baseCents * item.rate);
-            const reversalCents = basis === "collected" ? 0 : reversalMap.get(item.name!.trim()) ?? 0;
+            const name = item.name!.trim();
+            const exactReversal = reversalMap.get(`${item.role}|${name}`) ?? 0;
+            const legacyReversal = item.role === "sales" ? reversalMap.get(`legacy|${name}`) ?? 0 : 0;
+            const reversalCents = basis === "collected" ? 0 : exactReversal + legacyReversal;
             return {
               invoiceId: invoice.id,
               invoiceNumber: invoice.number,
@@ -564,7 +567,7 @@ reportsRoute.get(
       commissionReversalByInvoice.set(row.invoiceId, total);
     }
     const [cashExpenseTotal] = await db
-      .select({ total: sql<number>`coalesce(sum(${expenses.amountCents}), 0)::int` })
+      .select({ total: sql<number>`coalesce(sum(${expenses.amountCents}), 0)::bigint` })
       .from(expenses)
       .where(and(isNull(expenses.voidedAt), sql`to_char(${expenses.paidAt}, 'YYYY-MM') = ${month}`));
     const cashExpensesCents = Number(cashExpenseTotal?.total ?? 0);
@@ -572,7 +575,11 @@ reportsRoute.get(
       .select({ id: workOrders.id, invoiceId: workOrders.invoiceId, number: workOrders.number, status: workOrders.status })
       .from(workOrders);
     const assignmentRows = await db
-      .select({ workOrderId: workOrderAssignments.workOrderId, feeCents: workOrderAssignments.feeCents })
+      .select({
+        workOrderId: workOrderAssignments.workOrderId,
+        feeCents: workOrderAssignments.feeCents,
+        materialDeductionAmountCents: workOrderAssignments.materialDeductionAmountCents,
+      })
       .from(workOrderAssignments);
     const extraRows = await db
       .select({ workOrderId: workOrderExtraWorks.workOrderId, priceCents: workOrderExtraWorks.priceCents })
@@ -580,7 +587,8 @@ reportsRoute.get(
     const orderByInvoice = new Map(orderRows.map((order) => [order.invoiceId, order]));
     const expenseByOrder = new Map<string, number>();
     for (const assignment of assignmentRows) {
-      expenseByOrder.set(assignment.workOrderId, (expenseByOrder.get(assignment.workOrderId) ?? 0) + assignment.feeCents);
+      const netFeeCents = Math.max(0, assignment.feeCents - assignment.materialDeductionAmountCents);
+      expenseByOrder.set(assignment.workOrderId, (expenseByOrder.get(assignment.workOrderId) ?? 0) + netFeeCents);
     }
     for (const extra of extraRows) {
       expenseByOrder.set(extra.workOrderId, (expenseByOrder.get(extra.workOrderId) ?? 0) + extra.priceCents);
@@ -683,7 +691,8 @@ reportsRoute.get(
     const commissionReversalsCents = sum("commissionReversalCents");
     const netCommissionsCents = sum("netCommissionCents");
     const accruedTotalExpensesCents = expensesCents + netCommissionsCents;
-    const expenseVarianceCents = accruedTotalExpensesCents - cashExpensesCents;
+    const accrualNetProfitCents = netTurnoverCents - expensesCents - netCommissionsCents;
+    const cashNetProfitCents = netCollectedTotalCents - cashExpensesCents;
     const dataQualityWarnings: string[] = [];
     if (jobs.some((job) => job.refundedCents > job.collectedCents)) {
       dataQualityWarnings.push("有退款金額高於已收金額的資料，淨收款已以 0 為下限。");
@@ -720,12 +729,13 @@ reportsRoute.get(
       expensesCents,
       cashExpensesCents,
       accruedTotalExpensesCents,
-      expenseVarianceCents,
       grossProfitCents: netTurnoverCents - expensesCents,
       commissionsCents,
       commissionReversalsCents,
       netCommissionsCents,
-      netProfitCents: netTurnoverCents - expensesCents - netCommissionsCents,
+      accrualNetProfitCents,
+      cashNetProfitCents,
+      netProfitCents: cashNetProfitCents,
       dataQualityWarnings,
       jobCount: jobs.length,
       completedJobs: jobs.filter((job) => job.completed).length,
