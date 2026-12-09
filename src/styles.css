@@ -6452,6 +6452,19 @@ textarea {
 .accounting-job-table {
   min-width: 1180px;
 }
+.accounting-job-table.accounting-jobs-compact {
+  min-width: 0;
+  width: 100%;
+}
+.accounting-job-table.accounting-jobs-compact th,
+.accounting-job-table.accounting-jobs-compact td {
+  padding-left: 10px;
+  padding-right: 10px;
+}
+.business-order-table {
+  min-width: 0;
+  width: 100%;
+}
 .accounting-job-table td:first-child,
 .accounting-job-table td:nth-child(2),
 .accounting-job-table td:nth-child(3) {
@@ -6626,7 +6639,8 @@ textarea {
   font-size: 16px;
 }
 .business-order-table {
-  min-width: 1220px;
+  min-width: 0;
+  width: 100%;
 }
 .business-order-table td:first-child a {
   color: inherit;

@@ -114,7 +114,7 @@ export function LiveAccountingDashboard() {
         </div>
         {data.jobs.length === 0 ? <Empty title="本月未有 Invoice" /> : (
           <div className="table-scroll">
-            <table className="accounting-job-table">
+            <table className="accounting-job-table accounting-jobs-compact">
               <thead><tr><th>Invoice／工程單</th><th>客戶</th><th>Sales</th><th>分類</th><th className="numeric">收入</th><th className="numeric">支出</th><th className="numeric">毛利</th><th className="numeric">已收款</th><th>狀態</th></tr></thead>
               <tbody>{jobsPager.items.map((job) => <tr key={job.invoiceId}><td><button type="button" className="text-button" onClick={() => navigate(`/invoices/${job.invoiceId}`)}><strong>{job.invoiceNumber}</strong><small>{job.orderNumber || "未出工程單"}</small></button></td><td>{job.customerName}</td><td>{job.salesName}</td><td>{job.category}</td><td className="numeric">{money(job.revenueCents / 100)}</td><td className="numeric">{money(job.expensesCents / 100)}</td><td className="numeric"><strong>{money(job.grossProfitCents / 100)}</strong><small>{job.margin.toFixed(1)}%</small></td><td className="numeric">{money(job.collectedCents / 100)}</td><td><Badge strong={job.completed}>{job.completed ? "已完成工程" : "進行中"}</Badge></td></tr>)}</tbody>
             </table>
