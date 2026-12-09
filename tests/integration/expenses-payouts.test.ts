@@ -50,7 +50,7 @@ describe.skipIf(!testDbUrl)("expenses + commission payouts integration", () => {
     await sql`truncate table commission_entries, commission_payouts, expenses, audit_logs, invoices, customers, users, number_sequences cascade`;
     await sql`
       insert into users (id, email, name, role, active)
-      values (${userId}, 'integration@example.com', 'Integration Finance', 'finance_supervisor', true)
+      values (${userId}, 'integration@example.com', 'Integration Finance', 'admin', true)
     `;
     await sql`
       insert into customers (id, name, phone, created_by)
@@ -158,6 +158,16 @@ describe.skipIf(!testDbUrl)("expenses + commission payouts integration", () => {
     const sales = (await accounting.json() as { sales: Array<{ name: string; salesCommissionCents: number; netCommissionCents: number }> }).sales;
     const milo = sales.find((row) => row.name === "Milo");
     expect(milo?.netCommissionCents).toBe((milo?.salesCommissionCents ?? 0) - 8000);
+    await sql`
+      update cancellation_cases
+      set commission_reversals = ${sql.json([
+        { actorName: "Milo", role: "sales", amountCents: 8000 },
+        { actorName: "", amountCents: 1 },
+      ])}
+      where invoice_id = ${invoiceId}
+    `;
+    const warned = await app.request("/reports/accounting?month=2026-12");
+    expect((await warned.json() as { skippedReversalCount: number }).skippedReversalCount).toBe(1);
     await sql`delete from cancellation_cases where invoice_id = ${invoiceId}`;
   }, 30_000);
 
@@ -374,6 +384,32 @@ describe.skipIf(!testDbUrl)("expenses + commission payouts integration", () => {
       await sql`delete from commission_payouts where period = '2099-04'`;
       await sql`create unique index if not exists commission_payouts_active_period_basis_unique on commission_payouts (period, basis) where status in ('draft','approved','paid') and adjustment_of_id is null`;
     }
+  }, 30_000);
+
+  it("reconciles a legacy commission expense without deleting it", async () => {
+    const payoutId = "00000000-0000-4000-8000-000000000050";
+    await sql`
+      insert into commission_payouts (id, period, basis, status, total_commission_cents, total_reversal_cents, total_net_cents, created_by)
+      values (${payoutId}, '2099-05', 'invoice', 'draft', 1000, 0, 1000, ${userId})
+    `;
+    await sql`
+      insert into expenses (category, amount_cents, paid_at, method, reference, commission_payout_id, created_by)
+      values ('commission', 1000, '2099-05-01', 'transfer', 'AUTO-RECONCILE', ${payoutId}, ${userId}),
+             ('commission', 1000, '2099-05-01', 'transfer', 'LEGACY-RECONCILE', null, ${userId})
+    `;
+    execFileSync(resolve("node_modules/.bin/tsx"), ["server/scripts/reconcileLegacyCommissionExpenses.ts", "--apply"], {
+      cwd: process.cwd(),
+      env: { ...process.env, DATABASE_URL: testDbUrl },
+      stdio: "pipe",
+    });
+    const legacy = await sql`select voided_at, voided_by, void_reason from expenses where reference = 'LEGACY-RECONCILE'`;
+    expect(legacy[0]?.voided_at).not.toBeNull();
+    expect(legacy[0]?.voided_by).toBe(userId);
+    expect(legacy[0]?.void_reason).toContain("Reconciled");
+    const auto = await sql`select count(*)::int as count from expenses where reference = 'AUTO-RECONCILE'`;
+    expect(Number(auto[0]?.count)).toBe(1);
+    await sql`delete from expenses where paid_at = '2099-05-01' and category = 'commission'`;
+    await sql`delete from commission_payouts where id = ${payoutId}`;
   }, 30_000);
 
   it("rejects approval after the invoice changed", async () => {
