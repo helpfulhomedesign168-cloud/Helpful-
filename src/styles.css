@@ -13389,3 +13389,13 @@ textarea::placeholder {
     text-align: left;
   }
 }
+
+
+.commission-active-row {
+  background: #f4f6ef;
+}
+
+
+.commission-history-panel > .accounting-section-head {
+  padding: 18px 20px 0;
+}
