@@ -108,7 +108,6 @@ function DemoAccountingDashboard() {
         </div>
       </div>
 
-      <div className="accounting-overview-grid">
         <section className="list-panel accounting-trend">
           <div className="accounting-section-head">
             <div>
@@ -206,29 +205,6 @@ function DemoAccountingDashboard() {
             </strong>
           </div>
         </section>
-        <section className="list-panel accounting-myob">
-          <div className="accounting-section-head">
-            <div>
-              <h2>MYOB 對接</h2>
-              <p>會計系統整合狀態</p>
-            </div>
-            <Badge>未連接</Badge>
-          </div>
-          <p>{dashboard.myobNote}</p>
-          <div className="myob-mapping">
-            <span>已預留欄位</span>
-            <ul>
-              <li>Invoice 收入</li>
-              <li>工程支出</li>
-              <li>Sales 佣金</li>
-              <li>每月 Turnover</li>
-            </ul>
-          </div>
-          <Button className="full-width" disabled>
-            連接 MYOB（下一步）
-          </Button>
-        </section>
-      </div>
 
       <section className="list-panel accounting-jobs">
         <div className="accounting-section-head">
