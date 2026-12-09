@@ -32,3 +32,9 @@ Examples:
 ## Scope
 
 One annual sequence is shared by every team/sales prefix. Existing `DINV...` invoice numbers are not changed. Missing or unknown sales/supervisor names reject invoice creation with `INVOICE_NUMBERING_ERROR` instead of silently using the old format.
+
+## Preview reservation (option B)
+
+When the direct-invoice clerk reaches the preview step, the API reserves the next number in `invoice_number_reservations`. The preview, print and Excel export show that reserved number immediately. Confirming creation consumes the same reservation; changing date/sales/supervisor releases the old row as an abandoned reservation and reserves a new one.
+
+Abandoned reservations intentionally leave a number gap. There is one invoice clerk, so this is accepted as the tradeoff for printing the real number before confirmation.

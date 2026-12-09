@@ -316,6 +316,7 @@ export function Quotes() {
                   <option value="all">全部 Team</option>
                   <option value="A">Team A</option>
                   <option value="B">Team B</option>
+                  <option value="C">Team C</option>
                 </select>
                 <select
                   aria-label="報價Sales"

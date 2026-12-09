@@ -456,7 +456,7 @@ export function Submissions() {
   const [categoryFilter, setCategoryFilter] = useState<
     "all" | InvoiceCategory
   >("all");
-  const [teamFilter, setTeamFilter] = useState<"all" | "A" | "B">("all");
+  const [teamFilter, setTeamFilter] = useState<"all" | "A" | "B" | "C">("all");
   const [salesFilter, setSalesFilter] = useState("all");
   const [orderFilter, setOrderFilter] = useState<
     "all" | "new" | "additional"
@@ -554,12 +554,13 @@ export function Submissions() {
               aria-label="來源Team"
               value={teamFilter}
               onChange={(e) =>
-                setTeamFilter(e.target.value as "all" | "A" | "B")
+                setTeamFilter(e.target.value as "all" | "A" | "B" | "C")
               }
             >
               <option value="all">全部 Team</option>
               <option value="A">Team A</option>
               <option value="B">Team B</option>
+              <option value="C">Team C</option>
             </select>
             <select
               aria-label="Sales"
@@ -747,7 +748,7 @@ function DemoInvoices() {
   const nav = useNavigate();
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
-  const [teamFilter, setTeamFilter] = useState<"all" | "A" | "B">("all");
+  const [teamFilter, setTeamFilter] = useState<"all" | "A" | "B" | "C">("all");
   const [salesFilter, setSalesFilter] = useState("all");
   const [orderFilter, setOrderFilter] = useState<
     "all" | "new" | "additional"
@@ -883,6 +884,7 @@ function DemoInvoices() {
               <option value="all">全部 Team</option>
               <option value="A">Team A</option>
               <option value="B">Team B</option>
+              <option value="C">Team C</option>
             </select>
             <select
               aria-label="Invoice Sales"

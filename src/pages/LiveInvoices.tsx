@@ -119,7 +119,7 @@ export function LiveInvoices() {
             </select>
             <select aria-label="排序" value={sortOrder} onChange={(e) => setSortOrder(e.target.value as "newest" | "oldest")}><option value="newest">最新至最舊</option><option value="oldest">最舊至最新</option></select>
             <select aria-label="Invoice Sales" value={salesFilter} onChange={(e) => setSalesFilter(e.target.value)}><option value="all">全部 Sales</option>{salesNames.map((name) => <option key={name} value={name}>{name}</option>)}</select>
-            <select aria-label="Invoice Team" value={teamFilter} onChange={(e) => setTeamFilter(e.target.value)}><option value="all">全部 Team</option><option value="A">Team A</option><option value="B">Team B</option></select>
+            <select aria-label="Invoice Team" value={teamFilter} onChange={(e) => setTeamFilter(e.target.value)}><option value="all">全部 Team</option><option value="A">Team A</option><option value="B">Team B</option><option value="C">Team C</option></select>
             <select aria-label="單類" value={orderFilter} onChange={(e) => setOrderFilter(e.target.value as "all" | "new" | "additional")}><option value="all">全部單類</option><option value="new">新訂單</option><option value="additional">後加單</option></select>
           </div>
         </div>
