@@ -7,6 +7,7 @@ import { getDb } from "../db/client";
 import {
   auditLogs,
   cancellationCases,
+  commissionEntries,
   customWorkRequests,
   customers,
   files,
@@ -539,6 +540,8 @@ invoicesRoute.delete(
       if (order) return { status: 409, body: error("INVOICE_HAS_ORDER", "此發票已有工程單，不可刪除。") };
       const [refund] = await tx.select({ id: cancellationCases.id }).from(cancellationCases).where(eq(cancellationCases.invoiceId, id)).limit(1);
       if (refund) return { status: 409, body: error("INVOICE_HAS_REFUND", "此發票已有退款個案，不可刪除。") };
+      const [commission] = await tx.select({ id: commissionEntries.id }).from(commissionEntries).where(eq(commissionEntries.invoiceId, id)).limit(1);
+      if (commission) return { status: 409, body: error("INVOICE_HAS_COMMISSION", "此發票已有佣金批次紀錄，不可刪除。") };
       const [custom] = await tx.select({ id: customWorkRequests.id }).from(customWorkRequests).where(eq(customWorkRequests.invoiceId, id)).limit(1);
       if (custom) return { status: 409, body: error("INVOICE_HAS_CUSTOM_WORK", "此發票有自訂工程申請，不可刪除。") };
       const deletedFiles = await tx

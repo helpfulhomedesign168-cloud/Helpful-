@@ -14,6 +14,7 @@ import {
   uuid,
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 import { ROLES } from "../roles";
 
 export const roleEnum = pgEnum("role", ROLES);
@@ -297,14 +298,21 @@ export const expenses = pgTable(
     reference: text("reference"),
     workOrderId: uuid("work_order_id").references(() => workOrders.id, { onDelete: "set null" }),
     contractorId: uuid("contractor_id").references(() => contractors.id, { onDelete: "set null" }),
+    supplierId: uuid("supplier_id").references(() => suppliers.id, { onDelete: "set null" }),
     commissionPayoutId: uuid("commission_payout_id").references(() => commissionPayouts.id, { onDelete: "set null" }),
     notes: text("notes"),
+    idempotencyKey: text("idempotency_key").unique(),
+    idempotencyHash: text("idempotency_hash"),
+    voidedAt: timestamp("voided_at", { withTimezone: true }),
+    voidedBy: uuid("voided_by").references(() => users.id),
+    voidReason: text("void_reason"),
     createdBy: uuid("created_by").notNull().references(() => users.id),
     ...timestamps,
   },
   (table) => [
     index("expenses_paid_at_idx").on(table.paidAt),
     index("expenses_category_paid_at_idx").on(table.category, table.paidAt),
+    index("expenses_voided_paid_at_idx").on(table.voidedAt, table.paidAt),
     uniqueIndex("expenses_commission_payout_unique").on(table.commissionPayoutId),
   ],
 );
@@ -329,7 +337,12 @@ export const commissionPayouts = pgTable(
     paidAt: timestamp("paid_at", { withTimezone: true }),
     ...timestamps,
   },
-  (table) => [index("commission_payouts_period_basis_idx").on(table.period, table.basis)],
+  (table) => [
+    index("commission_payouts_period_basis_idx").on(table.period, table.basis),
+    uniqueIndex("commission_payouts_active_period_basis_unique")
+      .on(table.period, table.basis)
+      .where(sql`${table.status} in ('draft', 'approved', 'paid')`),
+  ],
 );
 
 export const commissionEntries = pgTable(

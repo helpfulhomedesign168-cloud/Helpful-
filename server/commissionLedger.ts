@@ -90,7 +90,9 @@ export async function commissionRowsForMonth(
         .filter((item) => Boolean(item.name?.trim()) && item.rate > 0)
         .map((item) => {
           const commissionCents = Math.round(baseCents * item.rate);
-          const reversalCents = reversalMap.get(item.name!.trim()) ?? 0;
+          // Collected basis already uses net collected; subtracting the refund
+          // reversal again would double-count the clawback.
+          const reversalCents = basis === "collected" ? 0 : reversalMap.get(item.name!.trim()) ?? 0;
           return {
             invoiceId: invoice.id,
             invoiceNumber: invoice.number,

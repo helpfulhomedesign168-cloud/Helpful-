@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { and, desc, eq, gte, lte, sql } from "drizzle-orm";
+import { and, desc, eq, gte, isNull, lte, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { getDb } from "../db/client";
 import {
@@ -123,7 +123,7 @@ reportsRoute.get(
       .select({ id: workOrders.id, invoiceId: workOrders.invoiceId, number: workOrders.number, status: workOrders.status })
       .from(workOrders);
     const assignmentRows = await db
-      .select({ workOrderId: workOrderAssignments.workOrderId, feeCents: workOrderAssignments.feeCents })
+      .select({ workOrderId: workOrderAssignments.workOrderId, feeCents: workOrderAssignments.feeCents, materialDeductionAmountCents: workOrderAssignments.materialDeductionAmountCents })
       .from(workOrderAssignments);
     const extraRows = await db
       .select({ workOrderId: workOrderExtraWorks.workOrderId, priceCents: workOrderExtraWorks.priceCents })
@@ -131,7 +131,8 @@ reportsRoute.get(
     const orderByInvoice = new Map(orderRows.map((order) => [order.invoiceId, order]));
     const expenseByOrder = new Map<string, number>();
     for (const assignment of assignmentRows) {
-      expenseByOrder.set(assignment.workOrderId, (expenseByOrder.get(assignment.workOrderId) ?? 0) + assignment.feeCents);
+      const netFeeCents = Math.max(0, assignment.feeCents - assignment.materialDeductionAmountCents);
+      expenseByOrder.set(assignment.workOrderId, (expenseByOrder.get(assignment.workOrderId) ?? 0) + netFeeCents);
     }
     for (const extra of extraRows) {
       expenseByOrder.set(extra.workOrderId, (expenseByOrder.get(extra.workOrderId) ?? 0) + extra.priceCents);
@@ -288,7 +289,11 @@ reportsRoute.get(
     const expenseRows = await db
       .select({ amountCents: expenses.amountCents, paidAt: expenses.paidAt, category: expenses.category })
       .from(expenses)
-      .where(and(gte(expenses.paidAt, range.from), lte(expenses.paidAt, range.to)));
+      .where(and(
+        isNull(expenses.voidedAt),
+        gte(expenses.paidAt, range.from),
+        lte(expenses.paidAt, range.to),
+      ));
     const periodMap = new Map<string, { cashInCents: number; refundsOutCents: number; expensesOutCents: number }>();
     const addPeriod = (period: string, field: "cashInCents" | "refundsOutCents" | "expensesOutCents", amount: number) => {
       const row = periodMap.get(period) ?? { cashInCents: 0, refundsOutCents: 0, expensesOutCents: 0 };
@@ -467,7 +472,7 @@ reportsRoute.get(
           .filter((item) => Boolean(item.name?.trim()) && item.rate > 0)
           .map((item) => {
             const commissionCents = Math.round(baseCents * item.rate);
-            const reversalCents = reversalMap.get(item.name!.trim()) ?? 0;
+            const reversalCents = basis === "collected" ? 0 : reversalMap.get(item.name!.trim()) ?? 0;
             return {
               invoiceId: invoice.id,
               invoiceNumber: invoice.number,
@@ -541,6 +546,27 @@ reportsRoute.get(
       .where(eq(cancellationCases.status, "completed"))
       .groupBy(cancellationCases.invoiceId);
     const refundByInvoice = new Map(refundRows.map((row) => [row.invoiceId, Number(row.refundedCents)]));
+    const reversalRows = await db
+      .select({ invoiceId: cancellationCases.invoiceId, commissionReversals: cancellationCases.commissionReversals })
+      .from(cancellationCases)
+      .where(eq(cancellationCases.status, "completed"));
+    const commissionReversalByInvoice = new Map<string, number>();
+    for (const row of reversalRows) {
+      const total = normalizeCommissionReversals(row.commissionReversals).reduce((sum, item) => {
+        const amount = typeof item.amountCents === "number"
+          ? item.amountCents
+          : typeof item.amount === "number"
+            ? Math.round(item.amount * 100)
+            : 0;
+        return sum + (Number.isFinite(amount) ? amount : 0);
+      }, 0);
+      commissionReversalByInvoice.set(row.invoiceId, total);
+    }
+    const [cashExpenseTotal] = await db
+      .select({ total: sql<number>`coalesce(sum(${expenses.amountCents}), 0)::int` })
+      .from(expenses)
+      .where(and(isNull(expenses.voidedAt), sql`to_char(${expenses.paidAt}, 'YYYY-MM') = ${month}`));
+    const cashExpensesCents = Number(cashExpenseTotal?.total ?? 0);
     const orderRows = await db
       .select({ id: workOrders.id, invoiceId: workOrders.invoiceId, number: workOrders.number, status: workOrders.status })
       .from(workOrders);
@@ -599,6 +625,8 @@ reportsRoute.get(
           },
           head?.name ?? null,
         );
+        const commissionReversalCents = commissionReversalByInvoice.get(invoice.id) ?? 0;
+        const netCommissionCents = commissionCents - commissionReversalCents;
         return {
           invoiceId: invoice.id,
           invoiceNumber: invoice.number,
@@ -617,6 +645,8 @@ reportsRoute.get(
           grossProfitCents,
           margin: netRevenueCents ? Number(((grossProfitCents / netRevenueCents) * 100).toFixed(1)) : 0,
           commissionCents,
+          commissionReversalCents,
+          netCommissionCents,
           salesCommissionCents,
           supervisorCommissionCents,
           headCommissionCents,
@@ -625,10 +655,10 @@ reportsRoute.get(
         };
       });
     const sum = (key: keyof (typeof jobs)[number]) => jobs.reduce((total, job) => total + Number(job[key] ?? 0), 0);
-    const salesMap = new Map<string, { name: string; jobCount: number; revenueCents: number; collectedCents: number; salesCommissionCents: number; supervisorCommissionCents: number; headCommissionCents: number; commissionCents: number; missingTeamCount: number }>();
+    const salesMap = new Map<string, { name: string; jobCount: number; revenueCents: number; collectedCents: number; salesCommissionCents: number; supervisorCommissionCents: number; headCommissionCents: number; commissionCents: number; netCommissionCents: number; missingTeamCount: number }>();
     for (const job of jobs) {
       const name = job.salesName?.trim() || "未指定 Sales";
-      const row = salesMap.get(name) ?? { name, jobCount: 0, revenueCents: 0, collectedCents: 0, salesCommissionCents: 0, supervisorCommissionCents: 0, headCommissionCents: 0, commissionCents: 0, missingTeamCount: 0 };
+      const row = salesMap.get(name) ?? { name, jobCount: 0, revenueCents: 0, collectedCents: 0, salesCommissionCents: 0, supervisorCommissionCents: 0, headCommissionCents: 0, commissionCents: 0, netCommissionCents: 0, missingTeamCount: 0 };
       row.jobCount += 1;
       row.revenueCents += job.revenueCents;
       row.collectedCents += job.collectedCents;
@@ -636,6 +666,7 @@ reportsRoute.get(
       row.supervisorCommissionCents += job.supervisorCommissionCents;
       row.headCommissionCents += job.headCommissionCents;
       row.commissionCents += job.commissionCents;
+      row.netCommissionCents += job.netCommissionCents;
       if (job.missingTeam) row.missingTeamCount += 1;
       salesMap.set(name, row);
     }
@@ -648,6 +679,10 @@ reportsRoute.get(
     const outstandingCents = sum("outstandingCents");
     const expensesCents = sum("expensesCents");
     const commissionsCents = sum("commissionCents");
+    const commissionReversalsCents = sum("commissionReversalCents");
+    const netCommissionsCents = sum("netCommissionCents");
+    const accruedTotalExpensesCents = expensesCents + netCommissionsCents;
+    const expenseVarianceCents = accruedTotalExpensesCents - cashExpensesCents;
     const dataQualityWarnings: string[] = [];
     if (jobs.some((job) => job.refundedCents > job.collectedCents)) {
       dataQualityWarnings.push("有退款金額高於已收金額的資料，淨收款已以 0 為下限。");
@@ -656,7 +691,7 @@ reportsRoute.get(
       const [year, value] = month.split("-").map(Number);
       const date = new Date(Date.UTC(year, value - 1 - (5 - index), 1));
       const key = `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}`;
-      const rows = monthInvoices.filter((invoice) => invoice.createdAt.toISOString().slice(0, 7) === key);
+      const rows = monthInvoices.filter((invoice) => invoice.createdAt.toISOString().slice(0, 7) === key && invoice.status !== "voided");
       const revenue = rows.reduce((total, invoice) => total + invoice.totalCents, 0);
       const refunded = rows.reduce((total, invoice) => total + (refundByInvoice.get(invoice.id) ?? 0), 0);
       const expense = rows.reduce((total, invoice) => {
@@ -682,9 +717,14 @@ reportsRoute.get(
       netCollectedCents: netCollectedTotalCents,
       outstandingCents,
       expensesCents,
+      cashExpensesCents,
+      accruedTotalExpensesCents,
+      expenseVarianceCents,
       grossProfitCents: netTurnoverCents - expensesCents,
       commissionsCents,
-      netProfitCents: netTurnoverCents - expensesCents - commissionsCents,
+      commissionReversalsCents,
+      netCommissionsCents,
+      netProfitCents: netTurnoverCents - expensesCents - netCommissionsCents,
       dataQualityWarnings,
       jobCount: jobs.length,
       completedJobs: jobs.filter((job) => job.completed).length,

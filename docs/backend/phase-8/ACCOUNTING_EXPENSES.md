@@ -31,3 +31,19 @@ Commission payout marking as **paid** automatically creates one `commission` exp
 - Cashflow page shows cash in, refunds, company expenses, net cash and receipt memo.
 
 Accrued work-order costs remain in the accounting report; they are not automatically treated as paid expenses. A contractor payment must be recorded in `expenses` when actually paid.
+
+## Review fixes (E1–E9)
+
+- Manual `commission` expense is rejected; commission expense is system-generated only from a paid payout.
+- Auto commission expense cannot be deleted; `DELETE /expenses/:id` returns `EXPENSE_FROM_PAYOUT`.
+- Expenses are voided (`voided_at`, `voided_by`, `void_reason`), never hard-deleted; void + audit in one transaction.
+- `paidAt` uses `isValidDate`; invalid calendar dates return 400.
+- Expense create accepts `Idempotency-Key`; same actor/payload replays the same row, changed payload returns 409.
+- Expense list supports `page/pageSize`, returns total/by-category totals, and clears stale UI errors.
+- Materials expenses can link `supplierId`; supplier is returned/displayed in the list.
+- Cashflow excludes voided expenses.
+- Accounting adds `cashExpensesCents`, `accruedTotalExpensesCents`, `expenseVarianceCents`; labels distinguish Accrual vs Cash. Commission net uses reversals.
+- Work-order accounting expense subtracts `materialDeductionAmountCents`.
+- Commission basis collected no longer subtracts refund reversal twice.
+- Active commission payout period+basis has a partial unique index.
+- Invoice delete checks commission entries to avoid FK 500.

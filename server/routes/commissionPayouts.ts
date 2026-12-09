@@ -86,7 +86,6 @@ async function refundsChangedSince(payoutId: string, createdAt: Date) {
     .innerJoin(commissionEntries, eq(commissionEntries.invoiceId, cancellationCases.invoiceId))
     .where(and(
       eq(commissionEntries.payoutId, payoutId),
-      eq(cancellationCases.status, "completed"),
       sql`${cancellationCases.updatedAt} > ${createdAt.toISOString()}::timestamptz`,
     ))
     .limit(1);
@@ -141,61 +140,75 @@ commissionPayoutsRoute.post(
     const parsed = createSchema.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) return c.json(error("VALIDATION_ERROR", "批次月份或基準不正確。"), 400);
     const db = getDb();
-    const [existing] = await db
-      .select({ id: commissionPayouts.id })
-      .from(commissionPayouts)
-      .where(and(
-        eq(commissionPayouts.period, parsed.data.period),
-        eq(commissionPayouts.basis, parsed.data.basis),
-        inArray(commissionPayouts.status, ["draft", "approved", "paid"]),
-      ))
-      .limit(1);
-    if (existing) return c.json(error("PAYOUT_EXISTS", "此月份及基準已有佣金批次。"), 409);
-    const { rows, dataQualityWarning } = await commissionRowsForMonth(db, parsed.data.period, parsed.data.basis);
-    if (rows.length === 0) return c.json(error("NO_COMMISSION", "此月份沒有可計算佣金。"), 422);
-    const totals = rows.reduce((summary, row) => ({
-      commission: summary.commission + row.commissionCents,
-      reversal: summary.reversal + row.reversalCents,
-      net: summary.net + row.netCommissionCents,
-    }), { commission: 0, reversal: 0, net: 0 });
-    const payout = await db.transaction(async (tx) => {
-      const [created] = await tx
-        .insert(commissionPayouts)
-        .values({
-          period: parsed.data.period,
-          basis: parsed.data.basis,
-          totalCommissionCents: totals.commission,
-          totalReversalCents: totals.reversal,
-          totalNetCents: totals.net,
-          createdBy: c.get("user").id,
-        })
-        .returning();
-      await tx.insert(commissionEntries).values(rows.map((row) => ({
-        payoutId: created.id,
-        invoiceId: row.invoiceId,
-        beneficiaryName: row.beneficiaryName,
-        role: row.role,
-        rate: String(row.rate),
-        baseCents: row.baseCents,
-        commissionCents: row.commissionCents,
-        reversalCents: row.reversalCents,
-        netCommissionCents: row.netCommissionCents,
-        status: "accrued" as const,
-      })));
-      await tx.insert(auditLogs).values({
-        actorId: c.get("user").id,
-        action: "commission_payout_created",
-        entityType: "commission_payout",
-        entityId: created.id,
-        after: { period: parsed.data.period, basis: parsed.data.basis, ...totals, entryCount: rows.length },
-        requestId: c.get("requestId"),
+    try {
+      const result = await db.transaction(async (tx) => {
+        const [existing] = await tx
+          .select({ id: commissionPayouts.id })
+          .from(commissionPayouts)
+          .where(and(
+            eq(commissionPayouts.period, parsed.data.period),
+            eq(commissionPayouts.basis, parsed.data.basis),
+            inArray(commissionPayouts.status, ["draft", "approved", "paid"]),
+          ))
+          .limit(1);
+        if (existing) throw new Error("PAYOUT_EXISTS");
+        const { rows, dataQualityWarning } = await commissionRowsForMonth(tx as never, parsed.data.period, parsed.data.basis);
+        if (rows.length === 0) throw new Error("NO_COMMISSION");
+        const totals = rows.reduce((summary, row) => ({
+          commission: summary.commission + row.commissionCents,
+          reversal: summary.reversal + row.reversalCents,
+          net: summary.net + row.netCommissionCents,
+        }), { commission: 0, reversal: 0, net: 0 });
+        const [created] = await tx
+          .insert(commissionPayouts)
+          .values({
+            period: parsed.data.period,
+            basis: parsed.data.basis,
+            totalCommissionCents: totals.commission,
+            totalReversalCents: totals.reversal,
+            totalNetCents: totals.net,
+            createdBy: c.get("user").id,
+          })
+          .returning();
+        await tx.insert(commissionEntries).values(rows.map((row) => ({
+          payoutId: created.id,
+          invoiceId: row.invoiceId,
+          beneficiaryName: row.beneficiaryName,
+          role: row.role,
+          rate: String(row.rate),
+          baseCents: row.baseCents,
+          commissionCents: row.commissionCents,
+          reversalCents: row.reversalCents,
+          netCommissionCents: row.netCommissionCents,
+          status: "accrued" as const,
+        })));
+        await tx.insert(auditLogs).values({
+          actorId: c.get("user").id,
+          action: "commission_payout_created",
+          entityType: "commission_payout",
+          entityId: created.id,
+          after: { period: parsed.data.period, basis: parsed.data.basis, ...totals, entryCount: rows.length },
+          requestId: c.get("requestId"),
+        });
+        return { created, dataQualityWarning };
       });
-      return created;
-    });
-    return c.json({
-      ...(await payoutDetail(payout.id)),
-      ...(dataQualityWarning ? { dataQualityWarning: "部分 reversal 格式不完整，已跳過。" } : {}),
-    }, 201);
+      const detail = await payoutDetail(result.created.id);
+      return c.json({
+        ...detail,
+        ...(result.dataQualityWarning ? { dataQualityWarning: "部分 reversal 格式不完整，已跳過。" } : {}),
+      }, 201);
+    } catch (caught) {
+      if (caught instanceof Error && caught.message === "PAYOUT_EXISTS") {
+        return c.json(error("PAYOUT_EXISTS", "此月份及基準已有佣金批次。"), 409);
+      }
+      if (caught instanceof Error && caught.message === "NO_COMMISSION") {
+        return c.json(error("NO_COMMISSION", "此月份沒有可計算佣金。"), 422);
+      }
+      if ((caught as { code?: string }).code === "23505") {
+        return c.json(error("PAYOUT_EXISTS", "此月份及基準已有佣金批次。"), 409);
+      }
+      throw caught;
+    }
   },
 );
 
