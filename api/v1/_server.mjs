@@ -2560,10 +2560,10 @@ function pgEnumObjectWithSchema(enumName, values2, schema) {
 // node_modules/.pnpm/drizzle-orm@0.45.4_postgres@4.1.1/node_modules/drizzle-orm/subquery.js
 var Subquery = class {
   static [entityKind] = "Subquery";
-  constructor(sql2, fields, alias2, isWith = false, usedTables = []) {
+  constructor(sql3, fields, alias2, isWith = false, usedTables = []) {
     this._ = {
       brand: "Subquery",
-      sql: sql2,
+      sql: sql3,
       selectedFields: fields,
       alias: alias2,
       isWith,
@@ -2961,19 +2961,19 @@ function sql(strings, ...params) {
   }
   return new SQL(queryChunks);
 }
-((sql2) => {
+((sql22) => {
   function empty2() {
     return new SQL([]);
   }
-  sql2.empty = empty2;
+  sql22.empty = empty2;
   function fromList(list) {
     return new SQL(list);
   }
-  sql2.fromList = fromList;
+  sql22.fromList = fromList;
   function raw2(str) {
     return new SQL([new StringChunk(str)]);
   }
-  sql2.raw = raw2;
+  sql22.raw = raw2;
   function join(chunks, separator) {
     const result = [];
     for (const [i, chunk] of chunks.entries()) {
@@ -2984,24 +2984,24 @@ function sql(strings, ...params) {
     }
     return new SQL(result);
   }
-  sql2.join = join;
+  sql22.join = join;
   function identifier(value2) {
     return new Name(value2);
   }
-  sql2.identifier = identifier;
+  sql22.identifier = identifier;
   function placeholder2(name2) {
     return new Placeholder(name2);
   }
-  sql2.placeholder = placeholder2;
+  sql22.placeholder = placeholder2;
   function param2(value2, encoder2) {
     return new Param(value2, encoder2);
   }
-  sql2.param = param2;
+  sql22.param = param2;
 })(sql || (sql = {}));
 ((SQL2) => {
   class Aliased {
-    constructor(sql2, fieldAlias) {
-      this.sql = sql2;
+    constructor(sql22, fieldAlias) {
+      this.sql = sql22;
       this.fieldAlias = fieldAlias;
     }
     static [entityKind] = "SQL.Aliased";
@@ -5937,17 +5937,17 @@ function helper(before, x, o) {
   const kind = context(before);
   return kind ? builders[kind](x.first, x.rest, o) : identifiers(typeof x.first === "string" ? [x.first].concat(x.rest) : x.first, o);
 }
-function context(sql2) {
+function context(sql3) {
   const words = [];
-  let i = sql2.length - 1, depth = 0;
+  let i = sql3.length - 1, depth = 0;
   while (i >= 0) {
-    const c2 = sql2[i];
+    const c2 = sql3[i];
     if (c2 === ")") {
       depth++;
       i--;
     } else if (c2 === "(") {
       if (depth === 0) {
-        const word = previous(sql2, i - 1);
+        const word = previous(sql3, i - 1);
         if (words.length === 0)
           return word === "in" || word === "values" ? word : word && !clauses[word] && !stops.has(word) ? "call" : "select";
         return "select";
@@ -5957,24 +5957,24 @@ function context(sql2) {
     } else if (c2 === "'" || c2 === '"') {
       const end = i;
       i--;
-      while (i >= 0 && !(sql2[i] === c2 && sql2[i - 1] !== c2))
-        sql2[i] === c2 ? i -= 2 : i--;
+      while (i >= 0 && !(sql3[i] === c2 && sql3[i - 1] !== c2))
+        sql3[i] === c2 ? i -= 2 : i--;
       i--;
-      if (sql2[i] === ".")
+      if (sql3[i] === ".")
         i--;
-      else if (depth === 0 && c2 === '"' && sql2[end + 1] === "." && words.length)
-        words[words.length - 1] = sql2.slice(i + 1, end + 1) + words[words.length - 1];
+      else if (depth === 0 && c2 === '"' && sql3[end + 1] === "." && words.length)
+        words[words.length - 1] = sql3.slice(i + 1, end + 1) + words[words.length - 1];
       else if (depth === 0 && c2 === '"')
-        words.push(sql2.slice(i + 1, end + 1));
+        words.push(sql3.slice(i + 1, end + 1));
     } else if (/[a-z_0-9$]/i.test(c2)) {
       const end = i + 1;
-      while (i >= 0 && /[a-z_0-9$.]/i.test(sql2[i]))
+      while (i >= 0 && /[a-z_0-9$.]/i.test(sql3[i]))
         i--;
-      const word = depth === 0 && sql2.slice(i + 1, end).toLowerCase();
+      const word = depth === 0 && sql3.slice(i + 1, end).toLowerCase();
       if (word && clauses[word])
         return clauses[word];
       if (word === "into")
-        return insert_into(words, sql2, i) ? "insert" : null;
+        return insert_into(words, sql3, i) ? "insert" : null;
       if (word && stops.has(word))
         return null;
       word && words.push(word);
@@ -5984,19 +5984,19 @@ function context(sql2) {
   }
   return null;
 }
-function previous(sql2, i) {
-  while (i >= 0 && /\s/.test(sql2[i]))
+function previous(sql3, i) {
+  while (i >= 0 && /\s/.test(sql3[i]))
     i--;
-  if (sql2[i] === '"')
+  if (sql3[i] === '"')
     return '"';
   const end = i + 1;
-  while (i >= 0 && /[a-z_0-9$.]/i.test(sql2[i]))
+  while (i >= 0 && /[a-z_0-9$.]/i.test(sql3[i]))
     i--;
-  return sql2.slice(i + 1, end).toLowerCase();
+  return sql3.slice(i + 1, end).toLowerCase();
 }
-function insert_into(words, sql2, i) {
+function insert_into(words, sql3, i) {
   const target = words.length === 1 || words.length === 3 && words[1] === "as";
-  return target && previous(sql2, i) === "insert";
+  return target && previous(sql3, i) === "insert";
 }
 function valuesBuilder(first, columns2, o) {
   return first.map(
@@ -7837,15 +7837,15 @@ function Connection(ready, options, events) {
       queue(x);
     });
   }
-  function simple(query2, sql2) {
+  function simple(query2, sql3) {
     const x = Exchange("simple", query2, connection2.lease, (x2) => {
-      debug(sql2, [], []);
-      query(out, sql2);
+      debug(sql3, [], []);
+      query(out, sql3);
       x2.synced = true;
     });
-    x.text = sql2;
+    x.text = sql3;
     x.results = [];
-    x.ends = ending.test(sql2);
+    x.ends = ending.test(sql3);
     x.streaming = x.open = !!query2.streaming;
     options.scheduler && cost(x);
     queue(x);
@@ -9371,7 +9371,7 @@ var lsnToString = (x) => (x >> 32n).toString(16).toUpperCase() + "/" + (x & 0xFF
 function Subscribe(postgres2, options) {
   const subscribers = /* @__PURE__ */ new Map(), persistent = !!options.slot, slot = options.slot || "postgresjs_" + Math.random().toString(36).slice(2), state = {}, timers = options.timers;
   let connection2, current = null, ended = false, retries = 0;
-  const sql2 = subscribe.sql = postgres2({
+  const sql3 = subscribe.sql = postgres2({
     ...options,
     query_timeout: 0,
     transform: { column: {}, value: {}, row: {} },
@@ -9391,13 +9391,13 @@ function Subscribe(postgres2, options) {
     no_subscribe: true,
     eager_types: true
   });
-  const end = sql2.end, close2 = sql2.close;
-  sql2.end = async () => {
+  const end = sql3.end, close2 = sql3.close;
+  sql3.end = async () => {
     ended = true;
     current && await current.finish();
     return end();
   };
-  sql2.close = async () => {
+  sql3.close = async () => {
     current && await current.finish();
     return close2();
   };
@@ -9413,7 +9413,7 @@ function Subscribe(postgres2, options) {
     };
     return connection2.then(() => {
       onsubscribe();
-      return { unsubscribe, state, sql: sql2 };
+      return { unsubscribe, state, sql: sql3 };
     }, (error69) => {
       unsubscribe();
       connection2 = null;
@@ -9438,11 +9438,11 @@ function Subscribe(postgres2, options) {
   async function init() {
     if (!options.publications)
       throw new Error("Missing publication names");
-    await sql2.unsafe(`CREATE_REPLICATION_SLOT ${slot}${persistent ? "" : " TEMPORARY"} LOGICAL pgoutput NOEXPORT_SNAPSHOT`).catch((error69) => {
+    await sql3.unsafe(`CREATE_REPLICATION_SLOT ${slot}${persistent ? "" : " TEMPORARY"} LOGICAL pgoutput NOEXPORT_SNAPSHOT`).catch((error69) => {
       if (!persistent || error69.code !== "42710")
         throw error69;
     });
-    const query2 = sql2.unsafe(`START_REPLICATION SLOT ${slot} LOGICAL 0/0 (proto_version '1', publication_names '${options.publications}')`);
+    const query2 = sql3.unsafe(`START_REPLICATION SLOT ${slot} LOGICAL 0/0 (proto_version '1', publication_names '${options.publications}')`);
     query2.catch(noop6);
     const stream = await query2.writable();
     current = Stream3(stream);
@@ -9464,7 +9464,7 @@ function Subscribe(postgres2, options) {
     function data(x) {
       if (x[0] === 119) {
         received = max(received, x.readBigUInt64BE(9));
-        parse2(x.subarray(25), relations, sql2.options.parsers, message2, options.transform);
+        parse2(x.subarray(25), relations, sql3.options.parsers, message2, options.transform);
       } else if (x[0] === 107) {
         received = max(received, x.readBigUInt64BE(1));
         idle() && (acked = max(acked, received));
@@ -9675,22 +9675,22 @@ function parseEvent(x) {
 
 // node_modules/.pnpm/postgres@4.1.1/node_modules/postgres/src/large.js
 import Stream2 from "stream";
-function largeObject(sql2, oid, mode = 131072 | 262144) {
+function largeObject(sql3, oid, mode = 131072 | 262144) {
   return new Promise(async (resolve, reject) => {
-    await sql2.begin(async (sql3) => {
+    await sql3.begin(async (sql4) => {
       let finish2;
-      !oid && ([{ oid }] = await sql3`select lo_creat(-1) as oid`);
-      const [{ fd }] = await sql3`select lo_open(${oid}, ${mode}) as fd`;
+      !oid && ([{ oid }] = await sql4`select lo_creat(-1) as oid`);
+      const [{ fd }] = await sql4`select lo_open(${oid}, ${mode}) as fd`;
       const lo = {
         writable,
         readable,
-        close: () => sql3`select lo_close(${fd})`.then(finish2),
-        tell: () => sql3`select lo_tell64(${fd})`,
-        read: (x) => sql3`select loread(${fd}, ${x}) as data`,
-        write: (x) => sql3`select lowrite(${fd}, ${x})`,
-        truncate: (x) => sql3`select lo_truncate64(${fd}, ${x})`,
-        seek: (x, whence = 0) => sql3`select lo_lseek64(${fd}, ${x}, ${whence})`,
-        size: () => sql3`
+        close: () => sql4`select lo_close(${fd})`.then(finish2),
+        tell: () => sql4`select lo_tell64(${fd})`,
+        read: (x) => sql4`select loread(${fd}, ${x}) as data`,
+        write: (x) => sql4`select lowrite(${fd}, ${x})`,
+        truncate: (x) => sql4`select lo_truncate64(${fd}, ${x})`,
+        seek: (x, whence = 0) => sql4`select lo_lseek64(${fd}, ${x}, ${whence})`,
+        size: () => sql4`
           select
             lo_lseek64(${fd}, location, 0) as position,
             seek.size
@@ -9766,13 +9766,13 @@ function Postgres(a, b) {
   options.resolve = types2.resolve;
   options.parsers = view(types2.parsers, types2.parser);
   options.serializers = view(types2.serializers, types2.serializer);
-  const sql2 = Sql(handler);
-  Object.defineProperties(sql2, {
+  const sql3 = Sql(handler);
+  Object.defineProperties(sql3, {
     parameters: { get: () => options.parameters, enumerable: true },
     stats: { get: () => pool.stats, enumerable: true }
   });
-  Object.assign(sql2, {
-    largeObject: largeObject.bind(null, sql2),
+  Object.assign(sql3, {
+    largeObject: largeObject.bind(null, sql3),
     subscribe,
     CLOSE,
     END: CLOSE,
@@ -9784,8 +9784,8 @@ function Postgres(a, b) {
     close: close2,
     end
   });
-  Symbol.asyncDispose && (sql2[Symbol.asyncDispose] = () => end());
-  return sql2;
+  Symbol.asyncDispose && (sql3[Symbol.asyncDispose] = () => end());
+  return sql3;
   function handler(q) {
     pool.query(q);
   }
@@ -9795,7 +9795,7 @@ function Postgres(a, b) {
     handler2.cancel = handler2.cancel || pool.cancel;
     const typed = (value2, type) => new Parameter(value2, type);
     Object.entries(options.types).forEach(([name, type]) => typed[name] = (x) => new Parameter(x, type.to));
-    Object.assign(sql3, {
+    Object.assign(sql4, {
       types: typed,
       typed,
       unsafe,
@@ -9810,8 +9810,8 @@ function Postgres(a, b) {
       json: json4,
       file: file2
     });
-    return sql3;
-    function sql3(strings, ...args) {
+    return sql4;
+    function sql4(strings, ...args) {
       return strings && Array.isArray(strings.raw) ? new Query(strings, args, handler2) : typeof strings === "string" && !args.length ? new Identifier(escapeIdentifier(options.transform.column.to ? options.transform.column.to(strings) : strings)) : new Builder(strings, args);
     }
     function unsafe(string5, args = [], options2 = {}) {
@@ -9839,7 +9839,7 @@ function Postgres(a, b) {
       return q;
     }
     async function notify(channel, payload) {
-      return await sql3`select pg_notify(${channel}, ${"" + payload})`;
+      return await sql4`select pg_notify(${channel}, ${"" + payload})`;
     }
     function file2(path, args = [], options2 = {}) {
       arguments.length === 2 && !Array.isArray(args) && (options2 = args, args = []);
@@ -9964,7 +9964,7 @@ function Postgres(a, b) {
       return result;
       function savepoint(name2, fn3) {
         if (name2 && Array.isArray(name2.raw))
-          return savepoint((sql3) => sql3.apply(sql3, arguments));
+          return savepoint((sql4) => sql4.apply(sql4, arguments));
         arguments.length === 1 && (fn3 = name2, name2 = null);
         return scope(fn3, "s" + savepoints++ + (name2 ? "_" + name2 : ""), false, stopped, over);
       }
@@ -10002,17 +10002,17 @@ function Postgres(a, b) {
 }
 function Listen(options) {
   const channels2 = /* @__PURE__ */ new Map();
-  let sql2 = null, closing = null, alive = null;
+  let sql3 = null, closing = null, alive = null;
   return {
     listen,
     end: () => {
       release();
       channels2.forEach((channel) => channel.timer && options.timers.clearTimeout(channel.timer));
-      return closing || (sql2 ? closing = sql2.end({ timeout: 0 }) : Promise.resolve());
+      return closing || (sql3 ? closing = sql3.end({ timeout: 0 }) : Promise.resolve());
     }
   };
   function connection2() {
-    return sql2 || (sql2 = Postgres({
+    return sql3 || (sql3 = Postgres({
       ...options,
       query_timeout: 0,
       max: 1,
@@ -10080,7 +10080,7 @@ function Listen(options) {
         return;
       channels2.get(name) === channel && channels2.delete(name);
       channels2.size || release();
-      const x = sql2;
+      const x = sql3;
       if (closing || !x)
         return;
       await x`unlisten ${x.identifier(name)}`.catch((e) => {
@@ -10923,8 +10923,8 @@ var PgDialect = class {
       return "none";
     }
   }
-  sqlToQuery(sql2, invokeSource) {
-    return sql2.toQuery({
+  sqlToQuery(sql22, invokeSource) {
+    return sql22.toQuery({
       casing: this.casing,
       escapeName: this.escapeName,
       escapeParam: this.escapeParam,
@@ -13283,10 +13283,10 @@ var PgRelationalQuery = class extends QueryPromise {
 
 // node_modules/.pnpm/drizzle-orm@0.45.4_postgres@4.1.1/node_modules/drizzle-orm/pg-core/query-builders/raw.js
 var PgRaw = class extends QueryPromise {
-  constructor(execute2, sql2, query2, mapBatchResult) {
+  constructor(execute2, sql3, query2, mapBatchResult) {
     super();
     this.execute = execute2;
-    this.sql = sql2;
+    this.sql = sql3;
     this.query = query2;
     this.mapBatchResult = mapBatchResult;
   }
@@ -13606,8 +13606,8 @@ var NoopCache = class extends Cache {
   async onMutate(_params) {
   }
 };
-async function hashQuery(sql2, params) {
-  const dataToHash = `${sql2}-${JSON.stringify(params)}`;
+async function hashQuery(sql3, params) {
+  const dataToHash = `${sql3}-${JSON.stringify(params)}`;
   const encoder2 = new TextEncoder();
   const data = encoder2.encode(dataToHash);
   const hashBuffer = await crypto.subtle.digest("SHA-256", data);
@@ -13745,8 +13745,8 @@ var PgSession = class {
     ).all();
   }
   /** @internal */
-  async count(sql2, token) {
-    const res = await this.execute(sql2, token);
+  async count(sql22, token) {
+    const res = await this.execute(sql22, token);
     return Number(
       res[0]["count"]
     );
@@ -33755,6 +33755,8 @@ __export(schema_exports, {
   customWorkRequests: () => customWorkRequests,
   customWorkStatusEnum: () => customWorkStatusEnum,
   customers: () => customers,
+  expenseCategoryEnum: () => expenseCategoryEnum,
+  expenses: () => expenses,
   featureFlags: () => featureFlags,
   files: () => files,
   invoiceCategoryEnum: () => invoiceCategoryEnum,
@@ -34026,6 +34028,29 @@ var payments = pgTable("payments", {
   index("payments_invoice_idx").on(table2.invoiceId),
   index("payments_status_idx").on(table2.status)
 ]);
+var expenseCategoryEnum = pgEnum("expense_category", ["contractor_fee", "commission", "materials", "other"]);
+var expenses = pgTable(
+  "expenses",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    category: expenseCategoryEnum("category").notNull(),
+    amountCents: integer("amount_cents").notNull(),
+    paidAt: date("paid_at").notNull(),
+    method: paymentMethodEnum("method").notNull(),
+    reference: text("reference"),
+    workOrderId: uuid("work_order_id").references(() => workOrders.id, { onDelete: "set null" }),
+    contractorId: uuid("contractor_id").references(() => contractors.id, { onDelete: "set null" }),
+    commissionPayoutId: uuid("commission_payout_id").references(() => commissionPayouts.id, { onDelete: "set null" }),
+    notes: text("notes"),
+    createdBy: uuid("created_by").notNull().references(() => users.id),
+    ...timestamps
+  },
+  (table2) => [
+    index("expenses_paid_at_idx").on(table2.paidAt),
+    index("expenses_category_paid_at_idx").on(table2.category, table2.paidAt),
+    uniqueIndex("expenses_commission_payout_unique").on(table2.commissionPayoutId)
+  ]
+);
 var commissionBasisEnum = pgEnum("commission_basis", ["invoice", "collected"]);
 var commissionEntryStatusEnum = pgEnum("commission_entry_status", ["accrued", "payable", "paid", "reversed"]);
 var commissionPayoutStatusEnum = pgEnum("commission_payout_status", ["draft", "approved", "paid", "cancelled"]);
@@ -35141,7 +35166,8 @@ var CAPABILITIES = [
   "feature_flags.manage",
   "audit.read",
   "report.read",
-  "commission.payout"
+  "commission.payout",
+  "expense.manage"
 ];
 var baseClerk = [
   "customer.read",
@@ -35167,7 +35193,8 @@ var finance = [
   "workorder.read",
   "municipal.read",
   "refund.manage",
-  "report.read"
+  "report.read",
+  "expense.manage"
 ];
 var financeSupervisor = [
   ...finance,
@@ -39272,9 +39299,10 @@ reportsRoute.get(
       sql`${receipts.issuedAt} >= ${`${range.from}T00:00:00${REPORT_TIMEZONE_OFFSET}`}::timestamptz`,
       sql`${receipts.issuedAt} < (${`${range.to}T00:00:00${REPORT_TIMEZONE_OFFSET}`}::timestamptz + interval '1 day')`
     ));
+    const expenseRows = await db.select({ amountCents: expenses.amountCents, paidAt: expenses.paidAt, category: expenses.category }).from(expenses).where(and(gte(expenses.paidAt, range.from), lte(expenses.paidAt, range.to)));
     const periodMap = /* @__PURE__ */ new Map();
     const addPeriod = (period, field2, amount) => {
-      const row = periodMap.get(period) ?? { cashInCents: 0, refundsOutCents: 0 };
+      const row = periodMap.get(period) ?? { cashInCents: 0, refundsOutCents: 0, expensesOutCents: 0 };
       row[field2] += amount;
       periodMap.set(period, row);
     };
@@ -39287,8 +39315,12 @@ reportsRoute.get(
       if (!row.completedAt) continue;
       addPeriod(hktPeriod(row.completedAt, groupBy), "refundsOutCents", row.amountCents);
     }
+    for (const row of expenseRows) {
+      addPeriod(groupBy === "month" ? row.paidAt.slice(0, 7) : row.paidAt, "expensesOutCents", row.amountCents);
+    }
     const cashInCents = cashRows.reduce((sum, row) => sum + row.amountCents, 0);
     const refundsOutCents = refundRows.reduce((sum, row) => sum + row.amountCents, 0);
+    const expensesOutCents = expenseRows.reduce((sum, row) => sum + row.amountCents, 0);
     return c2.json({
       from: range.from,
       to: range.to,
@@ -39296,12 +39328,14 @@ reportsRoute.get(
       summary: {
         cashInCents,
         refundsOutCents,
-        netCashCents: cashInCents - refundsOutCents,
+        expensesOutCents,
+        netCashCents: cashInCents - refundsOutCents - expensesOutCents,
         paymentsCount: cashRows.length,
         refundsCount: refundRows.length,
+        expensesCount: expenseRows.length,
         receiptsIssuedCents: receiptRows.reduce((sum, row) => sum + row.amountCents, 0)
       },
-      byPeriod: [...periodMap.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([period, row]) => ({ period, ...row, netCashCents: row.cashInCents - row.refundsOutCents })),
+      byPeriod: [...periodMap.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([period, row]) => ({ period, ...row, netCashCents: row.cashInCents - row.refundsOutCents - row.expensesOutCents })),
       byCustody: [...custodyMap.entries()].map(([custody, value2]) => ({ custody, cashInCents: value2 }))
     });
   }
@@ -39880,6 +39914,17 @@ commissionPayoutsRoute.post(
         updatedAt: /* @__PURE__ */ new Date()
       }).where(eq(commissionPayouts.id, id)).returning();
       await tx.update(commissionEntries).set({ status: "paid", updatedAt: /* @__PURE__ */ new Date() }).where(eq(commissionEntries.payoutId, id));
+      if (payout.totalNetCents > 0) {
+        await tx.insert(expenses).values({
+          category: "commission",
+          amountCents: payout.totalNetCents,
+          paidAt: hktDate(/* @__PURE__ */ new Date()),
+          method: "transfer",
+          reference: `\u4F63\u91D1\u6279\u6B21 ${payout.period} / ${payout.basis}`,
+          commissionPayoutId: id,
+          createdBy: c2.get("user").id
+        }).onConflictDoNothing();
+      }
       await tx.insert(auditLogs).values({
         actorId: c2.get("user").id,
         action: "commission_payout_paid",
@@ -39920,6 +39965,132 @@ commissionPayoutsRoute.post(
       return { status: 200, body: updated };
     });
     return c2.json(outcome.body, outcome.status);
+  }
+);
+
+// server/routes/expenses.ts
+var createSchema5 = external_exports.object({
+  category: external_exports.enum(["contractor_fee", "commission", "materials", "other"]),
+  amountCents: external_exports.number().int().positive(),
+  paidAt: external_exports.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  method: external_exports.enum(["cash", "fps", "transfer", "cheque"]),
+  reference: external_exports.string().trim().max(200).nullable().optional(),
+  workOrderId: external_exports.string().uuid().nullable().optional(),
+  contractorId: external_exports.string().uuid().nullable().optional(),
+  notes: external_exports.string().trim().max(1e3).nullable().optional()
+});
+var categoryNames = { contractor_fee: "\u5E2B\u5085\u5DE5\u9322", commission: "\u4F63\u91D1", materials: "\u6750\u6599", other: "\u5176\u4ED6" };
+var expensesRoute = new Hono3();
+expensesRoute.get(
+  "/",
+  requireAuth,
+  requireCapability("report.read"),
+  async (c2) => {
+    const today = hktDate(/* @__PURE__ */ new Date());
+    const from = c2.req.query("from") ?? `${today.slice(0, 7)}-01`;
+    const to = c2.req.query("to") ?? today;
+    if (!isValidDate(from) || !isValidDate(to) || from > to) {
+      return c2.json({ error: { code: "VALIDATION_ERROR", message: "\u65E5\u671F\u7BC4\u570D\u4E0D\u6B63\u78BA\u3002" } }, 400);
+    }
+    const category = c2.req.query("category");
+    if (category && !Object.keys(categoryNames).includes(category)) {
+      return c2.json({ error: { code: "VALIDATION_ERROR", message: "\u652F\u51FA\u985E\u5225\u4E0D\u6B63\u78BA\u3002" } }, 400);
+    }
+    const conditions = [gte(expenses.paidAt, from), lte(expenses.paidAt, to)];
+    if (category) conditions.push(eq(expenses.category, category));
+    const rows = await getDb().select({
+      id: expenses.id,
+      category: expenses.category,
+      amountCents: expenses.amountCents,
+      paidAt: expenses.paidAt,
+      method: expenses.method,
+      reference: expenses.reference,
+      notes: expenses.notes,
+      workOrderId: expenses.workOrderId,
+      workOrderNumber: workOrders.number,
+      invoiceNumber: invoices.number,
+      customerName: customers.name,
+      contractorName: contractors.name,
+      commissionPayoutId: expenses.commissionPayoutId,
+      createdByName: users.name,
+      createdAt: expenses.createdAt
+    }).from(expenses).leftJoin(workOrders, eq(expenses.workOrderId, workOrders.id)).leftJoin(invoices, eq(workOrders.invoiceId, invoices.id)).leftJoin(customers, eq(invoices.customerId, customers.id)).leftJoin(contractors, eq(expenses.contractorId, contractors.id)).innerJoin(users, eq(expenses.createdBy, users.id)).where(and(...conditions)).orderBy(desc(expenses.paidAt), desc(expenses.createdAt));
+    const byCategory = Object.keys(categoryNames).map((key2) => ({
+      category: key2,
+      label: categoryNames[key2],
+      count: rows.filter((row) => row.category === key2).length,
+      amountCents: rows.filter((row) => row.category === key2).reduce((sum, row) => sum + row.amountCents, 0)
+    }));
+    return c2.json({
+      from,
+      to,
+      rows,
+      totalCents: rows.reduce((sum, row) => sum + row.amountCents, 0),
+      byCategory
+    });
+  }
+);
+expensesRoute.post(
+  "/",
+  requireAuth,
+  requireCapability("expense.manage"),
+  async (c2) => {
+    const parsed = createSchema5.safeParse(await c2.req.json().catch(() => null));
+    if (!parsed.success) return c2.json({ error: { code: "VALIDATION_ERROR", message: "\u652F\u51FA\u8CC7\u6599\u4E0D\u6B63\u78BA\u3002" } }, 400);
+    const db = getDb();
+    if (parsed.data.workOrderId) {
+      const [order2] = await db.select({ id: workOrders.id }).from(workOrders).where(eq(workOrders.id, parsed.data.workOrderId)).limit(1);
+      if (!order2) return c2.json({ error: { code: "NOT_FOUND", message: "\u627E\u4E0D\u5230\u5DE5\u7A0B\u55AE\u3002" } }, 404);
+    }
+    if (parsed.data.contractorId) {
+      const [contractor] = await db.select({ id: contractors.id }).from(contractors).where(eq(contractors.id, parsed.data.contractorId)).limit(1);
+      if (!contractor) return c2.json({ error: { code: "NOT_FOUND", message: "\u627E\u4E0D\u5230\u5E2B\u5085\u3002" } }, 404);
+    }
+    const [created] = await db.insert(expenses).values({
+      ...parsed.data,
+      reference: parsed.data.reference || null,
+      notes: parsed.data.notes || null,
+      createdBy: c2.get("user").id
+    }).returning();
+    await db.insert(auditLogs).values({
+      actorId: c2.get("user").id,
+      action: "expense_created",
+      entityType: "expense",
+      entityId: created.id,
+      after: {
+        category: created.category,
+        amountCents: created.amountCents,
+        paidAt: created.paidAt,
+        method: created.method,
+        workOrderId: created.workOrderId
+      },
+      requestId: c2.get("requestId")
+    });
+    return c2.json(created, 201);
+  }
+);
+expensesRoute.delete(
+  "/:id",
+  requireAuth,
+  requireCapability("expense.manage"),
+  async (c2) => {
+    const [deleted] = await getDb().delete(expenses).where(eq(expenses.id, c2.req.param("id"))).returning();
+    if (!deleted) return c2.json({ error: { code: "NOT_FOUND", message: "\u627E\u4E0D\u5230\u652F\u51FA\u7D00\u9304\u3002" } }, 404);
+    await getDb().insert(auditLogs).values({
+      actorId: c2.get("user").id,
+      action: "expense_deleted",
+      entityType: "expense",
+      entityId: deleted.id,
+      before: {
+        category: deleted.category,
+        amountCents: deleted.amountCents,
+        paidAt: deleted.paidAt,
+        method: deleted.method,
+        reference: deleted.reference
+      },
+      requestId: c2.get("requestId")
+    });
+    return c2.json({ ok: true });
   }
 );
 
@@ -40049,7 +40220,7 @@ paymentProofsRoute.post(
 );
 
 // server/routes/cancellations.ts
-var createSchema5 = external_exports.object({
+var createSchema6 = external_exports.object({
   invoiceId: external_exports.string().uuid(),
   reason: external_exports.string().trim().min(3).max(1e3)
 });
@@ -40134,7 +40305,7 @@ cancellationsRoute.post(
   requireAuth,
   requireCapability("refund.manage"),
   async (c2) => {
-    const parsed = createSchema5.safeParse(await c2.req.json().catch(() => null));
+    const parsed = createSchema6.safeParse(await c2.req.json().catch(() => null));
     if (!parsed.success) {
       return c2.json(error68("VALIDATION_ERROR", "\u9000\u6B3E\u8CC7\u6599\u4E0D\u6B63\u78BA\u3002"), 400);
     }
@@ -40546,7 +40717,7 @@ function needsAdditionalInvoice(invoiceStatus, hasPayments) {
 }
 
 // server/routes/customWork.ts
-var createSchema6 = external_exports.object({
+var createSchema7 = external_exports.object({
   workOrderId: external_exports.string().uuid().optional(),
   invoiceId: external_exports.string().uuid().optional(),
   invoiceLineId: external_exports.string().uuid().optional(),
@@ -40657,7 +40828,7 @@ customWorkRoute.post(
   requireAuth,
   requireCapability("custom_work.create"),
   async (c2) => {
-    const parsed = createSchema6.safeParse(await c2.req.json().catch(() => null));
+    const parsed = createSchema7.safeParse(await c2.req.json().catch(() => null));
     if (!parsed.success) {
       return c2.json({ error: { code: "VALIDATION_ERROR", message: "\u81EA\u8A02\u5DE5\u7A0B\u8CC7\u6599\u4E0D\u6B63\u78BA\u3002" } }, 400);
     }
@@ -40916,6 +41087,7 @@ app.route("/notifications", notificationsRoute);
 app.route("/suppliers", suppliersRoute);
 app.route("/reports", reportsRoute);
 app.route("/commission-payouts", commissionPayoutsRoute);
+app.route("/expenses", expensesRoute);
 app.route("/contractors", contractorsRoute);
 app.route("/receipts", receiptsRoute);
 app.route("/staff", staffRoute);

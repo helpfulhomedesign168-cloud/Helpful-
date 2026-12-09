@@ -27,6 +27,7 @@ export const CAPABILITIES = [
   "audit.read",
   "report.read",
   "commission.payout",
+  "expense.manage",
 ] as const;
 
 export type Capability = (typeof CAPABILITIES)[number];
@@ -57,6 +58,7 @@ const finance: Capability[] = [
   "municipal.read",
   "refund.manage",
   "report.read",
+  "expense.manage",
 ];
 
 const financeSupervisor: Capability[] = [

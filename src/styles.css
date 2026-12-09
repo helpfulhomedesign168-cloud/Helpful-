@@ -13398,3 +13398,18 @@ textarea::placeholder {
 .commission-history-panel > .accounting-section-head {
   padding: 18px 20px 0;
 }
+
+
+.accounting-kpis.five {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+@media (max-width: 1200px) {
+  .accounting-kpis.five {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 760px) {
+  .accounting-kpis.five {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

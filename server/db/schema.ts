@@ -284,6 +284,31 @@ export const payments = pgTable("payments", {
   index("payments_status_idx").on(table.status),
 ]);
 
+export const expenseCategoryEnum = pgEnum("expense_category", ["contractor_fee", "commission", "materials", "other"]);
+
+export const expenses = pgTable(
+  "expenses",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    category: expenseCategoryEnum("category").notNull(),
+    amountCents: integer("amount_cents").notNull(),
+    paidAt: date("paid_at").notNull(),
+    method: paymentMethodEnum("method").notNull(),
+    reference: text("reference"),
+    workOrderId: uuid("work_order_id").references(() => workOrders.id, { onDelete: "set null" }),
+    contractorId: uuid("contractor_id").references(() => contractors.id, { onDelete: "set null" }),
+    commissionPayoutId: uuid("commission_payout_id").references(() => commissionPayouts.id, { onDelete: "set null" }),
+    notes: text("notes"),
+    createdBy: uuid("created_by").notNull().references(() => users.id),
+    ...timestamps,
+  },
+  (table) => [
+    index("expenses_paid_at_idx").on(table.paidAt),
+    index("expenses_category_paid_at_idx").on(table.category, table.paidAt),
+    uniqueIndex("expenses_commission_payout_unique").on(table.commissionPayoutId),
+  ],
+);
+
 export const commissionBasisEnum = pgEnum("commission_basis", ["invoice", "collected"]);
 export const commissionEntryStatusEnum = pgEnum("commission_entry_status", ["accrued", "payable", "paid", "reversed"]);
 export const commissionPayoutStatusEnum = pgEnum("commission_payout_status", ["draft", "approved", "paid", "cancelled"]);

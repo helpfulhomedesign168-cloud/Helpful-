@@ -5,6 +5,7 @@ import { getDb } from "../db/client";
 import {
   cancellationCases,
   customers,
+  expenses,
   invoices,
   payments,
   receipts,
@@ -284,9 +285,13 @@ reportsRoute.get(
         sql`${receipts.issuedAt} >= ${`${range.from}T00:00:00${REPORT_TIMEZONE_OFFSET}`}::timestamptz`,
         sql`${receipts.issuedAt} < (${`${range.to}T00:00:00${REPORT_TIMEZONE_OFFSET}`}::timestamptz + interval '1 day')`,
       ));
-    const periodMap = new Map<string, { cashInCents: number; refundsOutCents: number }>();
-    const addPeriod = (period: string, field: "cashInCents" | "refundsOutCents", amount: number) => {
-      const row = periodMap.get(period) ?? { cashInCents: 0, refundsOutCents: 0 };
+    const expenseRows = await db
+      .select({ amountCents: expenses.amountCents, paidAt: expenses.paidAt, category: expenses.category })
+      .from(expenses)
+      .where(and(gte(expenses.paidAt, range.from), lte(expenses.paidAt, range.to)));
+    const periodMap = new Map<string, { cashInCents: number; refundsOutCents: number; expensesOutCents: number }>();
+    const addPeriod = (period: string, field: "cashInCents" | "refundsOutCents" | "expensesOutCents", amount: number) => {
+      const row = periodMap.get(period) ?? { cashInCents: 0, refundsOutCents: 0, expensesOutCents: 0 };
       row[field] += amount;
       periodMap.set(period, row);
     };
@@ -299,8 +304,12 @@ reportsRoute.get(
       if (!row.completedAt) continue;
       addPeriod(hktPeriod(row.completedAt, groupBy), "refundsOutCents", row.amountCents);
     }
+    for (const row of expenseRows) {
+      addPeriod(groupBy === "month" ? row.paidAt.slice(0, 7) : row.paidAt, "expensesOutCents", row.amountCents);
+    }
     const cashInCents = cashRows.reduce((sum, row) => sum + row.amountCents, 0);
     const refundsOutCents = refundRows.reduce((sum, row) => sum + row.amountCents, 0);
+    const expensesOutCents = expenseRows.reduce((sum, row) => sum + row.amountCents, 0);
     return c.json({
       from: range.from,
       to: range.to,
@@ -308,14 +317,16 @@ reportsRoute.get(
       summary: {
         cashInCents,
         refundsOutCents,
-        netCashCents: cashInCents - refundsOutCents,
+        expensesOutCents,
+        netCashCents: cashInCents - refundsOutCents - expensesOutCents,
         paymentsCount: cashRows.length,
         refundsCount: refundRows.length,
+        expensesCount: expenseRows.length,
         receiptsIssuedCents: receiptRows.reduce((sum, row) => sum + row.amountCents, 0),
       },
       byPeriod: [...periodMap.entries()]
         .sort(([a], [b]) => a.localeCompare(b))
-        .map(([period, row]) => ({ period, ...row, netCashCents: row.cashInCents - row.refundsOutCents })),
+        .map(([period, row]) => ({ period, ...row, netCashCents: row.cashInCents - row.refundsOutCents - row.expensesOutCents })),
       byCustody: [...custodyMap.entries()].map(([custody, value]) => ({ custody, cashInCents: value })),
     });
   },

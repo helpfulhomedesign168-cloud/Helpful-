@@ -309,6 +309,13 @@
       "when": 1796723437032,
       "tag": "0043_commission_payouts",
       "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1796787014443,
+      "tag": "0044_expenses_ledger",
+      "breakpoints": true
     }
   ]
 }

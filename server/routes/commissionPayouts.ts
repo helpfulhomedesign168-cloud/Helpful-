@@ -7,6 +7,7 @@ import {
   cancellationCases,
   commissionEntries,
   commissionPayouts,
+  expenses,
   invoices,
   users,
 } from "../db/schema";
@@ -14,6 +15,7 @@ import type { AppEnv } from "../auth";
 import { requireAuth } from "../auth";
 import { requireCapability } from "../guards";
 import { commissionRowsForMonth } from "../commissionLedger";
+import { hktDate } from "../accounting";
 
 const createSchema = z.object({
   period: z.string().regex(/^\d{4}-\d{2}$/),
@@ -251,6 +253,17 @@ commissionPayoutsRoute.post(
         updatedAt: new Date(),
       }).where(eq(commissionPayouts.id, id)).returning();
       await tx.update(commissionEntries).set({ status: "paid", updatedAt: new Date() }).where(eq(commissionEntries.payoutId, id));
+      if (payout.totalNetCents > 0) {
+        await tx.insert(expenses).values({
+          category: "commission",
+          amountCents: payout.totalNetCents,
+          paidAt: hktDate(new Date()),
+          method: "transfer",
+          reference: `佣金批次 ${payout.period} / ${payout.basis}`,
+          commissionPayoutId: id,
+          createdBy: c.get("user").id,
+        }).onConflictDoNothing();
+      }
       await tx.insert(auditLogs).values({
         actorId: c.get("user").id,
         action: "commission_payout_paid",
