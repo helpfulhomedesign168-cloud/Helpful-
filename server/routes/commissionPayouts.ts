@@ -16,7 +16,7 @@ import type { AppEnv } from "../auth";
 import { requireAuth } from "../auth";
 import { requireCapability } from "../guards";
 import { commissionRowsForMonth } from "../commissionLedger";
-import { buildCommissionAdjustmentRows } from "../commissionAdjustment";
+import { buildCommissionAdjustmentRows, mergeAdjustmentBaseline } from "../commissionAdjustment";
 import { hktDate, isValidMonth } from "../accounting";
 
 const createSchema = z.object({
@@ -25,6 +25,11 @@ const createSchema = z.object({
 });
 
 const error = (code: string, message: string) => ({ error: { code, message } });
+const dbCode = (error: unknown) => {
+  const direct = (error as { code?: string }).code;
+  const cause = (error as { cause?: { code?: string } }).cause?.code;
+  return direct ?? cause;
+};
 
 async function payoutDetail(id: string) {
   const db = getDb();
@@ -93,7 +98,7 @@ async function runSerializableOutcome<T>(fn: (tx: any) => Promise<T>): Promise<T
       return fn(tx);
     });
   } catch (caught) {
-    if ((caught as { code?: string }).code === "40001") {
+    if (dbCode(caught) === "40001") {
       return {
         status: 409,
         body: error("PAYOUT_CONFLICT", "佣金資料同時被更新，請重試。"),
@@ -104,23 +109,47 @@ async function runSerializableOutcome<T>(fn: (tx: any) => Promise<T>): Promise<T
 }
 
 async function ledgerSnapshotChanged(tx: any, payout: { id: string; period: string; basis: "invoice" | "collected"; adjustmentOfId: string | null }) {
-  if (payout.adjustmentOfId) return false;
   const db = tx;
   const { rows } = await commissionRowsForMonth(db, payout.period, payout.basis);
-  const entries = await db
-    .select({
-      invoiceId: commissionEntries.invoiceId,
-      beneficiaryName: commissionEntries.beneficiaryName,
-      role: commissionEntries.role,
-      commissionCents: commissionEntries.commissionCents,
-      reversalCents: commissionEntries.reversalCents,
-      netCommissionCents: commissionEntries.netCommissionCents,
-    })
-    .from(commissionEntries)
-    .where(eq(commissionEntries.payoutId, payout.id));
-  if (rows.length !== entries.length) return true;
+  const fields = {
+    invoiceId: commissionEntries.invoiceId,
+    beneficiaryName: commissionEntries.beneficiaryName,
+    role: commissionEntries.role,
+    commissionCents: commissionEntries.commissionCents,
+    reversalCents: commissionEntries.reversalCents,
+    netCommissionCents: commissionEntries.netCommissionCents,
+  };
   const key = (row: { invoiceId: string; beneficiaryName: string; role: string }) =>
-    `${row.invoiceId}|${row.beneficiaryName}|${row.role}`;
+    `${row.invoiceId}|${row.beneficiaryName.trim()}|${row.role}`;
+  if (payout.adjustmentOfId) {
+    const parentEntries = await db.select(fields).from(commissionEntries).where(eq(commissionEntries.payoutId, payout.adjustmentOfId));
+    const priorPaid = await db
+      .select({ id: commissionPayouts.id })
+      .from(commissionPayouts)
+      .where(and(
+        eq(commissionPayouts.adjustmentOfId, payout.adjustmentOfId),
+        eq(commissionPayouts.status, "paid"),
+        sql`${commissionPayouts.id} <> ${payout.id}`,
+      ));
+    const priorEntries = priorPaid.length
+      ? await db.select(fields).from(commissionEntries).where(inArray(commissionEntries.payoutId, priorPaid.map((item: { id: string }) => item.id)))
+      : [];
+    const ownEntries = await db.select(fields).from(commissionEntries).where(eq(commissionEntries.payoutId, payout.id));
+    const expected = mergeAdjustmentBaseline(
+      parentEntries as never,
+      [...priorEntries, ...ownEntries] as never,
+    );
+    const current = new Map(rows.map((row) => [key(row), row]));
+    if (expected.length !== rows.length) return true;
+    for (const entry of expected) {
+      const row = current.get(key(entry));
+      if (!row) return true;
+      if (row.commissionCents !== entry.commissionCents || row.reversalCents !== entry.reversalCents || row.netCommissionCents !== entry.netCommissionCents) return true;
+    }
+    return false;
+  }
+  const entries = await db.select(fields).from(commissionEntries).where(eq(commissionEntries.payoutId, payout.id));
+  if (rows.length !== entries.length) return true;
   const current = new Map(rows.map((row) => [key(row), row]));
   for (const entry of entries) {
     const row = current.get(key(entry));
@@ -287,10 +316,10 @@ commissionPayoutsRoute.post(
       if (caught instanceof Error && caught.message === "NEGATIVE_COMMISSION") {
         return c.json(error("NEGATIVE_COMMISSION", "佣金淨額為負數，請先處理退款或建立調整。"), 422);
       }
-      if ((caught as { code?: string }).code === "23505") {
+      if (dbCode(caught) === "23505") {
         return c.json(error("PAYOUT_EXISTS", "此月份及基準已有佣金批次。"), 409);
       }
-      if ((caught as { code?: string }).code === "40001") {
+      if (dbCode(caught) === "40001") {
         return c.json(error("PAYOUT_CONFLICT", "佣金資料同時被更新，請重試。"), 409);
       }
       throw caught;
@@ -318,7 +347,18 @@ commissionPayoutsRoute.post(
         if (existingAdjustment) throw new Error("ADJUSTMENT_EXISTS");
         const { rows, dataQualityWarning } = await commissionRowsForMonth(tx as never, parent.period, parent.basis);
         const parentEntries = await tx.select().from(commissionEntries).where(eq(commissionEntries.payoutId, parent.id));
-        const deltas = buildCommissionAdjustmentRows(parentEntries, rows);
+        const priorAdjustments = await tx
+          .select({ id: commissionPayouts.id })
+          .from(commissionPayouts)
+          .where(and(
+            eq(commissionPayouts.adjustmentOfId, parent.id),
+            eq(commissionPayouts.status, "paid"),
+          ));
+        const priorEntries = priorAdjustments.length
+          ? await tx.select().from(commissionEntries).where(inArray(commissionEntries.payoutId, priorAdjustments.map((item) => item.id)))
+          : [];
+        const baseline = mergeAdjustmentBaseline(parentEntries, priorEntries);
+        const deltas = buildCommissionAdjustmentRows(baseline, rows);
         if (deltas.length === 0) throw new Error("NO_ADJUSTMENT");
         const totals = deltas.reduce((summary, row) => ({
           commission: summary.commission + row.commissionCents,
@@ -367,7 +407,7 @@ commissionPayoutsRoute.post(
       if (message === "ADJUSTMENT_OF_ADJUSTMENT") return c.json(error("INVALID_ADJUSTMENT", "調整批次不可再建立調整。"), 409);
       if (message === "ADJUSTMENT_EXISTS") return c.json(error("ADJUSTMENT_EXISTS", "此批次已有調整批次。"), 409);
       if (message === "NO_ADJUSTMENT") return c.json(error("NO_ADJUSTMENT", "此批次沒有需要調整的佣金。"), 422);
-      if ((caught as { code?: string }).code === "40001") return c.json(error("PAYOUT_CONFLICT", "佣金資料同時被更新，請重試。"), 409);
+      if (dbCode(caught) === "40001") return c.json(error("PAYOUT_CONFLICT", "佣金資料同時被更新，請重試。"), 409);
       throw caught;
     }
   },

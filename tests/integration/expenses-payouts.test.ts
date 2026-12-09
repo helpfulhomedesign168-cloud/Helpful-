@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 import postgres from "postgres";
 import type { AppEnv } from "../../server/auth";
+import { assertSafeTestDatabase } from "./safety";
 
 const testDbUrl = process.env.TEST_DATABASE_URL;
 const userId = "00000000-0000-4000-8000-000000000001";
@@ -33,6 +34,7 @@ describe.skipIf(!testDbUrl)("expenses + commission payouts integration", () => {
   let app: Hono<AppEnv>;
 
   beforeAll(async () => {
+    assertSafeTestDatabase(testDbUrl!);
     process.env.DATABASE_URL = testDbUrl;
     process.env.SUPABASE_URL = process.env.SUPABASE_URL ?? "http://localhost:54321";
     process.env.NODE_ENV = "test";
@@ -68,6 +70,7 @@ describe.skipIf(!testDbUrl)("expenses + commission payouts integration", () => {
     const { commissionPayoutsRoute } = await import("../../server/routes/commissionPayouts");
     const { reportsRoute } = await import("../../server/routes/reports");
     const { invoicesRoute } = await import("../../server/routes/invoices");
+    const { receiptsRoute } = await import("../../server/routes/receipts");
     app = new Hono<AppEnv>();
     app.use("*", async (c, next) => {
       c.set("requestId", "integration-test");
@@ -77,6 +80,7 @@ describe.skipIf(!testDbUrl)("expenses + commission payouts integration", () => {
     app.route("/commission-payouts", commissionPayoutsRoute);
     app.route("/reports", reportsRoute);
     app.route("/invoices", invoicesRoute);
+    app.route("/receipts", receiptsRoute);
   }, 30_000);
 
   afterAll(async () => {
@@ -135,6 +139,28 @@ describe.skipIf(!testDbUrl)("expenses + commission payouts integration", () => {
     expect((await after.json() as { total: number }).total).toBe(0);
   }, 30_000);
 
+  it("returns role-qualified reversals in the commission report", async () => {
+    await sql`
+      insert into cancellation_cases (
+        invoice_id, reason, status, refund_amount_cents, commission_reversals, created_by, completed_at, completed_by
+      ) values (
+        ${invoiceId}, 'integration reversal', 'completed', 8000,
+        ${sql.json([{ actorName: "Milo", role: "sales", amountCents: 8000 }])},
+        ${userId}, now(), ${userId}
+      )
+    `;
+    const invoiceBasis = await app.request("/reports/commissions?month=2026-12&basis=invoice");
+    expect(invoiceBasis.status).toBe(200);
+    expect((await invoiceBasis.json() as { summary: { reversalCents: number } }).summary.reversalCents).toBe(8000);
+    const collectedBasis = await app.request("/reports/commissions?month=2026-12&basis=collected");
+    expect((await collectedBasis.json() as { summary: { reversalCents: number } }).summary.reversalCents).toBe(0);
+    const accounting = await app.request("/reports/accounting?month=2026-12");
+    const sales = (await accounting.json() as { sales: Array<{ name: string; salesCommissionCents: number; netCommissionCents: number }> }).sales;
+    const milo = sales.find((row) => row.name === "Milo");
+    expect(milo?.netCommissionCents).toBe((milo?.salesCommissionCents ?? 0) - 8000);
+    await sql`delete from cancellation_cases where invoice_id = ${invoiceId}`;
+  }, 30_000);
+
   it("creates, pays, and negatively adjusts a commission payout", async () => {
     const create = await app.request("/commission-payouts", {
       method: "POST",
@@ -168,6 +194,43 @@ describe.skipIf(!testDbUrl)("expenses + commission payouts integration", () => {
       select amount_cents from expenses where commission_payout_id = ${adjustment.id}
     `;
     expect(recovery[0]?.amount_cents).toBe(adjustment.totalNetCents);
+
+    await sql`update invoices set total_cents = 25000, updated_at = now() where id = ${invoiceId}`;
+    const secondAdjust = await app.request(`/commission-payouts/${payout.id}/adjust`, { method: "POST" });
+    expect(secondAdjust.status).toBe(201);
+    const second = await secondAdjust.json() as { id: string; totalNetCents: number };
+    expect(second.totalNetCents).toBe(-2000);
+    expect((await app.request(`/commission-payouts/${second.id}/approve`, { method: "POST" })).status).toBe(200);
+    expect((await app.request(`/commission-payouts/${second.id}/paid`, { method: "POST" })).status).toBe(200);
+    const cumulativeExpenses = await sql`
+      select coalesce(sum(amount_cents), 0)::bigint as total
+      from expenses
+      where commission_payout_id in (${payout.id}, ${adjustment.id}, ${second.id})
+    `;
+    expect(Number(cumulativeExpenses[0]?.total)).toBe(2000);
+  }, 30_000);
+
+  it("uses HKT month boundaries for accounting and commissions", async () => {
+    const boundaryA = "00000000-0000-4000-8000-000000000030";
+    const boundaryB = "00000000-0000-4000-8000-000000000031";
+    await sql`
+      insert into invoices (id, number, customer_id, status, current_version, categories, sales_name, supervisor_name, team, total_cents, valid_paid_cents, created_by, created_at, updated_at)
+      values (${boundaryA}, 'HKT-BOUNDARY-A', ${customerId}, 'issued', 1, '[]'::jsonb, 'Milo', 'Don', 'A', 1000, 0, ${userId}, '2026-11-30T16:30:00Z', '2026-11-30T16:30:00Z'),
+             (${boundaryB}, 'HKT-BOUNDARY-B', ${customerId}, 'issued', 1, '[]'::jsonb, 'Milo', 'Don', 'A', 1000, 0, ${userId}, '2026-12-31T16:30:00Z', '2026-12-31T16:30:00Z')
+    `;
+    const accounting = await app.request("/reports/accounting?month=2026-12");
+    expect(accounting.status).toBe(200);
+    const accountingBody = await accounting.json() as { timezone: string; plBasis: string; netProfitDeprecated: string; jobs: Array<{ invoiceNumber: string }> };
+    expect(accountingBody.timezone).toBe("Asia/Hong_Kong");
+    expect(accountingBody.plBasis).toBe("accrual");
+    expect(accountingBody.netProfitDeprecated).toContain("accrualNetProfitCents");
+    expect(accountingBody.jobs.some((job) => job.invoiceNumber === "HKT-BOUNDARY-A")).toBe(true);
+    expect(accountingBody.jobs.some((job) => job.invoiceNumber === "HKT-BOUNDARY-B")).toBe(false);
+    const commissions = await app.request("/reports/commissions?month=2026-12&basis=invoice");
+    const commissionBody = await commissions.json() as { rows: Array<{ invoiceNumber: string }> };
+    expect(commissionBody.rows.some((row) => row.invoiceNumber === "HKT-BOUNDARY-A")).toBe(true);
+    expect(commissionBody.rows.some((row) => row.invoiceNumber === "HKT-BOUNDARY-B")).toBe(false);
+    await sql`delete from invoices where id in (${boundaryA}, ${boundaryB})`;
   }, 30_000);
 
   it("uses the annual global D/H/T invoice sequence", async () => {
@@ -209,6 +272,108 @@ describe.skipIf(!testDbUrl)("expenses + commission payouts integration", () => {
     const second = await request("Jason", "圖", "90000002");
     expect(second.status).toBe(201);
     expect((await second.json() as { number: string }).number).toBe("T01260002");
+  }, 30_000);
+
+  it("handles money aggregates above the 32-bit integer limit", async () => {
+    const hugeInvoice = "00000000-0000-4000-8000-000000000010";
+    const hugeVersionA = "00000000-0000-4000-8000-000000000011";
+    const hugeVersionB = "00000000-0000-4000-8000-000000000012";
+    const hugePaymentA = "00000000-0000-4000-8000-000000000013";
+    const hugePaymentB = "00000000-0000-4000-8000-000000000014";
+    const hugeInvoiceB = "00000000-0000-4000-8000-000000000015";
+    await sql`
+      insert into invoices (id, number, customer_id, status, current_version, categories, total_cents, valid_paid_cents, created_by, created_at, updated_at)
+      values (${hugeInvoice}, 'INT-HUGE-A', ${customerId}, 'issued', 1, '[]'::jsonb, 1100000000, 1100000000, ${userId}, '2026-12-09T04:00:00Z', '2026-12-09T04:00:00Z'),
+             (${hugeInvoiceB}, 'INT-HUGE-B', ${customerId}, 'issued', 1, '[]'::jsonb, 1100000000, 1100000000, ${userId}, '2026-12-09T04:00:00Z', '2026-12-09T04:00:00Z')
+    `;
+    await sql`
+      insert into invoice_versions (id, invoice_id, version_no, reason, created_by)
+      values (${hugeVersionA}, ${hugeInvoice}, 1, 'test', ${userId}), (${hugeVersionB}, ${hugeInvoiceB}, 1, 'test', ${userId})
+    `;
+    await sql`
+      insert into payments (id, invoice_id, version_id, installment, amount_cents, method, custody, cleared, status, paid_at, created_by)
+      values (${hugePaymentA}, ${hugeInvoice}, ${hugeVersionA}, 1, 1100000000, 'transfer', 'company', true, 'valid', '2026-12-09', ${userId}),
+             (${hugePaymentB}, ${hugeInvoiceB}, ${hugeVersionB}, 1, 1100000000, 'transfer', 'company', true, 'valid', '2026-12-09', ${userId})
+    `;
+    await sql`
+      insert into receipts (number, payment_id, amount_cents, issued_by)
+      values ('RCPT-HUGE-A', ${hugePaymentA}, 1100000000, ${userId}), ('RCPT-HUGE-B', ${hugePaymentB}, 1100000000, ${userId})
+    `;
+    const summary = await app.request("/reports/summary");
+    expect(summary.status).toBe(200);
+    expect((await summary.json() as { totals: { billedCents: number } }).totals.billedCents).toBeGreaterThan(2_200_000_000);
+    const receipts = await app.request("/receipts");
+    expect(receipts.status).toBe(200);
+    expect((await receipts.json() as { totalAmountCents: number }).totalAmountCents).toBe(2_200_000_000);
+  }, 30_000);
+
+  it("excludes unreconciled legacy manual commission expenses by default", async () => {
+    const payoutId = "00000000-0000-4000-8000-000000000020";
+    await sql`
+      insert into commission_payouts (id, period, basis, status, total_commission_cents, total_reversal_cents, total_net_cents, created_by)
+      values (${payoutId}, '2099-01', 'invoice', 'draft', 1000, 0, 1000, ${userId})
+    `;
+    await sql`
+      insert into expenses (category, amount_cents, paid_at, method, reference, commission_payout_id, created_by)
+      values ('commission', 1000, '2099-01-01', 'transfer', 'AUTO-COMMISSION', ${payoutId}, ${userId}),
+             ('commission', 1000, '2099-01-01', 'transfer', 'LEGACY-COMMISSION', null, ${userId})
+    `;
+    const defaultExpenses = await app.request("/expenses?from=2099-01-01&to=2099-01-31");
+    const defaultBody = await defaultExpenses.json() as { totalCents: number; excludedLegacyCommissionCents: number };
+    expect(defaultBody.totalCents).toBe(1000);
+    expect(defaultBody.excludedLegacyCommissionCents).toBe(1000);
+    const included = await app.request("/expenses?from=2099-01-01&to=2099-01-31&includeLegacyCommission=true");
+    expect((await included.json() as { totalCents: number }).totalCents).toBe(2000);
+    const accounting = await app.request("/reports/accounting?month=2099-01");
+    expect((await accounting.json() as { cashExpensesCents: number }).cashExpensesCents).toBe(1000);
+    await sql`delete from expenses where paid_at = '2099-01-01' and category = 'commission'`;
+    await sql`delete from commission_payouts where id = ${payoutId}`;
+  }, 30_000);
+
+  it("serializes concurrent paid requests for one payout", async () => {
+    const concurrentInvoice = "00000000-0000-4000-8000-000000000040";
+    await sql`
+      insert into invoices (id, number, customer_id, status, current_version, categories, sales_name, supervisor_name, team, total_cents, valid_paid_cents, created_by, created_at, updated_at)
+      values (${concurrentInvoice}, 'INT-CONCURRENT-2026-11', ${customerId}, 'issued', 1, '[]'::jsonb, 'Milo', 'Don', 'A', 100000, 0, ${userId}, '2026-11-05T04:00:00Z', '2026-11-05T04:00:00Z')
+    `;
+    const created = await app.request("/commission-payouts", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ period: "2026-11", basis: "invoice" }),
+    });
+    expect(created.status).toBe(201);
+    const payout = await created.json() as { id: string };
+    expect((await app.request(`/commission-payouts/${payout.id}/approve`, { method: "POST" })).status).toBe(200);
+    const responses = await Promise.all([
+      app.request(`/commission-payouts/${payout.id}/paid`, { method: "POST" }),
+      app.request(`/commission-payouts/${payout.id}/paid`, { method: "POST" }),
+    ]);
+    expect(responses.map((response) => response.status).sort()).toEqual([200, 409]);
+    const [expenseCount] = await sql`select count(*)::int as count from expenses where commission_payout_id = ${payout.id}`;
+    expect(Number(expenseCount?.count)).toBe(1);
+    await sql`delete from expenses where commission_payout_id = ${payout.id}`;
+    await sql`delete from commission_entries where payout_id = ${payout.id}`;
+    await sql`delete from commission_payouts where id = ${payout.id}`;
+    await sql`delete from invoices where id = ${concurrentInvoice}`;
+  }, 30_000);
+
+  it("refuses migration preflight when duplicate active payouts exist", async () => {
+    await sql`drop index if exists commission_payouts_active_period_basis_unique`;
+    try {
+      await sql`
+        insert into commission_payouts (period, basis, status, total_commission_cents, total_reversal_cents, total_net_cents, created_by)
+        values ('2099-04', 'invoice', 'draft', 1, 0, 1, ${userId}),
+               ('2099-04', 'invoice', 'draft', 2, 0, 2, ${userId})
+      `;
+      expect(() => execFileSync(resolve("node_modules/.bin/tsx"), ["server/scripts/preflightCommissionPayouts.ts"], {
+        cwd: process.cwd(),
+        env: { ...process.env, DATABASE_URL: testDbUrl },
+        stdio: "pipe",
+      })).toThrow();
+    } finally {
+      await sql`delete from commission_payouts where period = '2099-04'`;
+      await sql`create unique index if not exists commission_payouts_active_period_basis_unique on commission_payouts (period, basis) where status in ('draft','approved','paid') and adjustment_of_id is null`;
+    }
   }, 30_000);
 
   it("rejects approval after the invoice changed", async () => {

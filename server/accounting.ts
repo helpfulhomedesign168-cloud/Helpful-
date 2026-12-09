@@ -83,3 +83,18 @@ export function isValidMonth(value: string | undefined): value is string {
   const month = Number(value.slice(5));
   return month >= 1 && month <= 12;
 }
+
+
+export function shiftHktMonth(month: string, delta: number) {
+  const [year, mon] = month.split("-").map(Number);
+  const date = new Date(Date.UTC(year, mon - 1 + delta, 1));
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+
+export function hktMonthRange(month: string) {
+  const nextMonth = shiftHktMonth(month, 1);
+  return {
+    start: new Date(`${month}-01T00:00:00+08:00`),
+    end: new Date(`${nextMonth}-01T00:00:00+08:00`),
+  };
+}

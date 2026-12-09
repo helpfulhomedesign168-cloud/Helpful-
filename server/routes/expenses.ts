@@ -51,7 +51,10 @@ async function listPayload(c: any) {
   const page = Number(c.req.query("page") ?? 1);
   const pageSize = Number(c.req.query("pageSize") ?? 50);
   if (!Number.isInteger(page) || page < 1 || !Number.isInteger(pageSize) || pageSize < 1 || pageSize > 100) throw new Error("INVALID_PAGE");
+  const includeLegacyCommission = c.req.query("includeLegacyCommission") === "true";
+  const legacyManualCommissionCondition = sql`${expenses.category} = 'commission' and ${expenses.commissionPayoutId} is null`;
   const conditions = [gte(expenses.paidAt, from), lte(expenses.paidAt, to), isNull(expenses.voidedAt)];
+  if (!includeLegacyCommission) conditions.push(sql`not (${expenses.category} = 'commission' and ${expenses.commissionPayoutId} is null)`);
   if (category) conditions.push(eq(expenses.category, category as keyof typeof categoryNames));
   const where = and(...conditions);
   const db = getDb();
@@ -96,9 +99,11 @@ async function listPayload(c: any) {
   }).from(expenses).where(where).groupBy(expenses.category);
   const [legacyManualCommission] = await db.select({
     count: sql<number>`count(*)::int`,
+    amountCents: sql<number>`coalesce(sum(${expenses.amountCents}), 0)::bigint`,
   }).from(expenses).where(and(
-    eq(expenses.category, "commission"),
-    isNull(expenses.commissionPayoutId),
+    legacyManualCommissionCondition,
+    gte(expenses.paidAt, from),
+    lte(expenses.paidAt, to),
     isNull(expenses.voidedAt),
   ));
   const byCategory = Object.keys(categoryNames).map((key) => {
@@ -113,6 +118,8 @@ async function listPayload(c: any) {
     total: Number(totals?.total ?? 0),
     totalCents: Number(totals?.totalCents ?? 0),
     legacyManualCommissionCount: Number(legacyManualCommission?.count ?? 0),
+    excludedLegacyCommissionCents: Number(legacyManualCommission?.amountCents ?? 0),
+    includeLegacyCommission,
     byCategory,
     rows,
   };

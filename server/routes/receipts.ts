@@ -72,7 +72,7 @@ receiptsRoute.get(
     const [totalRow] = await db
       .select({
         total: sql<number>`count(*)::int`,
-        totalAmountCents: sql<number>`coalesce(sum(${receipts.amountCents}), 0)::int`,
+        totalAmountCents: sql<number>`coalesce(sum(${receipts.amountCents}), 0)::bigint`,
       })
       .from(receipts)
       .innerJoin(payments, eq(receipts.paymentId, payments.id))

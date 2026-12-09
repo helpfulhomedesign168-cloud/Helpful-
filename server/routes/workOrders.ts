@@ -403,7 +403,7 @@ workOrdersRoute.post(
     }
     const [paid] = await getDb()
       .select({
-        total: sql<number>`coalesce(sum(${payments.amountCents}), 0)::int`,
+        total: sql<number>`coalesce(sum(${payments.amountCents}), 0)::bigint`,
       })
       .from(payments)
       .where(

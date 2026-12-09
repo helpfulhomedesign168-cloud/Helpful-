@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { and, desc, eq, gte, inArray, isNull, lte, or, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, lt, lte, not, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { getDb } from "../db/client";
 import {
@@ -15,6 +15,7 @@ import {
   users,
 } from "../db/schema";
 import { commissionRates, commissionTotalCents, normalizeCommissionReversals } from "../commission";
+import { allocateCommissionReversals, type CommissionReversalInput } from "../commissionReversal";
 import type { AppEnv } from "../auth";
 import { requireAuth } from "../auth";
 import { requireCapability } from "../guards";
@@ -22,8 +23,10 @@ import {
   agingBucket,
   agingDays,
   hktDate,
+  hktMonthRange,
   hktPeriod,
   isValidMonth,
+  shiftHktMonth,
   netBilledCents,
   netCollectedCents,
   REPORT_TIMEZONE,
@@ -42,14 +45,14 @@ reportsRoute.get(
     const [totals] = await db
       .select({
         invoiceCount: sql<number>`count(*)::int`,
-        billedCents: sql<number>`coalesce(sum(${invoices.totalCents}), 0)::int`,
-        collectedCents: sql<number>`coalesce(sum(${invoices.validPaidCents}), 0)::int`,
-        outstandingCents: sql<number>`coalesce(sum(case when ${invoices.status} in ('issued','partially_paid','paid','released','completed') then greatest(${invoices.totalCents} - ${invoices.validPaidCents}, 0) else 0 end), 0)::int`,
+        billedCents: sql<number>`coalesce(sum(${invoices.totalCents}), 0)::bigint`,
+        collectedCents: sql<number>`coalesce(sum(${invoices.validPaidCents}), 0)::bigint`,
+        outstandingCents: sql<number>`coalesce(sum(case when ${invoices.status} in ('issued','partially_paid','paid','released','completed') then greatest(${invoices.totalCents} - ${invoices.validPaidCents}, 0) else 0 end), 0)::bigint`,
       })
       .from(invoices)
       .where(sql`${invoices.status} <> 'voided'`);
     const [refund] = await db
-      .select({ refundedCents: sql<number>`coalesce(sum(${cancellationCases.refundAmountCents}), 0)::int` })
+      .select({ refundedCents: sql<number>`coalesce(sum(${cancellationCases.refundAmountCents}), 0)::bigint` })
       .from(cancellationCases)
       .innerJoin(invoices, eq(cancellationCases.invoiceId, invoices.id))
       .where(and(eq(cancellationCases.status, "completed"), sql`${invoices.status} <> 'voided'`));
@@ -58,7 +61,7 @@ reportsRoute.get(
       .select({
         status: invoices.status,
         count: sql<number>`count(*)::int`,
-        totalCents: sql<number>`coalesce(sum(${invoices.totalCents}), 0)::int`,
+        totalCents: sql<number>`coalesce(sum(${invoices.totalCents}), 0)::bigint`,
       })
       .from(invoices)
       .groupBy(invoices.status);
@@ -76,14 +79,20 @@ reportsRoute.get(
       .innerJoin(customers, eq(invoices.customerId, customers.id))
       .orderBy(desc(invoices.createdAt))
       .limit(10);
+    const billedCents = Number(totals.billedCents);
+    const collectedCents = Number(totals.collectedCents);
+    const outstandingCents = Number(totals.outstandingCents);
     return c.json({
       totals: {
         ...totals,
+        billedCents,
+        collectedCents,
+        outstandingCents,
         refundedCents,
-        netBilledCents: netBilledCents(Number(totals.billedCents), refundedCents),
-        netCollectedCents: netCollectedCents(Number(totals.collectedCents), refundedCents),
+        netBilledCents: netBilledCents(billedCents, refundedCents),
+        netCollectedCents: netCollectedCents(collectedCents, refundedCents),
       },
-      statuses,
+      statuses: statuses.map((row) => ({ ...row, totalCents: Number(row.totalCents) })),
       recent,
     });
   },
@@ -98,7 +107,7 @@ reportsRoute.get(
     const statusFilter = c.req.query("status") ?? "all";
     const db = getDb();
     const conditions = [];
-    if (month) conditions.push(sql`to_char(${invoices.createdAt}, 'YYYY-MM') = ${month}`);
+    if (month) conditions.push(sql`to_char(${invoices.createdAt} AT TIME ZONE 'Asia/Hong_Kong', 'YYYY-MM') = ${month}`);
     const invoiceRows = await db
       .select({
         id: invoices.id,
@@ -292,6 +301,7 @@ reportsRoute.get(
       .from(expenses)
       .where(and(
         isNull(expenses.voidedAt),
+        sql`${expenses.category} <> 'commission' or ${expenses.commissionPayoutId} is not null`,
         gte(expenses.paidAt, range.from),
         lte(expenses.paidAt, range.to),
       ));
@@ -431,7 +441,7 @@ reportsRoute.get(
       .from(invoices)
       .where(sql`to_char(${invoices.createdAt} AT TIME ZONE 'Asia/Hong_Kong', 'YYYY-MM') = ${month}`);
     const refundRows = await db
-      .select({ invoiceId: cancellationCases.invoiceId, refundedCents: sql<number>`coalesce(sum(${cancellationCases.refundAmountCents}), 0)::int` })
+      .select({ invoiceId: cancellationCases.invoiceId, refundedCents: sql<number>`coalesce(sum(${cancellationCases.refundAmountCents}), 0)::bigint` })
       .from(cancellationCases)
       .where(eq(cancellationCases.status, "completed"))
       .groupBy(cancellationCases.invoiceId);
@@ -440,17 +450,28 @@ reportsRoute.get(
       .select({ invoiceId: cancellationCases.invoiceId, commissionReversals: cancellationCases.commissionReversals })
       .from(cancellationCases)
       .where(eq(cancellationCases.status, "completed"));
-    const reversalsByInvoice = new Map<string, Map<string, number>>();
+    const reversalsByInvoice = new Map<string, CommissionReversalInput[]>();
     let dataQualityWarning = false;
+    let skippedReversalCount = 0;
+    let unallocatedReversalCents = 0;
     for (const row of reversalRows) {
-      const map = new Map<string, number>();
+      const entries: CommissionReversalInput[] = [];
       for (const item of normalizeCommissionReversals(row.commissionReversals)) {
         const name = typeof item.actorName === "string" ? item.actorName.trim() : "";
-        const amount = typeof item.amountCents === "number" ? item.amountCents : typeof item.amount === "number" ? Math.round(item.amount * 100) : NaN;
-        if (!name || !Number.isFinite(amount)) { dataQualityWarning = true; continue; }
-        map.set(name, (map.get(name) ?? 0) + amount);
+        const role = typeof item.role === "string" ? item.role : null;
+        const amountCents = typeof item.amountCents === "number"
+          ? item.amountCents
+          : typeof item.amount === "number"
+            ? Math.round(item.amount * 100)
+            : NaN;
+        if (!name || !Number.isFinite(amountCents)) {
+          dataQualityWarning = true;
+          skippedReversalCount += 1;
+          continue;
+        }
+        entries.push({ name, role, amountCents });
       }
-      reversalsByInvoice.set(row.invoiceId, map);
+      reversalsByInvoice.set(row.invoiceId, entries);
     }
     const [head] = await db
       .select({ name: users.name })
@@ -464,34 +485,40 @@ reportsRoute.get(
         const refunded = refundByInvoice.get(invoice.id) ?? 0;
         const netCollected = Math.max(0, invoice.validPaidCents - refunded);
         const baseCents = basis === "invoice" ? invoice.totalCents : netCollected;
-        const reversalMap = reversalsByInvoice.get(invoice.id) ?? new Map<string, number>();
-        return [
-          { role: "sales", name: invoice.salesName, rate: rates.sales },
-          { role: "supervisor", name: invoice.supervisorName, rate: rates.supervisor },
-          { role: "head", name: rates.head > 0 ? head?.name ?? null : null, rate: rates.head },
+        const roleItems = [
+          { role: "sales" as const, name: invoice.salesName, rate: rates.sales },
+          { role: "supervisor" as const, name: invoice.supervisorName, rate: rates.supervisor },
+          { role: "head" as const, name: rates.head > 0 ? head?.name ?? null : null, rate: rates.head },
         ]
           .filter((item) => Boolean(item.name?.trim()) && item.rate > 0)
-          .map((item) => {
-            const commissionCents = Math.round(baseCents * item.rate);
-            const name = item.name!.trim();
-            const exactReversal = reversalMap.get(`${item.role}|${name}`) ?? 0;
-            const legacyReversal = item.role === "sales" ? reversalMap.get(`legacy|${name}`) ?? 0 : 0;
-            const reversalCents = basis === "collected" ? 0 : exactReversal + legacyReversal;
-            return {
-              invoiceId: invoice.id,
-              invoiceNumber: invoice.number,
-              salesName: invoice.salesName,
-              supervisorName: invoice.supervisorName,
-              headName: head?.name ?? null,
-              beneficiaryName: item.name,
-              role: item.role,
-              rate: item.rate,
-              baseCents,
-              commissionCents,
-              reversalCents,
-              netCommissionCents: commissionCents - reversalCents,
-            };
-          });
+          .map((item) => ({
+            ...item,
+            name: item.name!.trim(),
+            commissionCents: Math.round(baseCents * item.rate),
+          }));
+        const allocation = allocateCommissionReversals(
+          reversalsByInvoice.get(invoice.id) ?? [],
+          roleItems.map((item) => ({ role: item.role, name: item.name, commissionCents: item.commissionCents })),
+        );
+        if (allocation.warningCount > 0) dataQualityWarning = true;
+        unallocatedReversalCents += allocation.unallocatedCents;
+        return roleItems.map((item) => {
+          const reversalCents = basis === "collected" ? 0 : allocation.allocations.get(`${item.role}|${item.name}`) ?? 0;
+          return {
+            invoiceId: invoice.id,
+            invoiceNumber: invoice.number,
+            salesName: invoice.salesName,
+            supervisorName: invoice.supervisorName,
+            headName: head?.name ?? null,
+            beneficiaryName: item.name,
+            role: item.role,
+            rate: item.rate,
+            baseCents,
+            commissionCents: item.commissionCents,
+            reversalCents,
+            netCommissionCents: item.commissionCents - reversalCents,
+          };
+        });
       });
     const summary = {
       commissionCents: rows.reduce((sum, row) => sum + row.commissionCents, 0),
@@ -505,7 +532,9 @@ reportsRoute.get(
       timezone: REPORT_TIMEZONE,
       summary,
       rows,
-      ...(dataQualityWarning ? { dataQualityWarning: "部分佣金 reversal 格式不完整，已跳過。" } : {}),
+      skippedReversalCount,
+      unallocatedReversalCents,
+      ...(dataQualityWarning ? { dataQualityWarning: "部分佣金 reversal 格式不完整或未能分配。" } : {}),
     });
   },
 );
@@ -515,14 +544,13 @@ reportsRoute.get(
   requireAuth,
   requireCapability("report.read"),
   async (c) => {
-    const month = c.req.query("month") ?? new Date().toISOString().slice(0, 7);
+    const month = c.req.query("month") ?? hktDate(new Date()).slice(0, 7);
     if (!isValidMonth(month)) {
       return c.json({ error: { code: "VALIDATION_ERROR", message: "月份格式不正確。" } }, 400);
     }
     const db = getDb();
-    const [selectedYear, selectedMonth] = month.split("-").map(Number);
-    const rangeStart = new Date(Date.UTC(selectedYear, selectedMonth - 6, 1)).toISOString().slice(0, 10);
-    const rangeEnd = new Date(Date.UTC(selectedYear, selectedMonth, 1)).toISOString().slice(0, 10);
+    const rangeStart = hktMonthRange(shiftHktMonth(month, -5)).start;
+    const rangeEnd = hktMonthRange(month).end;
     const monthInvoices = await db
       .select({
         id: invoices.id,
@@ -540,11 +568,11 @@ reportsRoute.get(
       })
       .from(invoices)
       .innerJoin(customers, eq(invoices.customerId, customers.id))
-      .where(sql`${invoices.createdAt} >= ${rangeStart}::date and ${invoices.createdAt} < ${rangeEnd}::date`);
+      .where(and(gte(invoices.createdAt, rangeStart), lt(invoices.createdAt, rangeEnd)));
     const refundRows = await db
       .select({
         invoiceId: cancellationCases.invoiceId,
-        refundedCents: sql<number>`coalesce(sum(${cancellationCases.refundAmountCents}), 0)::int`,
+        refundedCents: sql<number>`coalesce(sum(${cancellationCases.refundAmountCents}), 0)::bigint`,
       })
       .from(cancellationCases)
       .where(eq(cancellationCases.status, "completed"))
@@ -555,21 +583,38 @@ reportsRoute.get(
       .from(cancellationCases)
       .where(eq(cancellationCases.status, "completed"));
     const commissionReversalByInvoice = new Map<string, number>();
+    const reversalEntriesByInvoice = new Map<string, CommissionReversalInput[]>();
+    let skippedReversalCount = 0;
+    let unallocatedReversalCents = 0;
     for (const row of reversalRows) {
-      const total = normalizeCommissionReversals(row.commissionReversals).reduce((sum, item) => {
+      let total = 0;
+      const entries: CommissionReversalInput[] = [];
+      for (const item of normalizeCommissionReversals(row.commissionReversals)) {
+        const name = typeof item.actorName === "string" ? item.actorName.trim() : "";
+        const role = typeof item.role === "string" ? item.role : null;
         const amount = typeof item.amountCents === "number"
           ? item.amountCents
           : typeof item.amount === "number"
             ? Math.round(item.amount * 100)
-            : 0;
-        return sum + (Number.isFinite(amount) ? amount : 0);
-      }, 0);
+            : NaN;
+        if (!name || !Number.isFinite(amount)) {
+          skippedReversalCount += 1;
+          continue;
+        }
+        entries.push({ name, role, amountCents: amount });
+        total += amount;
+      }
+      reversalEntriesByInvoice.set(row.invoiceId, entries);
       commissionReversalByInvoice.set(row.invoiceId, total);
     }
     const [cashExpenseTotal] = await db
       .select({ total: sql<number>`coalesce(sum(${expenses.amountCents}), 0)::bigint` })
       .from(expenses)
-      .where(and(isNull(expenses.voidedAt), sql`to_char(${expenses.paidAt}, 'YYYY-MM') = ${month}`));
+      .where(and(
+        isNull(expenses.voidedAt),
+        sql`${expenses.category} <> 'commission' or ${expenses.commissionPayoutId} is not null`,
+        sql`to_char(${expenses.paidAt}, 'YYYY-MM') = ${month}`,
+      ));
     const cashExpensesCents = Number(cashExpenseTotal?.total ?? 0);
     // Accrual P&L: project costs are accrued from work orders. Non-project
     // overhead is recognised in the month it is recorded; contractor fees
@@ -579,6 +624,7 @@ reportsRoute.get(
       .from(expenses)
       .where(and(
         isNull(expenses.voidedAt),
+        sql`${expenses.category} <> 'commission' or ${expenses.commissionPayoutId} is not null`,
         sql`to_char(${expenses.paidAt}, 'YYYY-MM') = ${month}`,
         or(
           inArray(expenses.category, ["materials", "other"]),
@@ -616,7 +662,7 @@ reportsRoute.get(
       .where(and(eq(users.role, "head"), eq(users.active, true)))
       .limit(1);
     const jobs = monthInvoices
-      .filter((invoice) => invoice.createdAt.toISOString().slice(0, 7) === month)
+      .filter((invoice) => hktPeriod(invoice.createdAt, "month") === month)
       .filter((invoice) => invoice.status !== "voided")
       .map((invoice) => {
         const order = orderByInvoice.get(invoice.id);
@@ -651,6 +697,19 @@ reportsRoute.get(
         );
         const commissionReversalCents = commissionReversalByInvoice.get(invoice.id) ?? 0;
         const netCommissionCents = commissionCents - commissionReversalCents;
+        const roleItems = [
+          { role: "sales" as const, rate: rates.sales, name: invoice.salesName, commissionCents: salesCommissionCents },
+          { role: "supervisor" as const, rate: rates.supervisor, name: invoice.supervisorName, commissionCents: supervisorCommissionCents },
+          { role: "head" as const, rate: rates.head, name: rates.head > 0 ? head?.name ?? null : null, commissionCents: headCommissionCents },
+        ].filter((item) => Boolean(item.name?.trim()) && item.rate > 0);
+        const reversalAllocation = allocateCommissionReversals(
+          reversalEntriesByInvoice.get(invoice.id) ?? [],
+          roleItems.map((item) => ({ role: item.role, name: item.name!.trim(), commissionCents: item.commissionCents })),
+        );
+        unallocatedReversalCents += reversalAllocation.unallocatedCents;
+        const salesReversalCents = invoice.salesName
+          ? reversalAllocation.allocations.get(`${"sales"}|${invoice.salesName.trim()}`) ?? 0
+          : 0;
         return {
           invoiceId: invoice.id,
           invoiceNumber: invoice.number,
@@ -671,6 +730,7 @@ reportsRoute.get(
           commissionCents,
           commissionReversalCents,
           netCommissionCents,
+          salesReversalCents,
           salesCommissionCents,
           supervisorCommissionCents,
           headCommissionCents,
@@ -690,7 +750,7 @@ reportsRoute.get(
       row.supervisorCommissionCents += job.supervisorCommissionCents;
       row.headCommissionCents += job.headCommissionCents;
       row.commissionCents += job.commissionCents;
-      row.netCommissionCents += job.netCommissionCents;
+      row.netCommissionCents += job.salesCommissionCents - job.salesReversalCents;
       if (job.missingTeam) row.missingTeamCount += 1;
       salesMap.set(name, row);
     }
@@ -709,14 +769,14 @@ reportsRoute.get(
     const accrualNetProfitCents = netTurnoverCents - accruedTotalExpensesCents;
     const cashNetProfitCents = netCollectedTotalCents - cashExpensesCents;
     const dataQualityWarnings: string[] = [];
+    if (skippedReversalCount > 0) dataQualityWarnings.push(`有 ${skippedReversalCount} 筆佣金 reversal 格式不完整，已跳過。`);
+    if (unallocatedReversalCents > 0) dataQualityWarnings.push(`有 HK$${(unallocatedReversalCents / 100).toFixed(2)} 佣金 reversal 未能分配。`);
     if (jobs.some((job) => job.refundedCents > job.collectedCents)) {
       dataQualityWarnings.push("有退款金額高於已收金額的資料，淨收款已以 0 為下限。");
     }
     const trend = Array.from({ length: 6 }, (_, index) => {
-      const [year, value] = month.split("-").map(Number);
-      const date = new Date(Date.UTC(year, value - 1 - (5 - index), 1));
-      const key = `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}`;
-      const rows = monthInvoices.filter((invoice) => invoice.createdAt.toISOString().slice(0, 7) === key && invoice.status !== "voided");
+      const key = shiftHktMonth(month, -(5 - index));
+      const rows = monthInvoices.filter((invoice) => hktPeriod(invoice.createdAt, "month") === key && invoice.status !== "voided");
       const revenue = rows.reduce((total, invoice) => total + invoice.totalCents, 0);
       const refunded = rows.reduce((total, invoice) => total + (refundByInvoice.get(invoice.id) ?? 0), 0);
       const expense = rows.reduce((total, invoice) => {
@@ -734,7 +794,7 @@ reportsRoute.get(
     });
     return c.json({
       month,
-      timezone: "UTC",
+      timezone: REPORT_TIMEZONE,
       turnoverCents,
       refundedCents,
       netTurnoverCents,
@@ -753,6 +813,9 @@ reportsRoute.get(
       accrualNetProfitCents,
       cashNetProfitCents,
       netProfitCents: accrualNetProfitCents,
+      netProfitDeprecated: "Use accrualNetProfitCents; netProfitCents is an alias on the accrual basis.",
+      skippedReversalCount,
+      unallocatedReversalCents,
       dataQualityWarnings,
       jobCount: jobs.length,
       completedJobs: jobs.filter((job) => job.completed).length,

@@ -459,7 +459,7 @@ async function invoiceDetail(id: string) {
     if (proof) handwrittenProofUrl = await signedPaymentProof(proof.storageKey).catch(() => null);
   }
   const [refunded] = await db
-    .select({ total: sql<number>`coalesce(sum(${cancellationCases.refundAmountCents}), 0)::int` })
+    .select({ total: sql<number>`coalesce(sum(${cancellationCases.refundAmountCents}), 0)::bigint` })
     .from(cancellationCases)
     .where(and(eq(cancellationCases.invoiceId, id), eq(cancellationCases.status, "completed")));
   const refundedCents = Number(refunded?.total ?? 0);
@@ -752,7 +752,7 @@ invoicesRoute.post(
       return c.json(error("INVALID_TOTAL", "發票金額必須大於 0。"), 422);
     }
     const [committedPayments] = await db
-      .select({ total: sql<number>`coalesce(sum(${payments.amountCents}), 0)::int` })
+      .select({ total: sql<number>`coalesce(sum(${payments.amountCents}), 0)::bigint` })
       .from(payments)
       .where(and(eq(payments.invoiceId, invoiceId), sql`${payments.status} in ('valid','pending')`));
     const committedCents = Number(committedPayments?.total ?? 0);
@@ -803,7 +803,7 @@ invoicesRoute.post(
         const occupiedRows = await tx
           .select({
             installment: payments.installment,
-            total: sql<number>`coalesce(sum(${payments.amountCents}), 0)::int`,
+            total: sql<number>`coalesce(sum(${payments.amountCents}), 0)::bigint`,
           })
           .from(payments)
           .where(and(eq(payments.invoiceId, invoiceId), sql`${payments.status} in ('valid','pending')`))

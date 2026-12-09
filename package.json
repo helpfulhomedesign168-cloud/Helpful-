@@ -20,7 +20,10 @@
     "db:backfill-partial-refunds": "tsx server/scripts/backfillPartialRefunds.ts",
     "db:preflight-payouts": "tsx server/scripts/preflightCommissionPayouts.ts",
     "db:report-legacy-commission-expenses": "tsx server/scripts/reportLegacyCommissionExpenses.ts",
-    "test:integration": "vitest run tests/integration"
+    "test:integration": "NODE_ENV=test vitest run tests/integration",
+    "predb:migrate": "tsx server/scripts/preflightCommissionPayouts.ts",
+    "db:reconcile-legacy-commission-expenses": "tsx server/scripts/reconcileLegacyCommissionExpenses.ts",
+    "db:audit-commission-adjustments": "tsx server/scripts/auditCommissionAdjustments.ts"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",

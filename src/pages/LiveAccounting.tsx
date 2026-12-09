@@ -35,7 +35,14 @@ export function LiveAccountingDashboard() {
       .catch((e) => setError(e instanceof ApiError ? e.message : "未能讀取會計數據。"));
   }, [accessToken, month]);
 
-  if (error) return <Empty title="未能讀取會計數據" description={error} />;
+  if (error) {
+    return (
+      <>
+        <PageHead title="儀表板" actions={<label className="month-picker"><span>統計月份</span><input type="month" aria-label="統計月份" value={month} onChange={(event) => setMonth(event.target.value)} /></label>} />
+        <div className="list-panel"><Empty title="未能讀取會計數據" description={error} /></div>
+      </>
+    );
+  }
   if (!data) return <p className="muted">正在讀取會計數據…</p>;
 
   return (
@@ -103,9 +110,9 @@ export function LiveAccountingDashboard() {
             </div>
           </div>
           {trendView === "list" ? (
-            <div className="table-scroll"><table className="report-table"><thead><tr><th>月份</th><th className="numeric">營業額</th><th className="numeric">退款</th><th className="numeric">淨營業額</th><th className="numeric">支出</th><th className="numeric">毛利</th></tr></thead><tbody>{data.months.map((row) => <tr key={row.month}><td>{row.month}</td><td className="numeric">{money(row.turnoverCents / 100)}</td><td className="numeric">{money(row.refundedCents / 100)}</td><td className="numeric">{money(row.netRevenueCents / 100)}</td><td className="numeric">{money(row.expensesCents / 100)}</td><td className="numeric">{money(row.grossProfitCents / 100)}</td></tr>)}</tbody></table></div>
+            <div className="table-scroll"><table className="report-table"><thead><tr><th>月份</th><th className="numeric">營業額</th><th className="numeric">退款</th><th className="numeric">淨營業額</th><th className="numeric">項目成本</th><th className="numeric">項目毛利</th></tr></thead><tbody>{data.months.map((row) => <tr key={row.month}><td>{row.month}</td><td className="numeric">{money(row.turnoverCents / 100)}</td><td className="numeric">{money(row.refundedCents / 100)}</td><td className="numeric">{money(row.netRevenueCents / 100)}</td><td className="numeric">{money(row.expensesCents / 100)}</td><td className="numeric">{money(row.grossProfitCents / 100)}</td></tr>)}</tbody></table></div>
           ) : <TrendChart rows={data.months} />}
-          <div className="accounting-trend-total">毛利率：<strong>{data.netTurnoverCents > 0 ? ((data.grossProfitCents / data.netTurnoverCents) * 100).toFixed(1) : "0.0"}%</strong></div>
+          <div className="accounting-trend-total">項目毛利率：<strong>{data.netTurnoverCents > 0 ? ((data.grossProfitCents / data.netTurnoverCents) * 100).toFixed(1) : "0.0"}%</strong></div>
         </section>
       <section className="list-panel accounting-jobs">
         <div className="accounting-section-head">
@@ -153,8 +160,8 @@ function TrendChart({ rows }: { rows: AccountingData["months"] }) {
     <div className="accounting-trend-chart">
       <div className="accounting-chart-legend">
         <span><i className="revenue" />營業額</span>
-        <span><i className="expenses" />工程支出</span>
-        <span><i className="profit" />毛利</span>
+        <span><i className="expenses" />項目成本</span>
+        <span><i className="profit" />項目毛利</span>
       </div>
       <svg className="accounting-chart" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="營運趨勢圖表">
         {[0, 0.25, 0.5, 0.75, 1].map((ratio) => {

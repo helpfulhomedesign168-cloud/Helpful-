@@ -4,6 +4,8 @@ import {
   agingBucket,
   agingDays,
   isValidMonth,
+  hktMonthRange,
+  shiftHktMonth,
   escapeLike,
   hktDate,
   netBilledCents,
@@ -66,6 +68,13 @@ describe("accounting R1 formulas", () => {
     expect(agingBucket(90)).toBe("61-90");
     expect(agingBucket(91)).toBe("90+");
     expect(agingDays("2026-03-01", "2026-01-30")).toBe(30);
+  });
+
+  it("builds HKT month boundaries and handles year rollover", () => {
+    expect(hktMonthRange("2026-12").start.toISOString()).toBe("2026-11-30T16:00:00.000Z");
+    expect(hktMonthRange("2026-12").end.toISOString()).toBe("2026-12-31T16:00:00.000Z");
+    expect(shiftHktMonth("2026-01", -1)).toBe("2025-12");
+    expect(shiftHktMonth("2026-12", 1)).toBe("2027-01");
   });
 
   it("validates month values, including impossible months", () => {

@@ -60,3 +60,26 @@ export function buildCommissionAdjustmentRows(
     })
     .filter((row) => row.commissionCents !== 0 || row.reversalCents !== 0 || row.netCommissionCents !== 0);
 }
+
+
+export function mergeAdjustmentBaseline(
+  parentRows: AdjustmentParentRow[],
+  priorAdjustmentRows: AdjustmentParentRow[],
+): AdjustmentParentRow[] {
+  const key = (row: { invoiceId: string; beneficiaryName: string; role: string }) =>
+    `${row.invoiceId}|${row.beneficiaryName.trim()}|${row.role}`;
+  const merged = new Map<string, AdjustmentParentRow>();
+  for (const row of [...parentRows, ...priorAdjustmentRows]) {
+    const rowKey = key(row);
+    const existing = merged.get(rowKey);
+    if (!existing) {
+      merged.set(rowKey, { ...row, rate: Number(row.rate) });
+      continue;
+    }
+    existing.baseCents += row.baseCents;
+    existing.commissionCents += row.commissionCents;
+    existing.reversalCents += row.reversalCents;
+    existing.netCommissionCents += row.netCommissionCents;
+  }
+  return [...merged.values()];
+}

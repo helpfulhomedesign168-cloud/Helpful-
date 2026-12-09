@@ -67,3 +67,36 @@ describe("commission adjustments", () => {
     expect(rows[0].netCommissionCents).toBe(4_000);
   });
 });
+
+import { mergeAdjustmentBaseline } from "../server/commissionAdjustment";
+
+describe("cumulative commission adjustments", () => {
+  it("uses parent plus prior paid adjustments as the next baseline", () => {
+    const parent = [{
+      invoiceId: "inv-1", beneficiaryName: "Milo", role: "sales", rate: "0.0800",
+      baseCents: 100_000, commissionCents: 8_000, reversalCents: 0, netCommissionCents: 8_000,
+    }];
+    const prior = [{
+      invoiceId: "inv-1", beneficiaryName: "Milo", role: "sales", rate: "0.0800",
+      baseCents: -50_000, commissionCents: -4_000, reversalCents: 0, netCommissionCents: -4_000,
+    }];
+    const current = [{
+      invoiceId: "inv-1", beneficiaryName: "Milo", role: "sales", rate: 0.08,
+      baseCents: 25_000, commissionCents: 2_000, reversalCents: 0, netCommissionCents: 2_000,
+    }];
+    const baseline = mergeAdjustmentBaseline(parent, prior);
+    expect(baseline[0].netCommissionCents).toBe(4_000);
+    expect(buildCommissionAdjustmentRows(baseline, current)[0].netCommissionCents).toBe(-2_000);
+  });
+
+  it("normalises same beneficiary roles and whitespace", () => {
+    const merged = mergeAdjustmentBaseline([
+      { invoiceId: "inv-1", beneficiaryName: " Milo ", role: "sales", rate: "0.08", baseCents: 1, commissionCents: 2, reversalCents: 3, netCommissionCents: -1 },
+    ], [
+      { invoiceId: "inv-1", beneficiaryName: "Milo", role: "sales", rate: "0.08", baseCents: 2, commissionCents: 4, reversalCents: 1, netCommissionCents: 3 },
+    ]);
+    expect(merged).toHaveLength(1);
+    expect(merged[0].baseCents).toBe(3);
+    expect(merged[0].netCommissionCents).toBe(2);
+  });
+});

@@ -70,7 +70,7 @@ async function applyValidPayment(
   if (!invoice) throw new Error("INVOICE_NOT_FOUND");
   const [totals] = await tx
     .select({
-      valid: sql<number>`coalesce(sum(case when ${payments.status} = 'valid' then ${payments.amountCents} else 0 end), 0)::int`,
+      valid: sql<number>`coalesce(sum(case when ${payments.status} = 'valid' then ${payments.amountCents} else 0 end), 0)::bigint`,
     })
     .from(payments)
     .where(eq(payments.invoiceId, invoiceId));
@@ -300,7 +300,7 @@ paymentsRoute.post(
           .filter((row) => row.installment < stage.installment)
           .reduce((sum, row) => sum + row.amountCents, 0);
         const [validTotal] = await tx
-          .select({ total: sql<number>`coalesce(sum(${payments.amountCents}), 0)::int` })
+          .select({ total: sql<number>`coalesce(sum(${payments.amountCents}), 0)::bigint` })
           .from(payments)
           .where(and(eq(payments.invoiceId, invoice.id), eq(payments.status, "valid")));
         if (Number(validTotal?.total ?? 0) < priorDueCents) {
@@ -308,7 +308,7 @@ paymentsRoute.post(
         }
       }
       const [occupied] = await tx
-        .select({ total: sql<number>`coalesce(sum(${payments.amountCents}), 0)::int` })
+        .select({ total: sql<number>`coalesce(sum(${payments.amountCents}), 0)::bigint` })
         .from(payments)
         .where(
           and(
