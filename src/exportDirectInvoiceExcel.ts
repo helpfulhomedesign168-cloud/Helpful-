@@ -47,6 +47,7 @@ export async function exportDirectInvoiceExcel(input: Input) {
     const pseudo = {
       number: document.number,
       createdAt: document.isoDate ?? document.date,
+      categories: document.categories,
       totalCents: document.totalCents,
       customer: {
         id: "",
