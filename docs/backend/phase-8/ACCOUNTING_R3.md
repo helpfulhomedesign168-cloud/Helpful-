@@ -51,3 +51,30 @@ Capability: `commission.payout` (admin, finance_supervisor). Reads use `report.r
 - Negative adjustments create a negative commission expense when paid, representing recovery; positive adjustments create a positive expense.
 - Role-aware reversals prevent the same person being reversed separately for every role.
 - Stale checks now include invoice updates, new payments, cancellation updates and a recomputed ledger snapshot.
+
+## Concurrency hardening
+
+- Payout create/adjust/approve/paid run in PostgreSQL `SERIALIZABLE` transactions.
+- Snapshot/stale reads now use the same transaction, not a separate DB connection.
+- Serialization conflicts return `409 PAYOUT_CONFLICT`.
+- This closes the concurrent refund/payment/invoice race for the payout snapshot; integration test covers invoice-change stale approval.
+
+## Integration tests
+
+Requires a disposable PostgreSQL database:
+
+```bash
+createdb r6_integration_test
+TEST_DATABASE_URL=postgres://.../r6_integration_test pnpm test:integration
+```
+
+The suite migrates the test DB, seeds minimal invoices, and covers:
+- invalid/manual expense validation
+- idempotent expense create/replay
+- soft void
+- paid payout + auto commission expense
+- protected auto-expense delete
+- negative adjustment and recovery expense
+- stale approval after invoice change
+
+It never points at production unless the caller explicitly supplies production credentials.

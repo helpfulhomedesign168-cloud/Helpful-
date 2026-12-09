@@ -19,7 +19,8 @@
     "test:smoke": "playwright test -c playwright.smoke.config.ts",
     "db:backfill-partial-refunds": "tsx server/scripts/backfillPartialRefunds.ts",
     "db:preflight-payouts": "tsx server/scripts/preflightCommissionPayouts.ts",
-    "db:report-legacy-commission-expenses": "tsx server/scripts/reportLegacyCommissionExpenses.ts"
+    "db:report-legacy-commission-expenses": "tsx server/scripts/reportLegacyCommissionExpenses.ts",
+    "test:integration": "vitest run tests/integration"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",

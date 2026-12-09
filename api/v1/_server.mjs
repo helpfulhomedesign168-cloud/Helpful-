@@ -39853,9 +39853,28 @@ async function payoutDetail(id) {
     entries
   };
 }
-async function ledgerSnapshotChanged(payout) {
+async function setSerializable(tx) {
+  await tx.execute(sql`set transaction isolation level serializable`);
+}
+async function runSerializableOutcome(fn) {
+  try {
+    return await getDb().transaction(async (tx) => {
+      await setSerializable(tx);
+      return fn(tx);
+    });
+  } catch (caught) {
+    if (caught.code === "40001") {
+      return {
+        status: 409,
+        body: error67("PAYOUT_CONFLICT", "\u4F63\u91D1\u8CC7\u6599\u540C\u6642\u88AB\u66F4\u65B0\uFF0C\u8ACB\u91CD\u8A66\u3002")
+      };
+    }
+    throw caught;
+  }
+}
+async function ledgerSnapshotChanged(tx, payout) {
   if (payout.adjustmentOfId) return false;
-  const db = getDb();
+  const db = tx;
   const { rows } = await commissionRowsForMonth(db, payout.period, payout.basis);
   const entries = await db.select({
     invoiceId: commissionEntries.invoiceId,
@@ -39875,8 +39894,7 @@ async function ledgerSnapshotChanged(payout) {
   }
   return false;
 }
-async function refundsChangedSince(payoutId, createdAt) {
-  const db = getDb();
+async function refundsChangedSince(db, payoutId, createdAt) {
   const [refund] = await db.select({ id: cancellationCases.id }).from(cancellationCases).innerJoin(commissionEntries, eq(commissionEntries.invoiceId, cancellationCases.invoiceId)).where(and(
     eq(commissionEntries.payoutId, payoutId),
     sql`${cancellationCases.updatedAt} > ${createdAt.toISOString()}::timestamptz`
@@ -39937,6 +39955,7 @@ commissionPayoutsRoute.post(
     const db = getDb();
     try {
       const result = await db.transaction(async (tx) => {
+        await setSerializable(tx);
         const [existing] = await tx.select({ id: commissionPayouts.id }).from(commissionPayouts).where(and(
           eq(commissionPayouts.period, parsed.data.period),
           eq(commissionPayouts.basis, parsed.data.basis),
@@ -40000,6 +40019,9 @@ commissionPayoutsRoute.post(
       if (caught.code === "23505") {
         return c2.json(error67("PAYOUT_EXISTS", "\u6B64\u6708\u4EFD\u53CA\u57FA\u6E96\u5DF2\u6709\u4F63\u91D1\u6279\u6B21\u3002"), 409);
       }
+      if (caught.code === "40001") {
+        return c2.json(error67("PAYOUT_CONFLICT", "\u4F63\u91D1\u8CC7\u6599\u540C\u6642\u88AB\u66F4\u65B0\uFF0C\u8ACB\u91CD\u8A66\u3002"), 409);
+      }
       throw caught;
     }
   }
@@ -40012,6 +40034,7 @@ commissionPayoutsRoute.post(
     const parentId = c2.req.param("id");
     try {
       const result = await getDb().transaction(async (tx) => {
+        await setSerializable(tx);
         const [parent] = await tx.select().from(commissionPayouts).where(eq(commissionPayouts.id, parentId)).for("update");
         if (!parent) throw new Error("NOT_FOUND");
         if (parent.status !== "paid") throw new Error("PARENT_NOT_PAID");
@@ -40072,6 +40095,7 @@ commissionPayoutsRoute.post(
       if (message2 === "ADJUSTMENT_OF_ADJUSTMENT") return c2.json(error67("INVALID_ADJUSTMENT", "\u8ABF\u6574\u6279\u6B21\u4E0D\u53EF\u518D\u5EFA\u7ACB\u8ABF\u6574\u3002"), 409);
       if (message2 === "ADJUSTMENT_EXISTS") return c2.json(error67("ADJUSTMENT_EXISTS", "\u6B64\u6279\u6B21\u5DF2\u6709\u8ABF\u6574\u6279\u6B21\u3002"), 409);
       if (message2 === "NO_ADJUSTMENT") return c2.json(error67("NO_ADJUSTMENT", "\u6B64\u6279\u6B21\u6C92\u6709\u9700\u8981\u8ABF\u6574\u7684\u4F63\u91D1\u3002"), 422);
+      if (caught.code === "40001") return c2.json(error67("PAYOUT_CONFLICT", "\u4F63\u91D1\u8CC7\u6599\u540C\u6642\u88AB\u66F4\u65B0\uFF0C\u8ACB\u91CD\u8A66\u3002"), 409);
       throw caught;
     }
   }
@@ -40082,11 +40106,11 @@ commissionPayoutsRoute.post(
   requireCapability("commission.payout"),
   async (c2) => {
     const id = c2.req.param("id");
-    const outcome = await getDb().transaction(async (tx) => {
+    const outcome = await runSerializableOutcome(async (tx) => {
       const [payout] = await tx.select().from(commissionPayouts).where(eq(commissionPayouts.id, id)).for("update");
       if (!payout) return { status: 404, body: error67("NOT_FOUND", "\u627E\u4E0D\u5230\u4F63\u91D1\u6279\u6B21\u3002") };
       if (payout.status !== "draft") return { status: 409, body: error67("INVALID_STATUS", "\u53EA\u6709 draft \u6279\u6B21\u53EF\u4EE5\u6279\u6838\u3002") };
-      if (await refundsChangedSince(id, payout.createdAt) || await ledgerSnapshotChanged(payout)) {
+      if (await refundsChangedSince(tx, id, payout.createdAt) || await ledgerSnapshotChanged(tx, payout)) {
         return { status: 409, body: error67("PAYOUT_STALE", "\u6279\u6B21\u5EFA\u7ACB\u5F8C\u6709\u9000\u6B3E\u3001Invoice \u6216\u4ED8\u6B3E\u66F4\u65B0\uFF0C\u8ACB\u91CD\u65B0\u5EFA\u7ACB\u6279\u6B21\u3002") };
       }
       const [updated] = await tx.update(commissionPayouts).set({
@@ -40116,11 +40140,11 @@ commissionPayoutsRoute.post(
   requireCapability("commission.payout"),
   async (c2) => {
     const id = c2.req.param("id");
-    const outcome = await getDb().transaction(async (tx) => {
+    const outcome = await runSerializableOutcome(async (tx) => {
       const [payout] = await tx.select().from(commissionPayouts).where(eq(commissionPayouts.id, id)).for("update");
       if (!payout) return { status: 404, body: error67("NOT_FOUND", "\u627E\u4E0D\u5230\u4F63\u91D1\u6279\u6B21\u3002") };
       if (payout.status !== "approved") return { status: 409, body: error67("INVALID_STATUS", "\u53EA\u6709\u5DF2\u6279\u6838\u6279\u6B21\u53EF\u4EE5\u6A19\u8A18\u5DF2\u4ED8\u6B3E\u3002") };
-      if (await refundsChangedSince(id, payout.createdAt) || await ledgerSnapshotChanged(payout)) {
+      if (await refundsChangedSince(tx, id, payout.createdAt) || await ledgerSnapshotChanged(tx, payout)) {
         return { status: 409, body: error67("PAYOUT_STALE", "\u6279\u6B21\u5EFA\u7ACB\u5F8C\u6709\u9000\u6B3E\u3001Invoice \u6216\u4ED8\u6B3E\u66F4\u65B0\uFF0C\u8ACB\u91CD\u65B0\u5EFA\u7ACB\u6279\u6B21\u3002") };
       }
       const [updated] = await tx.update(commissionPayouts).set({

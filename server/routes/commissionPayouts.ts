@@ -82,9 +82,30 @@ async function payoutDetail(id: string) {
   };
 }
 
-async function ledgerSnapshotChanged(payout: { id: string; period: string; basis: "invoice" | "collected"; adjustmentOfId: string | null }) {
+async function setSerializable(tx: any) {
+  await tx.execute(sql`set transaction isolation level serializable`);
+}
+
+async function runSerializableOutcome<T>(fn: (tx: any) => Promise<T>): Promise<T> {
+  try {
+    return await getDb().transaction(async (tx) => {
+      await setSerializable(tx);
+      return fn(tx);
+    });
+  } catch (caught) {
+    if ((caught as { code?: string }).code === "40001") {
+      return {
+        status: 409,
+        body: error("PAYOUT_CONFLICT", "佣金資料同時被更新，請重試。"),
+      } as T;
+    }
+    throw caught;
+  }
+}
+
+async function ledgerSnapshotChanged(tx: any, payout: { id: string; period: string; basis: "invoice" | "collected"; adjustmentOfId: string | null }) {
   if (payout.adjustmentOfId) return false;
-  const db = getDb();
+  const db = tx;
   const { rows } = await commissionRowsForMonth(db, payout.period, payout.basis);
   const entries = await db
     .select({
@@ -113,8 +134,7 @@ async function ledgerSnapshotChanged(payout: { id: string; period: string; basis
   return false;
 }
 
-async function refundsChangedSince(payoutId: string, createdAt: Date) {
-  const db = getDb();
+async function refundsChangedSince(db: any, payoutId: string, createdAt: Date) {
   const [refund] = await db
     .select({ id: cancellationCases.id })
     .from(cancellationCases)
@@ -199,6 +219,7 @@ commissionPayoutsRoute.post(
     const db = getDb();
     try {
       const result = await db.transaction(async (tx) => {
+        await setSerializable(tx);
         const [existing] = await tx
           .select({ id: commissionPayouts.id })
           .from(commissionPayouts)
@@ -269,6 +290,9 @@ commissionPayoutsRoute.post(
       if ((caught as { code?: string }).code === "23505") {
         return c.json(error("PAYOUT_EXISTS", "此月份及基準已有佣金批次。"), 409);
       }
+      if ((caught as { code?: string }).code === "40001") {
+        return c.json(error("PAYOUT_CONFLICT", "佣金資料同時被更新，請重試。"), 409);
+      }
       throw caught;
     }
   },
@@ -282,6 +306,7 @@ commissionPayoutsRoute.post(
     const parentId = c.req.param("id");
     try {
       const result = await getDb().transaction(async (tx) => {
+        await setSerializable(tx);
         const [parent] = await tx.select().from(commissionPayouts).where(eq(commissionPayouts.id, parentId)).for("update");
         if (!parent) throw new Error("NOT_FOUND");
         if (parent.status !== "paid") throw new Error("PARENT_NOT_PAID");
@@ -342,6 +367,7 @@ commissionPayoutsRoute.post(
       if (message === "ADJUSTMENT_OF_ADJUSTMENT") return c.json(error("INVALID_ADJUSTMENT", "調整批次不可再建立調整。"), 409);
       if (message === "ADJUSTMENT_EXISTS") return c.json(error("ADJUSTMENT_EXISTS", "此批次已有調整批次。"), 409);
       if (message === "NO_ADJUSTMENT") return c.json(error("NO_ADJUSTMENT", "此批次沒有需要調整的佣金。"), 422);
+      if ((caught as { code?: string }).code === "40001") return c.json(error("PAYOUT_CONFLICT", "佣金資料同時被更新，請重試。"), 409);
       throw caught;
     }
   },
@@ -353,11 +379,11 @@ commissionPayoutsRoute.post(
   requireCapability("commission.payout"),
   async (c) => {
     const id = c.req.param("id");
-    const outcome = await getDb().transaction(async (tx) => {
+    const outcome = await runSerializableOutcome(async (tx) => {
       const [payout] = await tx.select().from(commissionPayouts).where(eq(commissionPayouts.id, id)).for("update");
       if (!payout) return { status: 404, body: error("NOT_FOUND", "找不到佣金批次。") };
       if (payout.status !== "draft") return { status: 409, body: error("INVALID_STATUS", "只有 draft 批次可以批核。") };
-      if (await refundsChangedSince(id, payout.createdAt) || await ledgerSnapshotChanged(payout)) {
+      if (await refundsChangedSince(tx, id, payout.createdAt) || await ledgerSnapshotChanged(tx, payout)) {
         return { status: 409, body: error("PAYOUT_STALE", "批次建立後有退款、Invoice 或付款更新，請重新建立批次。") };
       }
       const [updated] = await tx.update(commissionPayouts).set({
@@ -388,11 +414,11 @@ commissionPayoutsRoute.post(
   requireCapability("commission.payout"),
   async (c) => {
     const id = c.req.param("id");
-    const outcome = await getDb().transaction(async (tx) => {
+    const outcome = await runSerializableOutcome(async (tx) => {
       const [payout] = await tx.select().from(commissionPayouts).where(eq(commissionPayouts.id, id)).for("update");
       if (!payout) return { status: 404, body: error("NOT_FOUND", "找不到佣金批次。") };
       if (payout.status !== "approved") return { status: 409, body: error("INVALID_STATUS", "只有已批核批次可以標記已付款。") };
-      if (await refundsChangedSince(id, payout.createdAt) || await ledgerSnapshotChanged(payout)) {
+      if (await refundsChangedSince(tx, id, payout.createdAt) || await ledgerSnapshotChanged(tx, payout)) {
         return { status: 409, body: error("PAYOUT_STALE", "批次建立後有退款、Invoice 或付款更新，請重新建立批次。") };
       }
       const [updated] = await tx.update(commissionPayouts).set({
