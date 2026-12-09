@@ -13350,15 +13350,14 @@ textarea::placeholder {
   align-items: flex-end;
 }
 .commission-payout-action {
-  display: grid;
-  gap: 5px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
   margin-left: auto;
-  text-align: right;
 }
-.commission-payout-action small {
-  color: #9aa193;
-  font-size: 11px;
-}
+
 .receipt-toolbar {
   align-items: flex-end;
   gap: 18px;
