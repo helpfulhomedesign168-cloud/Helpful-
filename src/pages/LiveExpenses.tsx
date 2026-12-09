@@ -5,9 +5,10 @@ import { Button, Dialog, Empty, Field, PageHead } from "../components/ui";
 import { money } from "../domain/types";
 
 type ExpenseCategory = "contractor_fee" | "commission" | "materials" | "other";
-type ExpenseRow = { id: string; category: ExpenseCategory; amountCents: number; paidAt: string; method: string; reference: string | null; notes: string | null; workOrderNumber: string | null; invoiceNumber: string | null; customerName: string | null; commissionPayoutId: string | null; createdByName: string; };
+type ExpenseRow = { id: string; category: ExpenseCategory; amountCents: number; paidAt: string; method: string; reference: string | null; notes: string | null; workOrderNumber: string | null; invoiceNumber: string | null; customerName: string | null; contractorName: string | null; commissionPayoutId: string | null; createdByName: string; };
 type ExpenseData = { from: string; to: string; rows: ExpenseRow[]; totalCents: number; byCategory: Array<{ category: ExpenseCategory; label: string; count: number; amountCents: number }> };
 type WorkOrderOption = { id: string; number: string; invoiceNumber: string; customerName: string };
+type ContractorOption = { id: string; name: string };
 const CATEGORY_LABELS: Record<ExpenseCategory, string> = { contractor_fee: "師傅工錢", commission: "佣金", materials: "材料", other: "其他" };
 const METHOD_LABELS: Record<string, string> = { cash: "現金", fps: "FPS", transfer: "轉賬", cheque: "支票" };
 function today() { return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Hong_Kong" }).format(new Date()); }
@@ -19,10 +20,11 @@ export function LiveExpenses() {
   const [category, setCategory] = useState<"all" | ExpenseCategory>("all");
   const [data, setData] = useState<ExpenseData | null>(null);
   const [orders, setOrders] = useState<WorkOrderOption[]>([]);
+  const [contractors, setContractors] = useState<ContractorOption[]>([]);
   const [error, setError] = useState("");
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [form, setForm] = useState({ category: "contractor_fee" as ExpenseCategory, amount: "", paidAt: today(), method: "transfer", reference: "", workOrderId: "", notes: "" });
+  const [form, setForm] = useState({ category: "contractor_fee" as ExpenseCategory, amount: "", paidAt: today(), method: "transfer", reference: "", workOrderId: "", contractorId: "", notes: "" });
   const canManage = ["admin", "finance", "finance_supervisor"].includes(user?.role ?? "");
 
   async function load() {
@@ -35,6 +37,7 @@ export function LiveExpenses() {
   useEffect(() => { void load(); }, [accessToken, from, to, category]);
   useEffect(() => {
     apiRequest<WorkOrderOption[]>("/work-orders?limit=100", accessToken).then(setOrders).catch(() => setOrders([]));
+    apiRequest<ContractorOption[]>("/contractors", accessToken).then(setContractors).catch(() => setContractors([]));
   }, [accessToken]);
 
   async function create(event: React.FormEvent) {
@@ -50,11 +53,12 @@ export function LiveExpenses() {
           method: form.method,
           reference: form.reference || null,
           workOrderId: form.workOrderId || null,
+          contractorId: form.contractorId || null,
           notes: form.notes || null,
         }),
       });
       setOpen(false);
-      setForm({ category: "contractor_fee", amount: "", paidAt: today(), method: "transfer", reference: "", workOrderId: "", notes: "" });
+      setForm({ category: "contractor_fee", amount: "", paidAt: today(), method: "transfer", reference: "", workOrderId: "", contractorId: "", notes: "" });
       await load();
     } catch (e) { setError(e instanceof ApiError ? e.message : "未能記錄支出。"); }
     finally { setSaving(false); }
@@ -86,7 +90,7 @@ export function LiveExpenses() {
           <thead><tr><th>付款日期</th><th>類別</th><th>關聯</th><th className="numeric">金額</th><th>方式</th><th>參考</th><th>建立人</th><th /></tr></thead>
           <tbody>{(data?.rows ?? []).map((row) => <tr key={row.id}>
             <td>{row.paidAt}</td><td>{CATEGORY_LABELS[row.category]}</td>
-            <td>{row.workOrderNumber ?? row.invoiceNumber ?? (row.commissionPayoutId ? "佣金批次" : "—")}{row.customerName ? <small>{row.customerName}</small> : null}</td>
+            <td>{row.workOrderNumber ?? row.invoiceNumber ?? (row.commissionPayoutId ? "佣金批次" : "—")}{row.customerName ? <small>{row.customerName}</small> : null}{row.contractorName ? <small>{row.contractorName}</small> : null}</td>
             <td className="numeric"><strong>{money(row.amountCents / 100)}</strong></td><td>{METHOD_LABELS[row.method] ?? row.method}</td><td>{row.reference ?? row.notes ?? "—"}</td><td>{row.createdByName}</td>
             <td>{canManage && <Button variant="ghost" onClick={() => void remove(row.id)}>刪除</Button>}</td>
           </tr>)}</tbody>
@@ -100,6 +104,7 @@ export function LiveExpenses() {
             <Field label="付款日期" required><input type="date" value={form.paidAt} onChange={(e) => setForm({ ...form, paidAt: e.target.value })} /></Field>
             <Field label="付款方式" required><select value={form.method} onChange={(e) => setForm({ ...form, method: e.target.value })}>{Object.entries(METHOD_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></Field>
             <Field label="工程單"><select value={form.workOrderId} onChange={(e) => setForm({ ...form, workOrderId: e.target.value })}><option value="">不關聯工程單</option>{orders.map((order) => <option key={order.id} value={order.id}>{order.number} · {order.customerName}</option>)}</select></Field>
+            <Field label="師傅"><select value={form.contractorId} onChange={(e) => setForm({ ...form, contractorId: e.target.value })}><option value="">不指定師傅</option>{contractors.map((contractor) => <option key={contractor.id} value={contractor.id}>{contractor.name}</option>)}</select></Field>
             <Field label="參考"><input value={form.reference} onChange={(e) => setForm({ ...form, reference: e.target.value })} placeholder="轉賬參考／單號" /></Field>
           </div>
           <Field label="備註"><textarea rows={2} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></Field>
