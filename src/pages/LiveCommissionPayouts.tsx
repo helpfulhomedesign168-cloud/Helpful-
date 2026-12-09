@@ -52,14 +52,13 @@ export function LiveCommissionPayouts() {
   }
   return (
     <>
-      <PageHead eyebrow="會計 · 佣金" title="佣金批次" description="批次建立後不可改動；批核及付款會寫入 audit。若有退款更新，需重新建立批次。" />
+      <PageHead title="佣金批次" />
       <div className="list-panel business-order-panel commission-payout-panel">
         <div className="business-order-toolbar commission-payout-toolbar">
           <label className="business-order-field">月份<input type="month" value={month} onChange={(e) => setMonth(e.target.value)} /></label>
           <label className="business-order-field">基準<select value={basis} onChange={(e) => setBasis(e.target.value as "invoice" | "collected")}><option value="invoice">Invoice（Accrual）</option><option value="collected">Collected（Cash）</option></select></label>
           {canManage && <div className="commission-payout-action">
             <Button variant="primary" onClick={() => void create()} disabled={busy === "create" || hasActiveBatch}>{busy === "create" ? "建立中…" : hasActiveBatch ? "已有批次" : "建立批次"}</Button>
-            {hasActiveBatch && <small>此月份／基準已有 active 批次</small>}
           </div>}
         </div>
         {error && <p className="commission-flash error">{error}</p>}

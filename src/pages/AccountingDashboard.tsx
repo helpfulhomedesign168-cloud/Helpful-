@@ -57,7 +57,6 @@ function DemoAccountingDashboard() {
   return (
     <>
       <PageHead
-        eyebrow="會計主管 · 公司營運"
         title="儀表板"
         actions={
           <label className="month-picker">

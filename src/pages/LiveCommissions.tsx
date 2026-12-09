@@ -22,7 +22,7 @@ export function LiveCommissions() {
   }, [accessToken, month, basis]);
   return (
     <>
-      <PageHead eyebrow="會計 · 佣金" title="佣金報表" description="Calculated / Accrued，不是已支付；退款 reversal 會從佣金扣減。" />
+      <PageHead title="佣金報表" />
       {error ? <Empty title="未能讀取佣金報表" description={error} /> : !data ? <p className="muted">正在讀取佣金報表…</p> : (
         <>
           <div className="accounting-kpis three">

@@ -46,9 +46,7 @@ function DemoNotifications() {
   return (
     <>
       <PageHead
-        eyebrow={`${ROLE_NAMES[actor.role]} · 通知`}
         title="訊息通知"
-        description="所有同你工作相關嘅報價、單據及退款通知都會集中在這裏。"
         actions={
           unread > 0 ? (
             <Button

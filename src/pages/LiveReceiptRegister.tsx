@@ -34,7 +34,7 @@ export function LiveReceiptRegister() {
   const totalPages = Math.max(1, Math.ceil((data?.total ?? 0) / (data?.pageSize ?? 20)));
   return (
     <>
-      <PageHead eyebrow="會計 · 收據" title="收據登記冊" description="按發出日期查看已出收據；只顯示收據編號、Invoice、客戶名稱及收款方式。" />
+      <PageHead title="收據登記冊" />
       <div className="list-panel business-order-panel">
         <div className="business-order-toolbar receipt-toolbar">
           <Search value={q} onChange={(value) => { setQ(value); setPage(1); }} placeholder="搜尋收據、Invoice 或客戶" />

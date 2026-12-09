@@ -20,7 +20,7 @@ export function LiveArAging() {
   }, [accessToken, asOf]);
   return (
     <>
-      <PageHead eyebrow="會計 · 應收" title="AR Aging" description="只計仍然 open 的 Invoice；age 以 Invoice 日期計算，未有 due date。" />
+      <PageHead title="AR Aging" />
       {error ? <Empty title="未能讀取 AR Aging" description={error} /> : !data ? <p className="muted">正在讀取 AR Aging…</p> : (
         <>
           <div className="business-order-summary four">
@@ -29,7 +29,6 @@ export function LiveArAging() {
           <div className="list-panel business-order-panel">
             <div className="business-order-toolbar">
               <label className="business-order-field">As of<input type="date" value={asOf} onChange={(e) => setAsOf(e.target.value)} /></label>
-              <div className="business-order-count">總應收 {money(data.totalOutstandingCents / 100)} · {data.timezone}</div>
             </div>
             {data.rows.length === 0 ? <Empty title="沒有未收 Invoice" /> : <div className="table-scroll"><table className="report-table">
               <thead><tr><th>客戶</th><th>Invoice</th><th>Invoice 日期</th><th className="numeric">總額</th><th className="numeric">已收</th><th className="numeric">未收</th><th className="numeric">Age</th><th>Bucket</th></tr></thead>

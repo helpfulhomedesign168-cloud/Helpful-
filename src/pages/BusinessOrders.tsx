@@ -83,7 +83,7 @@ function DemoBusinessOrders() {
     engine.listActors().find((item) => item.id === id)?.name ?? "—";
   return (
     <>
-      <PageHead title="營業單" eyebrow="會計主管 · 營業單列表" />
+      <PageHead title="營業單" />
       <div className="list-panel business-order-panel">
         <div className="business-order-toolbar">
           <Search
@@ -172,7 +172,6 @@ function DemoBusinessOrders() {
               {label}
             </button>
           ))}
-          <span className="business-order-count">{filtered.length} 張單</span>
         </div>
         <div className="business-order-summary">
           <div>

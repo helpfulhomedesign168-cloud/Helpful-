@@ -28,7 +28,7 @@ export function LiveRefundReport() {
   }, [accessToken, from, to, status]);
   return (
     <>
-      <PageHead eyebrow="會計 · 退款" title="退款報表" description="預設顯示全部退款，包括待處理個案；可切換只看已完成。" />
+      <PageHead title="退款報表" />
       <div className="accounting-kpis">
         <div className="accounting-kpi primary"><span>退款個案</span><strong>{data?.summary.count ?? 0}</strong><small>{data ? `${data.from} 至 ${data.to}` : "正在讀取…"}</small></div>
         <div className="accounting-kpi"><span>已完成退款</span><strong>{money((data?.summary.completedRefundAmountCents ?? 0) / 100)}</strong><small>{data?.summary.completedCount ?? 0} 個完成個案</small></div>

@@ -38,11 +38,7 @@ export function LiveCashflow() {
 
   return (
     <>
-      <PageHead
-        eyebrow="會計 · 現金基礎"
-        title="現金收入"
-        description="按客戶實際付款日期及退款完成日期計算，時區為 Asia/Hong_Kong。"
-      />
+      <PageHead title="現金收入" />
       {error ? <Empty title="未能讀取現金流" description={error} /> : !data ? <p className="muted">正在讀取現金流…</p> : (
         <>
           <div className="accounting-kpis">
@@ -63,7 +59,7 @@ export function LiveCashflow() {
             </table></div>
           </section>
           <section className="list-panel accounting-jobs">
-            <div className="accounting-section-head"><div><h2>按保管人</h2><p>現金收入拆分</p></div></div>
+            <div className="accounting-section-head"><div><h2>按保管人</h2></div></div>
             <div className="table-scroll"><table className="report-table"><thead><tr><th>保管人</th><th className="numeric">現金收入</th></tr></thead><tbody>{data.byCustody.map((row) => <tr key={row.custody}><td>{row.custody === "sales" ? "Sales 保管" : "公司"}</td><td className="numeric">{money(row.cashInCents / 100)}</td></tr>)}</tbody></table></div>
           </section>
         </>

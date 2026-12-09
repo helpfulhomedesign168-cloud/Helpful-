@@ -37,7 +37,6 @@ export function LiveAudit() {
       <div className="list-panel">
         <div className="submission-toolbar">
           <Search value={search} onChange={setSearch} placeholder="搜尋動作／對象／操作人" />
-          <span className="muted">最近 100 條</span>
         </div>
         {loading ? <p className="muted">正在讀取審計紀錄…</p> : error ? <Empty title="未能讀取審計紀錄" description={error} /> : rows.length === 0 ? <Empty title="暫無審計紀錄" /> : (
           <div className="table-scroll">

@@ -129,7 +129,7 @@ export function LiveCancellationCases() {
   }, [accessToken]);
   return (
     <>
-      <PageHead eyebrow="會計 · 退款管理" title="退款" description="由 Invoice detail 建立退款個案；pending 個案會保留在退款報表。" />
+      <PageHead title="退款" />
       <div className="list-panel cancellation-list">
         {loading ? <p className="muted">正在讀取退款個案…</p> : error ? <Empty title="未能讀取退款個案" description={error} /> : rows.length === 0 ? <Empty title="暫無退款個案" description="在 Invoice detail 按「退款」建立個案。" /> : (
           <div className="table-scroll"><table className="cancellation-table">

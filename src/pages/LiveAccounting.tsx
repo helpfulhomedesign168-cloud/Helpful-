@@ -47,7 +47,7 @@ export function LiveAccountingDashboard() {
   const maxMonth = Math.max(1, ...data.months.map((row) => row.turnoverCents));
   return (
     <>
-      <PageHead eyebrow="會計主管 · 公司營運" title="儀表板" actions={<label className="month-picker"><span>統計月份</span><input type="month" aria-label="統計月份" value={month} onChange={(event) => setMonth(event.target.value)} /></label>} />
+      <PageHead title="儀表板" actions={<label className="month-picker"><span>統計月份</span><input type="month" aria-label="統計月份" value={month} onChange={(event) => setMonth(event.target.value)} /></label>} />
       {data.dataQualityWarnings?.map((warning) => <p className="form-error" key={warning}>{warning}</p>)}
       <div className="accounting-kpis">{kpis.map(([label, cents, note, tone]) => <div className={`accounting-kpi ${tone}`} key={label}><span>{label}</span><strong>{money(cents / 100)}</strong><small>{note}</small></div>)}</div>
       <div className="accounting-overview-grid">
@@ -65,7 +65,6 @@ export function LiveAccountingDashboard() {
         {data.sales.length === 0 ? <Empty title="本月未有 Sales 佣金" /> : (
           <div className="table-scroll"><table className="accounting-sales-table"><thead><tr><th>Sales</th><th className="numeric">單數</th><th className="numeric">營業額</th><th className="numeric">Sales 佣金</th><th className="numeric">Supervisor 佣金</th><th className="numeric">Head 佣金</th><th className="numeric">合計</th></tr></thead><tbody>{data.sales.map((row) => <tr key={row.name}><td><strong>{row.name}</strong></td><td className="numeric">{row.jobCount}</td><td className="numeric">{money(row.revenueCents / 100)}</td><td className="numeric">{money(row.salesCommissionCents / 100)}</td><td className="numeric">{money(row.supervisorCommissionCents / 100)}</td><td className="numeric">{money(row.headCommissionCents / 100)}</td><td className="numeric"><strong>{money(row.commissionCents / 100)}</strong></td></tr>)}</tbody><tfoot><tr><td colSpan={3}>佣金合計</td><td className="numeric">{money(data.sales.reduce((sum, row) => sum + row.salesCommissionCents, 0) / 100)}</td><td className="numeric">{money(data.sales.reduce((sum, row) => sum + row.supervisorCommissionCents, 0) / 100)}</td><td className="numeric">{money(data.sales.reduce((sum, row) => sum + row.headCommissionCents, 0) / 100)}</td><td className="numeric">{money(data.commissionsCents / 100)}</td></tr></tfoot></table></div>
         )}
-        <p className="muted">現階段以 Invoice 的 salesName 文字分組；未連結 salesUserId，改名或同名會影響歷史歸屬。未設定 Team 的單會標記為資料缺失，Supervisor／Head 佣金不會計算。</p>
         {data.sales.some((row) => row.missingTeamCount > 0) && <p className="muted">有 {data.sales.reduce((sum, row) => sum + row.missingTeamCount, 0)} 張單未設定 Team，Supervisor／Head 佣金未計。</p>}
       </section>
     </>
@@ -112,7 +111,7 @@ export function LiveBusinessOrders() {
   const sum = (key: "totalCents" | "validPaidCents" | "expensesCents") => filtered.reduce((total, row) => total + row[key], 0);
   return (
     <>
-      <PageHead title="營業單" eyebrow="會計主管 · 營業單列表" />
+      <PageHead title="營業單" />
       <div className="list-panel business-order-panel">
         <div className="business-order-toolbar">
           <Search value={search} onChange={setSearch} placeholder="搜尋 Invoice、工程單或客戶" />
@@ -123,7 +122,6 @@ export function LiveBusinessOrders() {
         </div>
         <div className="business-order-status-tabs" role="tablist">
           {([["all","全部"],["ongoing","進行中"],["completed","完成單"],["voided","退單"]] as const).map(([value,label]) => <button key={value} role="tab" aria-selected={status===value} className={status===value?"active":""} onClick={() => setStatus(value)}>{label}</button>)}
-          <span className="business-order-count">{filtered.length} 張單</span>
         </div>
         <div className="business-order-summary"><div><span>營業額</span><strong>{money(sum("totalCents") / 100)}</strong></div><div><span>工程支出</span><strong>{money(sum("expensesCents") / 100)}</strong></div><div><span>毛利</span><strong>{money((sum("totalCents") - sum("expensesCents")) / 100)}</strong></div><div><span>已收款</span><strong>{money(sum("validPaidCents") / 100)}</strong></div></div>
         {filtered.length === 0 ? <Empty title={status === "voided" ? "本月未有退單" : status === "completed" ? "本月未有完成單" : "找不到營業單"} /> : (
