@@ -11,14 +11,14 @@ function InvoicePage({ data, lines, index, total }: { data: InvoiceDocumentData;
   const startNumber = first ? 1 : 8 + (index - 1) * 10;
   const plan = data.plan.length ? data.plan : [{ label: "待定", percentage: 0, amountCents: 0 }];
   const paymentRows: Array<[string, number]> = [
-    [`來訂（${plan[0].label} ${plan[0].percentage}%）`, plan[0].amountCents],
+    [`來訂（第1期 ${plan[0].percentage}%）`, plan[0].amountCents],
   ];
   if (plan.length === 2) {
-    paymentRows.push([`餘數（${plan[1].label} ${plan[1].percentage}%）`, Math.max(0, data.totalCents - plan[0].amountCents)]);
+    paymentRows.push([`餘數（第2期 ${plan[1].percentage}%）`, Math.max(0, data.totalCents - plan[0].amountCents)]);
   } else {
     plan.slice(1).forEach((item, planIndex, rest) => {
       const isLast = planIndex === rest.length - 1;
-      paymentRows.push([isLast ? `餘數（${item.label} ${item.percentage}%）` : `${item.label} ${item.percentage}%`, isLast ? Math.max(0, data.totalCents - plan[0].amountCents) : item.amountCents]);
+      paymentRows.push([isLast ? `餘數（第${planIndex + 2}期 ${item.percentage}%）` : `第${planIndex + 2}期 ${item.percentage}%`, isLast ? Math.max(0, data.totalCents - plan[0].amountCents) : item.amountCents]);
     });
   }
 

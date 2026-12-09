@@ -203,14 +203,14 @@ function addSummary(
   const first = amounts.plan[0];
   const payStart = summaryRow + 4;
   const payRows: Array<[string, number]> = [];
-  payRows.push([`來訂（${first.label} ${first.percentage}%）`, first.amountCents / 100]);
+  payRows.push([`來訂（第1期 ${first.percentage}%）`, first.amountCents / 100]);
   if (amounts.plan.length === 2) {
-    payRows.push([`餘數（${amounts.plan[1].label} ${amounts.plan[1].percentage}%）`, amounts.balanceCents / 100]);
+    payRows.push([`餘數（第2期 ${amounts.plan[1].percentage}%）`, amounts.balanceCents / 100]);
   } else {
     for (let index = 1; index < amounts.plan.length; index += 1) {
       const item = amounts.plan[index];
       const last = index === amounts.plan.length - 1;
-      payRows.push([last ? `餘數（${item.label} ${item.percentage}%）` : `${item.label} ${item.percentage}%`, (last ? amounts.balanceCents : item.amountCents) / 100]);
+      payRows.push([last ? `餘數（第${index + 1}期 ${item.percentage}%）` : `第${index + 1}期 ${item.percentage}%`, (last ? amounts.balanceCents : item.amountCents) / 100]);
     }
   }
   payRows.forEach(([label, value], index) => {
@@ -221,7 +221,7 @@ function addSummary(
     const valueCell = sheet.getCell(row, 9);
     valueCell.value = value;
     style(sheet, row, 9, 9, { size: 10.5, align: "right", numFmt: MONEY });
-    sheet.getRow(row).height = 22;
+    sheet.getRow(row).height = 30;
   });
 
   if (!includeBankTerms) return;
