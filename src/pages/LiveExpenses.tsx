@@ -90,9 +90,9 @@ export function LiveExpenses() {
       </div>
       <div className="list-panel business-order-panel">
         <div className="business-order-toolbar">
-          <label className="business-order-field">由<input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
-          <label className="business-order-field">至<input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
-          <label className="business-order-field">類別<select value={category} onChange={(e) => setCategory(e.target.value as "all" | ExpenseCategory)}><option value="all">全部</option>{Object.entries(CATEGORY_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+          <label className="business-order-field">由<input type="date" value={from} onChange={(e) => { setFrom(e.target.value); setPage(1); }} /></label>
+          <label className="business-order-field">至<input type="date" value={to} onChange={(e) => { setTo(e.target.value); setPage(1); }} /></label>
+          <label className="business-order-field">類別<select value={category} onChange={(e) => { setCategory(e.target.value as "all" | ExpenseCategory); setPage(1); }}><option value="all">全部</option>{Object.entries(CATEGORY_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
           <button type="button" className="text-button" onClick={() => setCategory("all")}>總支出 {money((data?.totalCents ?? 0) / 100)}</button>
         </div>
         {error && <p className="commission-flash error">{error}</p>}
