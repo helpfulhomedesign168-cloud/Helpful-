@@ -23,6 +23,7 @@ export function LiveAccountingDashboard() {
   const [month, setMonth] = useState(new Date().toISOString().slice(0, 7));
   const [data, setData] = useState<AccountingData | null>(null);
   const [error, setError] = useState("");
+  const [trendView, setTrendView] = useState<"list" | "chart">("list");
 
   useEffect(() => {
     apiRequest<AccountingData>(`/reports/accounting?month=${month}`, accessToken)
@@ -44,14 +45,22 @@ export function LiveAccountingDashboard() {
     ["應計 Sales 佣金", data.commissionsCents, "按已開單營業額計算", ""],
     ["扣除佣金後淨利", data.netProfitCents, `${data.completedJobs} 張工程已完成`, "net"],
   ] as const;
-  const maxMonth = Math.max(1, ...data.months.map((row) => row.turnoverCents));
   return (
     <>
       <PageHead title="儀表板" actions={<label className="month-picker"><span>統計月份</span><input type="month" aria-label="統計月份" value={month} onChange={(event) => setMonth(event.target.value)} /></label>} />
       {data.dataQualityWarnings?.map((warning) => <p className="form-error" key={warning}>{warning}</p>)}
       <div className="accounting-kpis">{kpis.map(([label, cents, note, tone]) => <div className={`accounting-kpi ${tone}`} key={label}><span>{label}</span><strong>{money(cents / 100)}</strong><small>{note}</small></div>)}</div>
-        <section className="list-panel accounting-trend"><div className="accounting-section-head"><div><h2>營運趨勢</h2><p>最近 6 個月營業額、支出及毛利</p></div></div>
-          <div className="table-scroll"><table className="accounting-job-table"><thead><tr><th>月份</th><th className="numeric">營業額</th><th className="numeric">退款</th><th className="numeric">淨營業額</th><th className="numeric">支出</th><th className="numeric">毛利</th><th>圖示</th></tr></thead><tbody>{data.months.map((row) => <tr key={row.month}><td>{row.month}</td><td className="numeric">{money(row.turnoverCents / 100)}</td><td className="numeric">{money(row.refundedCents / 100)}</td><td className="numeric">{money(row.netRevenueCents / 100)}</td><td className="numeric">{money(row.expensesCents / 100)}</td><td className="numeric">{money(row.grossProfitCents / 100)}</td><td><div className="payment-progress-track"><span style={{ width: `${Math.min(100, (row.turnoverCents / maxMonth) * 100)}%` }} /></div></td></tr>)}</tbody></table></div>
+        <section className="list-panel accounting-trend">
+          <div className="accounting-section-head">
+            <div><h2>營運趨勢</h2></div>
+            <div className="accounting-period-tabs" role="tablist" aria-label="營運趨勢檢視">
+              <button role="tab" aria-selected={trendView === "list"} className={trendView === "list" ? "active" : ""} onClick={() => setTrendView("list")}>列表</button>
+              <button role="tab" aria-selected={trendView === "chart"} className={trendView === "chart" ? "active" : ""} onClick={() => setTrendView("chart")}>圖表</button>
+            </div>
+          </div>
+          {trendView === "list" ? (
+            <div className="table-scroll"><table className="accounting-job-table"><thead><tr><th>月份</th><th className="numeric">營業額</th><th className="numeric">退款</th><th className="numeric">淨營業額</th><th className="numeric">支出</th><th className="numeric">毛利</th></tr></thead><tbody>{data.months.map((row) => <tr key={row.month}><td>{row.month}</td><td className="numeric">{money(row.turnoverCents / 100)}</td><td className="numeric">{money(row.refundedCents / 100)}</td><td className="numeric">{money(row.netRevenueCents / 100)}</td><td className="numeric">{money(row.expensesCents / 100)}</td><td className="numeric">{money(row.grossProfitCents / 100)}</td></tr>)}</tbody></table></div>
+          ) : <TrendChart rows={data.months} />}
           <div className="accounting-trend-total">毛利率：<strong>{data.turnoverCents > 0 ? (((data.turnoverCents - data.expensesCents) / data.turnoverCents) * 100).toFixed(1) : "0.0"}%</strong></div>
         </section>
       <section className="list-panel accounting-jobs"><div className="accounting-section-head"><div><h2>營業單</h2><p>只計已安排師傅及額外工程的實際支出；未安排工程支出暫為 HK$0。</p></div></div>
@@ -65,6 +74,46 @@ export function LiveAccountingDashboard() {
 
       </section>
     </>
+  );
+}
+
+function TrendChart({ rows }: { rows: AccountingData["months"] }) {
+  const width = 820;
+  const height = 270;
+  const padX = 42;
+  const padTop = 20;
+  const padBottom = 34;
+  const plotWidth = width - padX * 2;
+  const plotHeight = height - padTop - padBottom;
+  const values = rows.flatMap((row) => [row.turnoverCents, row.expensesCents, row.grossProfitCents]);
+  const maxValue = Math.max(1, ...values);
+  const slot = plotWidth / Math.max(1, rows.length);
+  const barWidth = Math.max(18, slot * 0.46);
+  const yFor = (value: number) => padTop + plotHeight - (Math.max(0, value) / maxValue) * plotHeight;
+  const xFor = (index: number) => padX + slot * (index + 0.5);
+  const pathFor = (key: "expensesCents" | "grossProfitCents") =>
+    rows.map((row, index) => `${xFor(index)},${yFor(row[key])}`).join(" ");
+  return (
+    <div className="accounting-trend-chart">
+      <div className="accounting-chart-legend">
+        <span><i className="revenue" />營業額</span>
+        <span><i className="expenses" />工程支出</span>
+        <span><i className="profit" />毛利</span>
+      </div>
+      <svg className="accounting-chart" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="營運趨勢圖表">
+        {[0, 0.25, 0.5, 0.75, 1].map((ratio) => {
+          const y = padTop + plotHeight * ratio;
+          return <g key={ratio}>
+            <line x1={padX} x2={width - padX} y1={y} y2={y} className="chart-grid" />
+            <text x={4} y={y + 4} className="chart-axis">{ratio === 0 ? "0" : `${Math.round((maxValue * (1 - ratio)) / 100000)}萬`}</text>
+          </g>;
+        })}
+        {rows.map((row, index) => <rect key={row.month} x={xFor(index) - barWidth / 2} y={yFor(row.turnoverCents)} width={barWidth} height={padTop + plotHeight - yFor(row.turnoverCents)} rx={2} className="chart-revenue" />)}
+        <polyline points={pathFor("expensesCents")} className="chart-expenses" />
+        <polyline points={pathFor("grossProfitCents")} className="chart-profit" />
+        {rows.map((row, index) => <text key={row.month} x={xFor(index)} y={height - 10} textAnchor="middle" className="chart-axis">{row.month.slice(5)}月</text>)}
+      </svg>
+    </div>
   );
 }
 
