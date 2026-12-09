@@ -36373,6 +36373,11 @@ function agingDays(asOf, invoiceDate) {
   const invoiceTime = (/* @__PURE__ */ new Date(`${invoiceDate}T00:00:00Z`)).getTime();
   return Math.max(0, Math.floor((asOfTime - invoiceTime) / 864e5));
 }
+function isValidMonth(value2) {
+  if (!value2 || !/^\d{4}-\d{2}$/.test(value2)) return false;
+  const month = Number(value2.slice(5));
+  return month >= 1 && month <= 12;
+}
 
 // server/routes/invoices.ts
 var categorySchema2 = external_exports.enum(["self-pay", "grant-80k", "group-buy"]);
@@ -39417,7 +39422,7 @@ reportsRoute.get(
   requireCapability("report.read"),
   async (c2) => {
     const month = c2.req.query("month") ?? hktDate(/* @__PURE__ */ new Date()).slice(0, 7);
-    if (!/^\d{4}-\d{2}$/.test(month)) {
+    if (!isValidMonth(month)) {
       return c2.json({ error: { code: "VALIDATION_ERROR", message: "\u6708\u4EFD\u683C\u5F0F\u4E0D\u6B63\u78BA\u3002" } }, 400);
     }
     const basis = c2.req.query("basis") ?? "invoice";
@@ -39507,7 +39512,7 @@ reportsRoute.get(
   requireCapability("report.read"),
   async (c2) => {
     const month = c2.req.query("month") ?? (/* @__PURE__ */ new Date()).toISOString().slice(0, 7);
-    if (!/^\d{4}-\d{2}$/.test(month)) {
+    if (!isValidMonth(month)) {
       return c2.json({ error: { code: "VALIDATION_ERROR", message: "\u6708\u4EFD\u683C\u5F0F\u4E0D\u6B63\u78BA\u3002" } }, 400);
     }
     const db = getDb();
@@ -39762,7 +39767,7 @@ async function commissionRowsForMonth(db, month, basis) {
 
 // server/routes/commissionPayouts.ts
 var createSchema4 = external_exports.object({
-  period: external_exports.string().regex(/^\d{4}-\d{2}$/),
+  period: external_exports.string().refine(isValidMonth, "\u6708\u4EFD\u683C\u5F0F\u4E0D\u6B63\u78BA\u3002"),
   basis: external_exports.enum(["invoice", "collected"])
 });
 var error67 = (code, message2) => ({ error: { code, message: message2 } });

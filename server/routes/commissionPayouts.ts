@@ -15,10 +15,10 @@ import type { AppEnv } from "../auth";
 import { requireAuth } from "../auth";
 import { requireCapability } from "../guards";
 import { commissionRowsForMonth } from "../commissionLedger";
-import { hktDate } from "../accounting";
+import { hktDate, isValidMonth } from "../accounting";
 
 const createSchema = z.object({
-  period: z.string().regex(/^\d{4}-\d{2}$/),
+  period: z.string().refine(isValidMonth, "月份格式不正確。"),
   basis: z.enum(["invoice", "collected"]),
 });
 

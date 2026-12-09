@@ -3,6 +3,7 @@ import { hasCapability } from "../server/permissions";
 import {
   agingBucket,
   agingDays,
+  isValidMonth,
   escapeLike,
   hktDate,
   netBilledCents,
@@ -65,6 +66,14 @@ describe("accounting R1 formulas", () => {
     expect(agingBucket(90)).toBe("61-90");
     expect(agingBucket(91)).toBe("90+");
     expect(agingDays("2026-03-01", "2026-01-30")).toBe(30);
+  });
+
+  it("validates month values, including impossible months", () => {
+    expect(isValidMonth("2026-01")).toBe(true);
+    expect(isValidMonth("2026-12")).toBe(true);
+    expect(isValidMonth("2026-13")).toBe(false);
+    expect(isValidMonth("2026-00")).toBe(false);
+    expect(isValidMonth("2026-1")).toBe(false);
   });
 
   it("validates inclusive ranges and escapes LIKE wildcards", () => {

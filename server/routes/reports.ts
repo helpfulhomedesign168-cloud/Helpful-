@@ -23,6 +23,7 @@ import {
   agingDays,
   hktDate,
   hktPeriod,
+  isValidMonth,
   netBilledCents,
   netCollectedCents,
   REPORT_TIMEZONE,
@@ -406,7 +407,7 @@ reportsRoute.get(
   requireCapability("report.read"),
   async (c) => {
     const month = c.req.query("month") ?? hktDate(new Date()).slice(0, 7);
-    if (!/^\d{4}-\d{2}$/.test(month)) {
+    if (!isValidMonth(month)) {
       return c.json({ error: { code: "VALIDATION_ERROR", message: "月份格式不正確。" } }, 400);
     }
     const basis = c.req.query("basis") ?? "invoice";
@@ -512,7 +513,7 @@ reportsRoute.get(
   requireCapability("report.read"),
   async (c) => {
     const month = c.req.query("month") ?? new Date().toISOString().slice(0, 7);
-    if (!/^\d{4}-\d{2}$/.test(month)) {
+    if (!isValidMonth(month)) {
       return c.json({ error: { code: "VALIDATION_ERROR", message: "月份格式不正確。" } }, 400);
     }
     const db = getDb();
