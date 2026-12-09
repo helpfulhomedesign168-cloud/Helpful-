@@ -1,0 +1,58 @@
+import type { InvoiceDetailData } from "./api/client";
+
+export const INVOICE_FIRST_PAGE_ITEMS = 7;
+export const INVOICE_CONTINUATION_ITEMS = 10;
+
+export type InvoicePlanRow = { label: string; percentage: number; amountCents: number };
+
+export function invoiceDate(value: string) {
+  const [year, month, day] = value.slice(0, 10).split("-");
+  return year ? `${day} / ${month} / ${year}` : value;
+}
+
+export function invoiceLineDescription(line: InvoiceDetailData["lines"][number]) {
+  return [
+    line.name,
+    line.notes,
+    line.productStyleText,
+    line.showReasonOnInvoice ? line.priceAdjustmentReason : null,
+  ].filter((value): value is string => Boolean(value?.trim())).join("\n");
+}
+
+export function invoiceQuantity(line: InvoiceDetailData["lines"][number]) {
+  const quantity = Number(line.quantity);
+  return `${Number.isFinite(quantity) ? quantity : line.quantity} ${line.unit}`;
+}
+
+export function invoiceUnitPrice(line: InvoiceDetailData["lines"][number]) {
+  const quantity = Number(line.quantity);
+  return quantity > 0 ? line.amountCents / quantity : line.unitPriceCents;
+}
+
+export function invoiceAmounts(invoice: InvoiceDetailData) {
+  const subtotalCents = invoice.lines.reduce((sum, line) => sum + line.amountCents, 0);
+  const totalCents = invoice.totalCents;
+  const adjustmentCents = totalCents - subtotalCents;
+  const plan = invoice.paymentStatus?.installments?.length
+    ? invoice.paymentStatus.installments.map((stage) => ({
+        label: `第${stage.installment}期${stage.label ? ` · ${stage.label}` : ""}`,
+        percentage: stage.percentage,
+        amountCents: stage.amountCents,
+      }))
+    : [
+        { label: "第1期 · 訂金", percentage: 30, amountCents: Math.round(totalCents * 0.3) },
+        { label: "第2期 · 餘款", percentage: 70, amountCents: totalCents - Math.round(totalCents * 0.3) },
+      ];
+  const depositCents = plan[0]?.amountCents ?? 0;
+  const balanceCents = Math.max(0, totalCents - depositCents);
+  return { subtotalCents, totalCents, adjustmentCents, plan, depositCents, balanceCents };
+}
+
+export function splitInvoicePages<T>(items: T[]) {
+  if (items.length <= INVOICE_FIRST_PAGE_ITEMS) return [items];
+  const pages: T[][] = [items.slice(0, INVOICE_FIRST_PAGE_ITEMS)];
+  for (let index = INVOICE_FIRST_PAGE_ITEMS; index < items.length; index += INVOICE_CONTINUATION_ITEMS) {
+    pages.push(items.slice(index, index + INVOICE_CONTINUATION_ITEMS));
+  }
+  return pages;
+}

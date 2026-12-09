@@ -1,208 +1,287 @@
 import type { InvoiceDetailData } from "./api/client";
+import {
+  invoiceAmounts,
+  invoiceDate,
+  invoiceLineDescription,
+  invoiceQuantity,
+  invoiceUnitPrice,
+  splitInvoicePages,
+} from "./invoiceLayout";
 
-const moneyFormat = '"HK$"#,##0.00';
-const hkDate = (value: string) => {
-  const [year, month, day] = value.slice(0, 10).split("-");
-  return day && month && year ? `${day}/${month}/${year}` : value;
-};
-const imageBase64 = (buffer: ArrayBuffer) => {
+const FONT = "Microsoft JhengHei";
+const NUM = "Arial";
+const MONEY = 'HK$#,##0.00;[Red]-HK$#,##0.00';
+const INK = "FF1F2937";
+const MUTED = "FF6B7280";
+const LINE = "FFB8C0CC";
+const HEADER_FILL = "FFD9DDE3";
+const TOTAL_FILL = "FFF2F4F7";
+
+const thin = { style: "thin" as const, color: { argb: LINE } };
+const border = { top: thin, left: thin, bottom: thin, right: thin };
+
+function base64(buffer: ArrayBuffer) {
   const bytes = new Uint8Array(buffer);
   let binary = "";
-  for (let i = 0; i < bytes.length; i += 1) binary += String.fromCharCode(bytes[i]);
+  for (let index = 0; index < bytes.length; index += 1) binary += String.fromCharCode(bytes[index]);
   return btoa(binary);
-};
-const quantityText = (line: InvoiceDetailData["lines"][number]) => {
-  const quantity = Number(line.quantity);
-  return `${Number.isFinite(quantity) ? quantity : line.quantity} ${line.unit}`;
-};
+}
+
+async function addImage(workbook: import("exceljs").Workbook, url: string) {
+  try {
+    const response = await fetch(url);
+    if (!response.ok) return null;
+    return workbook.addImage({ base64: base64(await response.arrayBuffer()), extension: "png" });
+  } catch {
+    return null;
+  }
+}
+
+function merge(sheet: import("exceljs").Worksheet, row: number, from: number, to: number, value?: string | number | null) {
+  sheet.mergeCells(row, from, row, to);
+  const cell = sheet.getCell(row, from);
+  if (value !== undefined) cell.value = value;
+  return cell;
+}
+
+function mergeRows(sheet: import("exceljs").Worksheet, top: number, left: number, bottom: number, right: number, value?: string) {
+  sheet.mergeCells(top, left, bottom, right);
+  const cell = sheet.getCell(top, left);
+  if (value !== undefined) cell.value = value;
+  return cell;
+}
+
+function style(
+  sheet: import("exceljs").Worksheet,
+  row: number,
+  from: number,
+  to: number,
+  options: { font?: string; size?: number; bold?: boolean; color?: string; fill?: string; align?: "left" | "center" | "right"; valign?: "top" | "middle" | "bottom"; wrap?: boolean; numFmt?: string } = {},
+) {
+  for (let column = from; column <= to; column += 1) {
+    const cell = sheet.getCell(row, column);
+    cell.font = { name: options.font ?? FONT, size: options.size ?? 9.5, bold: options.bold ?? false, color: { argb: options.color ?? INK } };
+    cell.alignment = {
+      horizontal: options.align ?? "left",
+      vertical: options.valign ?? "middle",
+      wrapText: options.wrap ?? true,
+    };
+    cell.border = border;
+    if (options.fill) cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: options.fill } };
+    if (options.numFmt) cell.numFmt = options.numFmt;
+  }
+}
+
+function configureSheet(sheet: import("exceljs").Worksheet) {
+  sheet.views = [{ showGridLines: false }];
+  sheet.columns = [
+    { width: 5 }, { width: 18 }, { width: 4 }, { width: 14 }, { width: 18 },
+    { width: 14 }, { width: 10 }, { width: 14 }, { width: 16 },
+  ];
+  sheet.pageSetup = {
+    paperSize: 9,
+    orientation: "portrait",
+    fitToPage: true,
+    fitToWidth: 1,
+    fitToHeight: 1,
+    margins: { left: 0.25, right: 0.25, top: 0.22, bottom: 0.28, header: 0.1, footer: 0.1 },
+  };
+  sheet.pageSetup.printArea = "A1:I30";
+  for (let row = 1; row <= 30; row += 1) sheet.getRow(row).height = 18;
+  sheet.getRow(1).height = 8;
+  sheet.getRow(2).height = 58;
+  sheet.getRow(3).height = 20;
+  sheet.getRow(4).height = 32;
+  sheet.getRow(5).height = 42;
+  sheet.getRow(6).height = 27;
+  sheet.getRow(7).height = 27;
+  sheet.getRow(8).height = 27;
+}
+
+function addHeader(sheet: import("exceljs").Worksheet, invoice: InvoiceDetailData, logoId: number | null) {
+  if (logoId !== null) sheet.addImage(logoId, { tl: { col: 1, row: 1 }, ext: { width: 330, height: 59 } });
+  sheet.mergeCells("B2:F3");
+  const number = mergeRows(sheet, 2, 8, 2, 9, invoice.number);
+  style(sheet, 2, 8, 9, { size: 18, bold: true, color: "FFC00000", align: "right" });
+  const dateLabel = sheet.getCell(3, 8);
+  dateLabel.value = "日期 :";
+  style(sheet, 3, 8, 8, { size: 10, align: "right", wrap: false });
+  const date = sheet.getCell(3, 9);
+  date.value = invoiceDate(invoice.createdAt);
+  date.numFmt = "dd / mm / yyyy";
+  style(sheet, 3, 9, 9, { size: 10, align: "center", numFmt: "dd / mm / yyyy" });
+  const company = mergeRows(sheet, 4, 2, 4, 9, "九龍荔枝角長義街 2-4 號新昌工業大廈 2 樓 202A 室\ninfo@helpfulhomedesign.com.hk   |   +852 6600 2878   |   +852 3615 0180");
+  style(sheet, 4, 2, 9, { size: 8.5, color: MUTED });
+  const title = mergeRows(sheet, 5, 2, 5, 9, "工程 Invoice / INVOICE");
+  style(sheet, 5, 2, 9, { size: 21, bold: true, align: "center", wrap: false });
+  return number;
+}
+
+function addCustomer(sheet: import("exceljs").Worksheet, invoice: InvoiceDetailData) {
+  merge(sheet, 6, 1, 2, "客戶姓名");
+  style(sheet, 6, 1, 2, { size: 10, bold: true, fill: HEADER_FILL, align: "center" });
+  merge(sheet, 6, 3, 6, invoice.customer.name);
+  style(sheet, 6, 3, 6, { size: 10.5 });
+  const phoneLabel = sheet.getCell(6, 7);
+  phoneLabel.value = "客戶電話";
+  style(sheet, 6, 7, 7, { size: 9, bold: true, fill: HEADER_FILL, align: "center" });
+  merge(sheet, 6, 8, 9, invoice.customer.phone);
+  style(sheet, 6, 8, 9, { size: 10, align: "center" });
+  merge(sheet, 7, 1, 2, "客戶地址");
+  style(sheet, 7, 1, 2, { size: 10, bold: true, fill: HEADER_FILL, align: "center" });
+  merge(sheet, 7, 3, 9, invoice.customer.address || invoice.customer.district || "—");
+  style(sheet, 7, 3, 9, { size: 9.5 });
+}
+
+function addTableHeader(sheet: import("exceljs").Worksheet) {
+  const cells: Array<[number, number, number, string]> = [[8, 1, 1, "#"], [8, 2, 6, "工程項目"], [8, 7, 7, "數量"], [8, 8, 8, "價錢"], [8, 9, 9, "金額"]];
+  for (const [row, from, to, value] of cells) {
+    if (from !== to) sheet.mergeCells(row, from, row, to);
+    sheet.getCell(row, from).value = value;
+    style(sheet, row, from, to, { size: 10, bold: true, fill: HEADER_FILL, align: "center" });
+  }
+}
+
+function addItems(sheet: import("exceljs").Worksheet, invoice: InvoiceDetailData, lines: InvoiceDetailData["lines"], startRow: number) {
+  lines.forEach((line, index) => {
+    const row = startRow + index;
+    const description = invoiceLineDescription(line);
+    const lineCount = description.split("\n").length;
+    sheet.getRow(row).height = Math.max(38, 18 + lineCount * 14);
+    sheet.getCell(row, 1).value = index + 1;
+    sheet.mergeCells(row, 2, row, 6);
+    sheet.getCell(row, 2).value = description;
+    sheet.getCell(row, 7).value = invoiceQuantity(line);
+    sheet.getCell(row, 8).value = invoiceUnitPrice(line) / 100;
+    sheet.getCell(row, 9).value = line.amountCents / 100;
+    style(sheet, row, 1, 9, { size: 9.5, valign: "top" });
+    style(sheet, row, 1, 1, { size: 9.5, align: "center" });
+    style(sheet, row, 7, 7, { size: 9.5, align: "center", wrap: false });
+    style(sheet, row, 8, 9, { size: 9.5, align: "right", wrap: false, numFmt: MONEY });
+  });
+  return startRow + lines.length;
+}
+
+function addSummary(
+  sheet: import("exceljs").Worksheet,
+  invoice: InvoiceDetailData,
+  summaryRow: number,
+  includeBankTerms: boolean,
+) {
+  const amounts = invoiceAmounts(invoice);
+  merge(sheet, summaryRow, 1, 7, "備註：工程項目以現場實際情況及雙方確認圖紙為準。");
+  style(sheet, summaryRow, 1, 7, { size: 8.5, color: MUTED, wrap: true });
+  sheet.getRow(summaryRow).height = 22;
+
+  const rows: Array<[string, number, boolean]> = [
+    ["工程小計", amounts.subtotalCents / 100, false],
+    ["折扣／調整", amounts.adjustmentCents / 100, false],
+    ["成交總額", amounts.totalCents / 100, true],
+  ];
+  rows.forEach(([label, value, total], index) => {
+    const row = summaryRow + index;
+    const labelCell = sheet.getCell(row, 8);
+    labelCell.value = label;
+    style(sheet, row, 8, 8, { size: total ? 10 : 9.5, bold: total, fill: total ? TOTAL_FILL : undefined, align: "right" });
+    const valueCell = sheet.getCell(row, 9);
+    valueCell.value = value;
+    style(sheet, row, 9, 9, { size: total ? 11 : 9.5, bold: total, fill: total ? TOTAL_FILL : undefined, align: "right", numFmt: MONEY });
+    sheet.getRow(row).height = total ? 24 : 20;
+  });
+
+  const first = amounts.plan[0];
+  const payStart = summaryRow + 4;
+  const payRows: Array<[string, number]> = [];
+  payRows.push([`來訂（${first.label} ${first.percentage}%）`, first.amountCents / 100]);
+  if (amounts.plan.length === 2) {
+    payRows.push([`餘數（${amounts.plan[1].label} ${amounts.plan[1].percentage}%）`, amounts.balanceCents / 100]);
+  } else {
+    for (let index = 1; index < amounts.plan.length; index += 1) {
+      const item = amounts.plan[index];
+      const last = index === amounts.plan.length - 1;
+      payRows.push([last ? `餘數（${item.label} ${item.percentage}%）` : `${item.label} ${item.percentage}%`, (last ? amounts.balanceCents : item.amountCents) / 100]);
+    }
+  }
+  payRows.forEach(([label, value], index) => {
+    const row = payStart + index;
+    const labelCell = sheet.getCell(row, 8);
+    labelCell.value = label;
+    style(sheet, row, 8, 8, { size: 9, align: "right", fill: HEADER_FILL });
+    const valueCell = sheet.getCell(row, 9);
+    valueCell.value = value;
+    style(sheet, row, 9, 9, { size: 9, align: "right", numFmt: MONEY });
+    sheet.getRow(row).height = 20;
+  });
+
+  if (!includeBankTerms) return;
+  const bankRow = summaryRow + 1;
+  mergeRows(sheet, bankRow, 1, bankRow + 2, 7, "客戶入賬戶口：HELPFUL HOME DESIGN LIMITED\n中國銀行：012 866 2028 1718　轉數快(FPS)：130341225\n匯豐銀行：004 521 363952 838　轉數快(FPS)：130739378");
+  style(sheet, bankRow, 1, 7, { size: 8.5, valign: "top" });
+  for (let row = bankRow; row < bankRow + 3; row += 1) sheet.getRow(row).height = 18;
+
+  const termsRow = bankRow + 3;
+  mergeRows(sheet, termsRow, 1, termsRow + 1, 7, "此工程單經客戶確認簽署後正式生效，表示客戶同意清楚明白價單所有維修項目內容不能減少。如客戶要求取消工程，所付之訂金將不獲退還。如需更改工程日期，請於工程前兩星期通知，否則公司將有機會收取客人港幣 $1,500 行政費用。完成工程後客戶須於 7 日內付清餘數。");
+  style(sheet, termsRow, 1, 7, { size: 8, color: MUTED, valign: "top" });
+  sheet.getRow(termsRow).height = 28;
+  sheet.getRow(termsRow + 1).height = 28;
+
+  merge(sheet, termsRow + 2, 1, 7, "公司蓋印：");
+  style(sheet, termsRow + 2, 1, 7, { size: 10, wrap: false });
+  sheet.getRow(termsRow + 2).height = 24;
+}
+
+function addStamp(sheet: import("exceljs").Worksheet, stampId: number | null) {
+  if (stampId === null) return;
+  sheet.addImage(stampId, { tl: { col: 7, row: 25 }, ext: { width: 110, height: 108 } });
+}
 
 export async function exportLiveInvoiceExcel(invoice: InvoiceDetailData) {
   const ExcelJS = (await import("exceljs")).default;
   const workbook = new ExcelJS.Workbook();
   workbook.creator = "好幫手家居裝修設計有限公司";
   workbook.created = new Date();
-  const sheet = workbook.addWorksheet("Invoice", {
-    views: [{ showGridLines: false }],
-    pageSetup: {
-      paperSize: 9,
-      orientation: "portrait",
-      fitToPage: true,
-      fitToWidth: 1,
-      fitToHeight: 0,
-      margins: { left: 0.35, right: 0.35, top: 0.45, bottom: 0.45, header: 0.2, footer: 0.2 },
-    },
-  });
-  sheet.columns = [{ width: 6 }, { width: 44 }, { width: 17 }, { width: 18 }, { width: 20 }];
-  const border = {
-    top: { style: "thin" as const, color: { argb: "FFD9E1EC" } },
-    left: { style: "thin" as const, color: { argb: "FFD9E1EC" } },
-    bottom: { style: "thin" as const, color: { argb: "FFD9E1EC" } },
-    right: { style: "thin" as const, color: { argb: "FFD9E1EC" } },
-  };
-  const merge = (row: number, from: number, to: number) => {
-    sheet.mergeCells(row, from, row, to);
-    return sheet.getCell(row, from);
-  };
 
-  // Letterhead
-  sheet.getRow(1).height = 34;
-  sheet.getRow(2).height = 18;
-  sheet.getRow(3).height = 18;
-  try {
-    const response = await fetch("/company-logo.png");
-    if (response.ok) {
-      const imageId = workbook.addImage({ base64: imageBase64(await response.arrayBuffer()), extension: "png" });
-      sheet.addImage(imageId, { tl: { col: 0, row: 0 }, ext: { width: 185, height: 36 } });
+  const logoId = await addImage(workbook, "/company-logo.png");
+  const stampId = await addImage(workbook, "/company-stamp.png");
+  const pages = splitInvoicePages(invoice.lines);
+
+  pages.forEach((lines, pageIndex) => {
+    const isFirst = pageIndex === 0;
+    const isLast = pageIndex === pages.length - 1;
+    const sheet = workbook.addWorksheet(pageIndex === 0 ? "Invoice" : `續頁${pageIndex > 1 ? ` ${pageIndex}` : ""}`);
+    configureSheet(sheet);
+    if (isFirst) {
+      addHeader(sheet, invoice, logoId);
+      addCustomer(sheet, invoice);
+      addTableHeader(sheet);
     }
-  } catch {
-    // Logo is optional.
-  }
-  const company = merge(1, 3, 5);
-  company.value = "好幫手家居裝修設計有限公司";
-  company.font = { name: "Noto Sans TC", size: 12, bold: true };
-  company.alignment = { horizontal: "right" };
-  const address = merge(2, 3, 5);
-  address.value = "九龍荔枝角長義街 2-4 號新昌工業大廈 2 樓 202A 室";
-  address.font = { name: "Noto Sans TC", size: 9, color: { argb: "FF667085" } };
-  address.alignment = { horizontal: "right" };
-  const contact = merge(3, 3, 5);
-  contact.value = "info@helpfulhomedesign.com.hk  ·  +852 6600 2878 · +852 3615 0180 · 3615 0198";
-  contact.font = { name: "Noto Sans TC", size: 8, color: { argb: "FF667085" } };
-  contact.alignment = { horizontal: "right" };
-  sheet.getRow(4).height = 12;
+    const startRow = isFirst ? 9 : 3;
+    const endRow = addItems(sheet, invoice, lines, startRow);
 
-  // Title
-  const title = merge(5, 1, 5);
-  title.value = "INVOICE";
-  title.font = { name: "Arial", size: 24, bold: true, color: { argb: "FF17253B" } };
-  title.alignment = { horizontal: "center" };
-  const subtitle = merge(6, 1, 5);
-  subtitle.value = "發票";
-  subtitle.font = { name: "Noto Sans TC", size: 14, bold: true, color: { argb: "FF17253B" } };
-  subtitle.alignment = { horizontal: "center" };
-  sheet.getRow(5).height = 34;
-  sheet.getRow(6).height = 22;
-
-  // Meta
-  const number = merge(8, 1, 2);
-  number.value = `No.  ${invoice.number}`;
-  number.font = { name: "Noto Sans TC", size: 11, bold: true };
-  const date = merge(8, 4, 5);
-  date.value = `日期：${hkDate(invoice.createdAt)}`;
-  date.font = { name: "Noto Sans TC", size: 11, bold: true };
-  date.alignment = { horizontal: "right" };
-  sheet.getRow(8).height = 22;
-
-  // Customer
-  const customer = merge(10, 1, 5);
-  customer.value = `客戶姓名：${invoice.customer.name}    聯絡電話：${invoice.customer.phone}`;
-  customer.font = { name: "Noto Sans TC", size: 10 };
-  const customerAddress = merge(11, 1, 5);
-  customerAddress.value = `客戶地址：${invoice.customer.address || invoice.customer.district || "—"}`;
-  customerAddress.font = { name: "Noto Sans TC", size: 10 };
-  sheet.getRow(10).height = 20;
-  sheet.getRow(11).height = 20;
-
-  // Table
-  const headerRow = 13;
-  const headers = ["#", "工程項目", "數量", "價錢", "金額"];
-  headers.forEach((value, index) => {
-    const cell = sheet.getCell(headerRow, index + 1);
-    cell.value = value;
-    cell.font = { name: "Noto Sans TC", size: 10, bold: true, color: { argb: "FF17253B" } };
-    cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF3C97B" } };
-    cell.border = border;
-    cell.alignment = { vertical: "middle", horizontal: index >= 2 ? "right" : "left" };
-  });
-  sheet.getRow(headerRow).height = 25;
-
-  let row = headerRow + 1;
-  invoice.lines.forEach((line, index) => {
-    const notes = [line.notes, line.productStyleText].filter(Boolean).join("\n");
-    const values = [
-      index + 1,
-      notes ? `${line.name}\n${notes}` : line.name,
-      quantityText(line),
-      (Number(line.quantity) > 0 ? line.amountCents / Number(line.quantity) : line.unitPriceCents) / 100,
-      line.amountCents / 100,
-    ];
-    values.forEach((value, colIndex) => {
-      const cell = sheet.getCell(row, colIndex + 1);
-      cell.value = value;
-      cell.font = { name: "Noto Sans TC", size: 9 };
-      cell.border = border;
-      if (colIndex === 3 || colIndex === 4) cell.numFmt = moneyFormat;
-      cell.alignment = {
-        vertical: "middle",
-        horizontal: colIndex >= 2 ? "right" : "left",
-        wrapText: colIndex === 1,
-      };
-    });
-    sheet.getRow(row).height = notes.includes("\n") ? 48 : 30;
-    row += 1;
-  });
-
-  const addTotal = (label: string, value: number, total = false) => {
-    const labelCell = merge(row, 3, 4);
-    labelCell.value = label;
-    labelCell.font = { name: "Noto Sans TC", size: total ? 12 : 10, bold: total };
-    labelCell.alignment = { horizontal: "right" };
-    const valueCell = sheet.getCell(row, 5);
-    valueCell.value = value;
-    valueCell.numFmt = moneyFormat;
-    valueCell.font = { name: "Noto Sans TC", size: total ? 13 : 10, bold: total };
-    valueCell.alignment = { horizontal: "right" };
-    if (total) {
-      labelCell.border = { top: border.top };
-      valueCell.border = { top: border.top };
-      sheet.getRow(row).height = 24;
+    if (isLast) {
+      const summaryRow = Math.max(isFirst ? 15 : 9, endRow + 1);
+      addSummary(sheet, invoice, summaryRow, true);
+    } else {
+      merge(sheet, endRow, 1, 7, "備註：尚有工程項目，請參閱下一頁。");
+      style(sheet, endRow, 1, 7, { size: 8.5, color: MUTED });
+      merge(sheet, endRow, 8, 9, "續下頁");
+      style(sheet, endRow, 8, 9, { size: 10, bold: true, align: "center" });
+      if (isFirst) {
+        const bankRow = endRow + 1;
+        mergeRows(sheet, bankRow, 1, bankRow + 2, 7, "客戶入賬戶口：HELPFUL HOME DESIGN LIMITED\n中國銀行：012 866 2028 1718　轉數快(FPS)：130341225\n匯豐銀行：004 521 363952 838　轉數快(FPS)：130739378");
+        style(sheet, bankRow, 1, 7, { size: 8.5, valign: "top" });
+        for (let row = bankRow; row < bankRow + 3; row += 1) sheet.getRow(row).height = 18;
+        const termsRow = bankRow + 3;
+        mergeRows(sheet, termsRow, 1, termsRow + 1, 7, "此工程單經客戶確認簽署後正式生效，表示客戶同意清楚明白價單所有維修項目內容不能減少。如客戶要求取消工程，所付之訂金將不獲退還。如需更改工程日期，請於工程前兩星期通知，否則公司將有機會收取客人港幣 $1,500 行政費用。完成工程後客戶須於 7 日內付清餘數。");
+        style(sheet, termsRow, 1, 7, { size: 8, color: MUTED, valign: "top" });
+        sheet.getRow(termsRow).height = 28;
+        sheet.getRow(termsRow + 1).height = 28;
+        merge(sheet, termsRow + 2, 1, 7, "公司蓋印：");
+        style(sheet, termsRow + 2, 1, 7, { size: 10, wrap: false });
+      }
     }
-    row += 1;
-  };
-  row += 1;
-  if ((invoice.discountCents ?? 0) > 0) addTotal("總折扣", -(invoice.discountCents ?? 0) / 100);
-  addTotal("總額", invoice.totalCents / 100, true);
-  addTotal("已核收款", invoice.validPaidCents / 100);
-  (invoice.paymentStatus?.installments ?? []).forEach((stage) =>
-    addTotal(`第${stage.installment}期 · ${stage.label} ${stage.percentage}%`, stage.amountCents / 100),
-  );
-
-  // Bank
-  row += 1;
-  const bank = merge(row, 1, 5);
-  bank.value = "客戶入帳戶口  HELPFUL HOME DESIGN LIMITED      富邦銀行 128 865 02105259";
-  bank.font = { name: "Noto Sans TC", size: 10, color: { argb: "FF475467" } };
-  bank.border = { top: border.top };
-  bank.alignment = { wrapText: true };
-  sheet.getRow(row).height = 28;
-
-  // Terms
-  row += 1;
-  const termsTitle = merge(row, 1, 5);
-  termsTitle.value = "付款及收款資料";
-  termsTitle.font = { name: "Noto Sans TC", size: 11, bold: true };
-  row += 1;
-  const terms = merge(row, 1, 5);
-  terms.value =
-    "此 Invoice 按已確認的報價版本發出；收款計劃及期款以開單員確認的付款安排為準。\n\n此工程單經客戶確認簽署後正式生效，表示客戶同意清楚明白報價單所有維修項目內容不能減少。如客戶要求取消工程，所付之訂金將不獲退還。如需更改工程日期，請於工程前兩星期通知，否則公司將有機會收取客人港幣 $1,500 行政費用。\n\n本報價單不等同收據；收款後將另行發出收據。";
-  terms.font = { name: "Noto Sans TC", size: 9, color: { argb: "FF475467" } };
-  terms.alignment = { wrapText: true, vertical: "top" };
-  sheet.getRow(row).height = 88;
-
-  // Signatures/footer
-  row += 1;
-  const signature = merge(row, 1, 5);
-  signature.value = "公司蓋印：____________________        客人簽名：____________________        日期：____________________";
-  signature.font = { name: "Noto Sans TC", size: 10 };
-  signature.alignment = { vertical: "middle" };
-  sheet.getRow(row).height = 38;
-  row += 1;
-  const footer = merge(row, 1, 5);
-  footer.value = `好幫手家居裝修設計有限公司                                          工程 Invoice · ${invoice.number}`;
-  footer.font = { name: "Noto Sans TC", size: 8, color: { argb: "FF667085" } };
-  footer.border = { top: border.top };
-  footer.alignment = { horizontal: "left" };
-  sheet.getRow(row).height = 22;
+    addStamp(sheet, stampId);
+  });
 
   const buffer = await workbook.xlsx.writeBuffer();
   const blob = new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
