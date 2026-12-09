@@ -471,7 +471,6 @@ function DemoUserProfile() {
                 <input
                   aria-label="員工Code"
                   value={draft.code}
-                  disabled={!isNew}
                   onChange={(event) =>
                     update({ code: event.target.value.toUpperCase() })
                   }
@@ -542,6 +541,7 @@ function DemoUserProfile() {
                   >
                     <option value="A">Team A</option>
                     <option value="B">Team B</option>
+                    <option value="C">Team C</option>
                   </select>
                 </Field>
               )}
@@ -551,7 +551,7 @@ function DemoUserProfile() {
             </p>
             {!isNew && (
               <p className="user-code-note">
-                員工Code建立後不可更改，會用於報價、Invoice及業績編號。
+                員工Code可由 Super Admin 修改，會用於報價、Invoice及業績編號。
               </p>
             )}
           </section>

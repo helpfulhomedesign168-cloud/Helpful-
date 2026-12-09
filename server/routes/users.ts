@@ -90,6 +90,19 @@ usersRoute.post(
         409,
       );
     }
+    if (parsed.data.code?.trim()) {
+      const [duplicateCode] = await getDb()
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(users.code, parsed.data.code.trim()))
+        .limit(1);
+      if (duplicateCode) {
+        return c.json(
+          { error: { code: "CODE_EXISTS", message: "此員工Code已被使用。" } },
+          409,
+        );
+      }
+    }
     const authRes = await fetch(`${env.SUPABASE_URL}/auth/v1/admin/users`, {
       method: "POST",
       headers: {
@@ -226,6 +239,16 @@ usersRoute.patch(
         .where(eq(users.id, c.req.param("id")))
         .for("update");
       if (!target) return { status: 404, body: errorBody("NOT_FOUND", "找不到用戶。") };
+      if (parsed.data.code?.trim()) {
+        const [duplicateCode] = await tx
+          .select({ id: users.id })
+          .from(users)
+          .where(and(eq(users.code, parsed.data.code.trim()), sql`${users.id} <> ${target.id}`))
+          .limit(1);
+        if (duplicateCode) {
+          return { status: 409, body: errorBody("CODE_EXISTS", "此員工Code已被使用。") };
+        }
+      }
       const removesAdmin =
         target.role === "admin" &&
         (parsed.data.active === false || (parsed.data.role && parsed.data.role !== "admin"));

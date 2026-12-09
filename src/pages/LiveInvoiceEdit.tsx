@@ -60,7 +60,7 @@ export function LiveInvoiceEdit() {
   const [manualLineReasonType, setManualLineReasonType] = useState("");
   const [manualLineReasonOther, setManualLineReasonOther] = useState("");
   const [manualShowReason, setManualShowReason] = useState(false);
-  const [team, setTeam] = useState<"" | "A" | "B">("");
+  const [team, setTeam] = useState<"" | "A" | "B" | "C">("");
   const [isAdditional, setIsAdditional] = useState(false);
   const [categories, setCategories] = useState<string[]>([]);
   const [grantApplicationNumber, setGrantApplicationNumber] = useState("");
@@ -87,7 +87,7 @@ export function LiveInvoiceEdit() {
         setInvoiceDiscount(data.discountCents ? String(data.discountCents / 100) : "");
         setSalesName(data.salesName ?? "");
         setSupervisorName(data.supervisorName ?? "");
-        setTeam((data.team as "" | "A" | "B") ?? "");
+        setTeam((data.team as "" | "A" | "B" | "C") ?? "");
         setIsAdditional(Boolean(data.isAdditional));
         setCategories(data.categories);
         setGrantApplicationNumber(data.grantApplicationNumber ?? "");
@@ -321,7 +321,7 @@ export function LiveInvoiceEdit() {
                 {staffOptions.filter((staff) => ["supervisor", "head"].includes(staff.role)).map((staff) => <option key={staff.id} value={staff.name}>{staff.name}</option>)}
               </select>
             </Field>
-            <Field label="Team"><select value={team} onChange={(e) => setTeam(e.target.value as "" | "A" | "B")}><option value="">未指定</option><option value="A">Team A</option><option value="B">Team B</option></select></Field>
+            <Field label="Team"><select value={team} onChange={(e) => setTeam(e.target.value as "" | "A" | "B" | "C")}><option value="">未指定</option><option value="A">Team A</option><option value="B">Team B</option><option value="C">Team C</option></select></Field>
           </div>
           <div className="form-grid two">
             <Field label="單類"><label className="checkbox-label"><input type="checkbox" checked={isAdditional} onChange={(e) => setIsAdditional(e.target.checked)} /> 後加單</label></Field>

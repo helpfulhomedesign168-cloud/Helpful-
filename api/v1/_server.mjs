@@ -35888,6 +35888,15 @@ usersRoute.post(
         409
       );
     }
+    if (parsed.data.code?.trim()) {
+      const [duplicateCode] = await getDb().select({ id: users.id }).from(users).where(eq(users.code, parsed.data.code.trim())).limit(1);
+      if (duplicateCode) {
+        return c2.json(
+          { error: { code: "CODE_EXISTS", message: "\u6B64\u54E1\u5DE5Code\u5DF2\u88AB\u4F7F\u7528\u3002" } },
+          409
+        );
+      }
+    }
     const authRes = await fetch(`${env.SUPABASE_URL}/auth/v1/admin/users`, {
       method: "POST",
       headers: {
@@ -36008,6 +36017,12 @@ usersRoute.patch(
       }
       const [target] = await tx.select().from(users).where(eq(users.id, c2.req.param("id"))).for("update");
       if (!target) return { status: 404, body: errorBody2("NOT_FOUND", "\u627E\u4E0D\u5230\u7528\u6236\u3002") };
+      if (parsed.data.code?.trim()) {
+        const [duplicateCode] = await tx.select({ id: users.id }).from(users).where(and(eq(users.code, parsed.data.code.trim()), sql`${users.id} <> ${target.id}`)).limit(1);
+        if (duplicateCode) {
+          return { status: 409, body: errorBody2("CODE_EXISTS", "\u6B64\u54E1\u5DE5Code\u5DF2\u88AB\u4F7F\u7528\u3002") };
+        }
+      }
       const removesAdmin = target.role === "admin" && (parsed.data.active === false || parsed.data.role && parsed.data.role !== "admin");
       if (removesAdmin) {
         const admins = await tx.select({ id: users.id }).from(users).where(and(eq(users.role, "admin"), eq(users.active, true)));
@@ -36380,7 +36395,7 @@ function isValidMonth(value2) {
   return month >= 1 && month <= 12;
 }
 
-// server/invoiceNumber.ts
+// shared/invoiceNumber.ts
 var SALES_CODES = {
   "\u6587\u6587": "1",
   "\u6587\u6587b mm": "1",
@@ -36410,18 +36425,18 @@ function invoiceNumberPrefix(salesName, supervisorName) {
   const supervisor = supervisorName?.trim().toLowerCase() ?? "";
   const salesCode = SALES_CODES[sales];
   const team = SUPERVISOR_TEAMS[supervisor];
-  if (!salesCode) {
-    throw new InvoiceNumberingError(`\u672A\u80FD\u8B58\u5225 Sales\u300C${salesName ?? ""}\u300D\u7684\u767C\u7968\u7DE8\u865F\u3002`);
-  }
-  if (!team) {
-    throw new InvoiceNumberingError(`\u672A\u80FD\u8B58\u5225 Sales \u4E3B\u7BA1\u300C${supervisorName ?? ""}\u300D\u7684 Team\u3002`);
-  }
+  if (!salesCode) throw new InvoiceNumberingError(`\u672A\u80FD\u8B58\u5225 Sales\u300C${salesName ?? ""}\u300D\u7684\u767C\u7968\u7DE8\u865F\u3002`);
+  if (!team) throw new InvoiceNumberingError(`\u672A\u80FD\u8B58\u5225 Sales \u4E3B\u7BA1\u300C${supervisorName ?? ""}\u300D\u7684 Team\u3002`);
   return `${team}${salesCode}`;
 }
-function formatInvoiceNumber(prefix, date6, allocated) {
-  const year = date6.slice(2, 4);
-  return `${prefix}${year}${String(allocated).padStart(4, "0")}`;
+function invoiceNumberYear(date6) {
+  return date6.slice(2, 4);
 }
+function formatInvoiceNumber(prefix, date6, allocated) {
+  return `${prefix}${invoiceNumberYear(date6)}${String(allocated).padStart(4, "0")}`;
+}
+
+// server/invoiceNumber.ts
 async function allocateInvoiceNumber(tx, input2) {
   const year = input2.date.slice(2, 4);
   const [sequence] = await tx.insert(numberSequences).values({ key: "invoice:numbering:v2", period: year, nextValue: 2 }).onConflictDoUpdate({
@@ -36472,7 +36487,7 @@ var createSchema3 = external_exports.object({
   discountCents: external_exports.number().int().nonnegative().optional(),
   handwrittenTotalCents: external_exports.number().int().positive().optional(),
   paymentPlan: external_exports.array(paymentPlanRowSchema).min(1).max(10).optional(),
-  team: external_exports.enum(["A", "B"]).nullable().optional(),
+  team: external_exports.enum(["A", "B", "C"]).nullable().optional(),
   isAdditional: external_exports.boolean().optional().default(false),
   parentInvoiceId: external_exports.string().uuid().nullable().optional(),
   categories: external_exports.array(categorySchema2).min(1),

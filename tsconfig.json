@@ -28,6 +28,7 @@
     "app.config.ts",
     "server",
     "api",
-    "drizzle.config.ts"
+    "drizzle.config.ts",
+    "shared"
   ]
 }

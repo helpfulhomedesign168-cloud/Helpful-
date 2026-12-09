@@ -119,10 +119,10 @@ export function LiveUserProfile() {
           <section className="list-panel user-profile-section">
             <div className="user-profile-section-head"><span>03</span><h2>帳戶及權限</h2></div>
             <div className="form-grid two">
-              <Field label="員工Code" required><input value={draft.code} disabled={!isNew} onChange={(e) => update({ code: e.target.value.toUpperCase() })} placeholder="例如：MM" /></Field>
+              <Field label="員工Code" required><input value={draft.code} onChange={(e) => update({ code: e.target.value.toUpperCase() })} placeholder="例如：MM" /></Field>
               <Field label={isNew ? "登入密碼" : "重設登入密碼"} required={isNew}><input type="password" value={draft.password} onChange={(e) => update({ password: e.target.value })} placeholder={isNew ? "最少 8 位" : "留空保留現有密碼"} autoComplete="new-password" /></Field>
               <Field label="角色" required><select value={draft.role} onChange={(e) => update({ role: e.target.value, team: SALES_ROLES.includes(e.target.value) ? draft.team || "B" : "" })}>{Object.entries(ROLE_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></Field>
-              {sales && <Field label="Team" required><select value={draft.team || "B"} onChange={(e) => update({ team: e.target.value })}><option value="A">Team A</option><option value="B">Team B</option></select></Field>}
+              {sales && <Field label="Team"><select value={draft.team || ""} onChange={(e) => update({ team: e.target.value })}><option value="">未指定</option><option value="A">Team A</option><option value="B">Team B</option><option value="C">Team C</option></select></Field>}
             </div>
           </section>
         </div>

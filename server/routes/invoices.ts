@@ -72,7 +72,7 @@ const createSchema = z.object({
   discountCents: z.number().int().nonnegative().optional(),
   handwrittenTotalCents: z.number().int().positive().optional(),
   paymentPlan: z.array(paymentPlanRowSchema).min(1).max(10).optional(),
-  team: z.enum(["A", "B"]).nullable().optional(),
+  team: z.enum(["A", "B", "C"]).nullable().optional(),
   isAdditional: z.boolean().optional().default(false),
   parentInvoiceId: z.string().uuid().nullable().optional(),
   categories: z.array(categorySchema).min(1),

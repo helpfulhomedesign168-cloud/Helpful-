@@ -53,6 +53,7 @@ import {
 } from "../domain/types";
 import { canSelectService } from "../domain/serviceAvailability";
 import { distributeCustomPlan } from "../paymentPlan";
+import { invoiceNumberPreview } from "../../shared/invoiceNumber";
 
 type LiveStaff = { id: string; name: string; role: string };
 import {
@@ -805,7 +806,7 @@ export function QuoteEditor() {
   const [liveSalesName, setLiveSalesName] = useState("");
   const [liveSupervisorName, setLiveSupervisorName] = useState("");
   const [liveStaff, setLiveStaff] = useState<LiveStaff[]>([]);
-  const [invoiceTeam, setInvoiceTeam] = useState<"" | "A" | "B">("");
+  const [invoiceTeam, setInvoiceTeam] = useState<"" | "A" | "B" | "C">("");
   const [isAdditional, setIsAdditional] = useState(false);
   const [parentInvoiceId, setParentInvoiceId] = useState("");
   const [parentInvoices, setParentInvoices] = useState<Array<{ id: string; number: string; customerName: string }>>([]);
@@ -1031,8 +1032,10 @@ export function QuoteEditor() {
         };
       })
     : [];
+  const directSalesName = live ? liveSalesName : (salesOptions.find((item) => item.id === salesId)?.name ?? "");
+  const directSupervisorName = live ? liveSupervisorName : (supervisorOptions.find((item) => item.id === supervisorId)?.name ?? "");
   const directDocument: InvoiceDocumentData = {
-    number: "待建立",
+    number: invoiceNumberPreview(directSalesName, directSupervisorName, invoiceDate),
     date: invoiceDate ? invoiceDate.split("-").reverse().join(" / ") : "—",
     isoDate: invoiceDate,
     customer: {
@@ -1719,31 +1722,6 @@ export function QuoteEditor() {
                     onChange={(event) => setInvoiceDate(event.target.value)}
                   />
                 </Field>
-                <Field label="銷售員" required={!live}>
-                  {live ? (
-                    <select
-                      aria-label="銷售員"
-                      value={liveSalesName}
-                      onChange={(event) => setLiveSalesName(event.target.value)}
-                    >
-                      <option value="">請選擇 Sales</option>
-                      {liveSalesName && !liveStaff.some((staff) => staff.role === "sales" && staff.name === liveSalesName) && <option value={liveSalesName}>{liveSalesName}（現有）</option>}
-                      {liveStaff.filter((staff) => staff.role === "sales").map((staff) => <option key={staff.id} value={staff.name}>{staff.name}</option>)}
-                    </select>
-                  ) : (
-                    <select
-                      aria-label="銷售員"
-                      value={salesId}
-                      onChange={(event) => setSalesId(event.target.value)}
-                    >
-                      {salesOptions.map((candidate) => (
-                        <option key={candidate.id} value={candidate.id}>
-                          {candidate.name}（{candidate.code}）
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                </Field>
                 <Field label="Sales主管" required={!live}>
                   {live ? (
                     <select
@@ -1768,12 +1746,38 @@ export function QuoteEditor() {
                       ))}
                     </select>
                   )}
+                </Field>                <Field label="銷售員" required={!live}>
+                  {live ? (
+                    <select
+                      aria-label="銷售員"
+                      value={liveSalesName}
+                      onChange={(event) => setLiveSalesName(event.target.value)}
+                    >
+                      <option value="">請選擇 Sales</option>
+                      {liveSalesName && !liveStaff.some((staff) => staff.role === "sales" && staff.name === liveSalesName) && <option value={liveSalesName}>{liveSalesName}（現有）</option>}
+                      {liveStaff.filter((staff) => staff.role === "sales").map((staff) => <option key={staff.id} value={staff.name}>{staff.name}</option>)}
+                    </select>
+                  ) : (
+                    <select
+                      aria-label="銷售員"
+                      value={salesId}
+                      onChange={(event) => setSalesId(event.target.value)}
+                    >
+                      {salesOptions.map((candidate) => (
+                        <option key={candidate.id} value={candidate.id}>
+                          {candidate.name}（{candidate.code}）
+                        </option>
+                      ))}
+                    </select>
+                  )}
                 </Field>
+
                 <Field label="Team">
-                  <select value={invoiceTeam} onChange={(event) => setInvoiceTeam(event.target.value as "" | "A" | "B")}>
+                  <select value={invoiceTeam} onChange={(event) => setInvoiceTeam(event.target.value as "" | "A" | "B" | "C")}>
                     <option value="">未指定</option>
                     <option value="A">Team A</option>
                     <option value="B">Team B</option>
+                    <option value="C">Team C</option>
                   </select>
                 </Field>
                 <Field label="單類">
