@@ -21,7 +21,7 @@ vi.mock("../../server/auth", async (importOriginal) => {
         id: process.env.TEST_AUTH_USER_ID,
         email: "integration@example.com",
         name: "Integration Finance",
-        role: "finance_supervisor",
+        role: "admin",
       });
       await next();
     },
@@ -45,7 +45,7 @@ describe.skipIf(!testDbUrl)("expenses + commission payouts integration", () => {
     });
 
     sql = postgres(testDbUrl!, { max: 2, prepare: false });
-    await sql`truncate table commission_entries, commission_payouts, expenses, audit_logs, invoices, customers, users cascade`;
+    await sql`truncate table commission_entries, commission_payouts, expenses, audit_logs, invoices, customers, users, number_sequences cascade`;
     await sql`
       insert into users (id, email, name, role, active)
       values (${userId}, 'integration@example.com', 'Integration Finance', 'finance_supervisor', true)
@@ -67,6 +67,7 @@ describe.skipIf(!testDbUrl)("expenses + commission payouts integration", () => {
     const { expensesRoute } = await import("../../server/routes/expenses");
     const { commissionPayoutsRoute } = await import("../../server/routes/commissionPayouts");
     const { reportsRoute } = await import("../../server/routes/reports");
+    const { invoicesRoute } = await import("../../server/routes/invoices");
     app = new Hono<AppEnv>();
     app.use("*", async (c, next) => {
       c.set("requestId", "integration-test");
@@ -75,6 +76,7 @@ describe.skipIf(!testDbUrl)("expenses + commission payouts integration", () => {
     app.route("/expenses", expensesRoute);
     app.route("/commission-payouts", commissionPayoutsRoute);
     app.route("/reports", reportsRoute);
+    app.route("/invoices", invoicesRoute);
   }, 30_000);
 
   afterAll(async () => {
@@ -166,6 +168,27 @@ describe.skipIf(!testDbUrl)("expenses + commission payouts integration", () => {
       select amount_cents from expenses where commission_payout_id = ${adjustment.id}
     `;
     expect(recovery[0]?.amount_cents).toBe(adjustment.totalNetCents);
+  }, 30_000);
+
+  it("uses the annual global D/H/T invoice sequence", async () => {
+    const request = (salesName: string, supervisorName: string, phone: string) => app.request("/invoices", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        date: "2026-12-09",
+        salesName,
+        supervisorName,
+        categories: ["self-pay"],
+        customer: { name: "Numbering Customer", phone },
+        lines: [{ name: "Numbering test", quantity: 1, unit: "項", unitPriceCents: 1000 }],
+      }),
+    });
+    const first = await request("Karen", "Don", "90000001");
+    expect(first.status).toBe(201);
+    expect((await first.json() as { number: string }).number).toBe("D4260001");
+    const second = await request("Jason", "圖", "90000002");
+    expect(second.status).toBe(201);
+    expect((await second.json() as { number: string }).number).toBe("T01260002");
   }, 30_000);
 
   it("rejects approval after the invoice changed", async () => {

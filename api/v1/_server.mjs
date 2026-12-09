@@ -36380,6 +36380,58 @@ function isValidMonth(value2) {
   return month >= 1 && month <= 12;
 }
 
+// server/invoiceNumber.ts
+var SALES_CODES = {
+  "\u6587\u6587": "1",
+  "\u6587\u6587b mm": "1",
+  "\u6850": "3",
+  "karen": "4",
+  "nicole": "5",
+  "nicolelam": "5",
+  "nicole lam": "5",
+  "\u73CA": "6",
+  "\u98DB": "8",
+  "\u7D05": "9",
+  "jason": "01",
+  "lo": "02",
+  "elsa": "03",
+  "milo": "04"
+};
+var SUPERVISOR_TEAMS = {
+  don: "D",
+  "\u96C4": "H",
+  "\u5716": "T"
+};
+var InvoiceNumberingError = class extends Error {
+  code = "INVOICE_NUMBERING_ERROR";
+};
+function invoiceNumberPrefix(salesName, supervisorName) {
+  const sales = salesName?.trim().toLowerCase() ?? "";
+  const supervisor = supervisorName?.trim().toLowerCase() ?? "";
+  const salesCode = SALES_CODES[sales];
+  const team = SUPERVISOR_TEAMS[supervisor];
+  if (!salesCode) {
+    throw new InvoiceNumberingError(`\u672A\u80FD\u8B58\u5225 Sales\u300C${salesName ?? ""}\u300D\u7684\u767C\u7968\u7DE8\u865F\u3002`);
+  }
+  if (!team) {
+    throw new InvoiceNumberingError(`\u672A\u80FD\u8B58\u5225 Sales \u4E3B\u7BA1\u300C${supervisorName ?? ""}\u300D\u7684 Team\u3002`);
+  }
+  return `${team}${salesCode}`;
+}
+function formatInvoiceNumber(prefix, date6, allocated) {
+  const year = date6.slice(2, 4);
+  return `${prefix}${year}${String(allocated).padStart(4, "0")}`;
+}
+async function allocateInvoiceNumber(tx, input2) {
+  const year = input2.date.slice(2, 4);
+  const [sequence] = await tx.insert(numberSequences).values({ key: "invoice:numbering:v2", period: year, nextValue: 2 }).onConflictDoUpdate({
+    target: [numberSequences.key, numberSequences.period],
+    set: { nextValue: sql`${numberSequences.nextValue} + 1` }
+  }).returning({ nextValue: numberSequences.nextValue });
+  const allocated = Number(sequence.nextValue) - 1;
+  return formatInvoiceNumber(input2.prefix, input2.date, allocated);
+}
+
 // server/routes/invoices.ts
 var categorySchema2 = external_exports.enum(["self-pay", "grant-80k", "group-buy"]);
 var PaymentPlanError = class extends Error {
@@ -37228,7 +37280,15 @@ invoicesRoute.post(
       throw caught;
     }
     const adjustment = { cents: -discountCents, reason: discountCents > 0 ? "\u7E3D\u50F9\u6298\u6263" : null };
-    const period = input2.date.slice(2, 4) + input2.date.slice(5, 7);
+    let numberPrefix;
+    try {
+      numberPrefix = invoiceNumberPrefix(input2.salesName, input2.supervisorName);
+    } catch (caught) {
+      if (caught instanceof InvoiceNumberingError) {
+        return c2.json(error63("INVOICE_NUMBERING_ERROR", caught.message), 422);
+      }
+      throw caught;
+    }
     let invoiceId = "";
     try {
       await getDb().transaction(async (tx) => {
@@ -37271,12 +37331,7 @@ invoicesRoute.post(
           }).returning({ id: customers.id });
           customerId = createdCustomer[0].id;
         }
-        const [sequence] = await tx.insert(numberSequences).values({ key: "invoice", period, nextValue: 2 }).onConflictDoUpdate({
-          target: [numberSequences.key, numberSequences.period],
-          set: { nextValue: sql`${numberSequences.nextValue} + 1` }
-        }).returning({ nextValue: numberSequences.nextValue });
-        const allocated = sequence.nextValue - 1;
-        const number5 = `DINV${period}${String(allocated).padStart(4, "0")}`;
+        const number5 = await allocateInvoiceNumber(tx, { date: input2.date, prefix: numberPrefix });
         const createdInvoice = await tx.insert(invoices).values({
           number: number5,
           customerId,
@@ -41079,13 +41134,8 @@ function buildPlan(categories, totalCents) {
   });
 }
 async function addAdditionalInvoice(tx, source, request, priceCents, actorId) {
-  const now2 = /* @__PURE__ */ new Date();
-  const period = `${String(now2.getFullYear()).slice(2)}${String(now2.getMonth() + 1).padStart(2, "0")}`;
-  const [sequence] = await tx.insert(numberSequences).values({ key: "invoice", period, nextValue: 2 }).onConflictDoUpdate({
-    target: [numberSequences.key, numberSequences.period],
-    set: { nextValue: sql`${numberSequences.nextValue} + 1` }
-  }).returning({ nextValue: numberSequences.nextValue });
-  const number5 = `DINV${period}${String(sequence.nextValue - 1).padStart(4, "0")}`;
+  const numberPrefix = invoiceNumberPrefix(source.salesName, source.supervisorName);
+  const number5 = await allocateInvoiceNumber(tx, { date: hktDate(/* @__PURE__ */ new Date()), prefix: numberPrefix });
   const [invoice] = await tx.insert(invoices).values({
     number: number5,
     customerId: source.customerId,

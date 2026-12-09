@@ -15,7 +15,6 @@ import {
   invoicePaymentPlan,
   invoiceVersions,
   invoices,
-  numberSequences,
   payments,
   receipts,
   services,
@@ -28,6 +27,7 @@ import { requireAuth } from "../auth";
 import { requireCapability } from "../guards";
 import { hasCapability } from "../permissions";
 import { netCollectedCents, outstandingForStatus, refundStatus } from "../accounting";
+import { allocateInvoiceNumber, invoiceNumberPrefix, InvoiceNumberingError } from "../invoiceNumber";
 import type { Role } from "../roles";
 import { deletePaymentProof, signedPaymentProof } from "../storage";
 
@@ -1059,7 +1059,15 @@ invoicesRoute.post(
       throw caught;
     }
     const adjustment = { cents: -discountCents, reason: discountCents > 0 ? "總價折扣" : null };
-    const period = input.date.slice(2, 4) + input.date.slice(5, 7);
+    let numberPrefix: string;
+    try {
+      numberPrefix = invoiceNumberPrefix(input.salesName, input.supervisorName);
+    } catch (caught) {
+      if (caught instanceof InvoiceNumberingError) {
+        return c.json(error("INVOICE_NUMBERING_ERROR", caught.message), 422);
+      }
+      throw caught;
+    }
     let invoiceId = "";
     try {
     await getDb().transaction(async (tx) => {
@@ -1113,16 +1121,7 @@ invoicesRoute.post(
         customerId = createdCustomer[0].id;
       }
 
-      const [sequence] = await tx
-        .insert(numberSequences)
-        .values({ key: "invoice", period, nextValue: 2 })
-        .onConflictDoUpdate({
-          target: [numberSequences.key, numberSequences.period],
-          set: { nextValue: sql`${numberSequences.nextValue} + 1` },
-        })
-        .returning({ nextValue: numberSequences.nextValue });
-      const allocated = sequence.nextValue - 1;
-      const number = `DINV${period}${String(allocated).padStart(4, "0")}`;
+      const number = await allocateInvoiceNumber(tx, { date: input.date, prefix: numberPrefix });
 
       const createdInvoice = await tx
         .insert(invoices)

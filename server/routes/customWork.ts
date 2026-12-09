@@ -10,7 +10,6 @@ import {
   invoicePaymentPlan,
   invoiceVersions,
   invoices,
-  numberSequences,
   payments,
   services,
   workOrders,
@@ -18,8 +17,10 @@ import {
 import type { AppEnv } from "../auth";
 import { requireAuth } from "../auth";
 import { needsAdditionalInvoice } from "../customWorkDecision";
+import { allocateInvoiceNumber, invoiceNumberPrefix, InvoiceNumberingError } from "../invoiceNumber";
 import { hasCapability } from "../permissions";
 import { requireCapability } from "../guards";
+import { hktDate } from "../accounting";
 
 const createSchema = z
   .object({
@@ -63,17 +64,8 @@ async function addAdditionalInvoice(
   priceCents: number,
   actorId: string,
 ) {
-  const now = new Date();
-  const period = `${String(now.getFullYear()).slice(2)}${String(now.getMonth() + 1).padStart(2, "0")}`;
-  const [sequence] = await tx
-    .insert(numberSequences)
-    .values({ key: "invoice", period, nextValue: 2 })
-    .onConflictDoUpdate({
-      target: [numberSequences.key, numberSequences.period],
-      set: { nextValue: sql`${numberSequences.nextValue} + 1` },
-    })
-    .returning({ nextValue: numberSequences.nextValue });
-  const number = `DINV${period}${String(sequence.nextValue - 1).padStart(4, "0")}`;
+  const numberPrefix = invoiceNumberPrefix(source.salesName, source.supervisorName);
+  const number = await allocateInvoiceNumber(tx, { date: hktDate(new Date()), prefix: numberPrefix });
   const [invoice] = await tx
     .insert(invoices)
     .values({
