@@ -786,7 +786,7 @@ export function LiveWorkOrderDetail() {
   }
 
   if (!order) return <p className="muted">正在讀取工程單…</p>;
-  const canAddInvoiceLine = ["admin", "invoice_clerk"].includes(user?.role ?? "");
+  const canAddInvoiceLine = ["admin", "invoice_clerk", "cs", "cs_supervisor"].includes(user?.role ?? "");
   const canEdit = ["cs", "cs_supervisor", "admin", "admin_staff"].includes(user?.role ?? "");
 
   async function openAddLine() {

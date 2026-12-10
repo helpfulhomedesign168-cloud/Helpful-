@@ -92,3 +92,10 @@ describe("accounting R1 formulas", () => {
     expect(escapeLike("A_B%")).toBe("A\\_B\\%");
   });
 });
+
+describe("work order invoice line permission", () => {
+  it("allows CS to amend invoices for work-order additions", () => {
+    expect(hasCapability("cs", "invoice.amend")).toBe(true);
+    expect(hasCapability("cs_supervisor", "invoice.amend")).toBe(true);
+  });
+});
