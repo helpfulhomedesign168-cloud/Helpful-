@@ -222,9 +222,7 @@ describe.skipIf(!testDbUrl)("expenses + commission payouts integration", () => {
     });
     expect(created.status).toBe(201);
     const payout = await created.json() as { id: string };
-    const approvalResponse = await app.request(`/commission-payouts/${payout.id}/approve`, { method: "POST" });
-    const approvalBody = await approvalResponse.clone().text();
-    expect(approvalResponse.status, approvalBody).toBe(200);
+    expect((await app.request(`/commission-payouts/${payout.id}/approve`, { method: "POST" })).status).toBe(200);
     expect((await app.request(`/commission-payouts/${payout.id}/paid`, { method: "POST" })).status).toBe(200);
     await sql`update invoices set sales_name = 'Don', updated_at = now() where id = ${changedInvoice}`;
     const adjust = await app.request(`/commission-payouts/${payout.id}/adjust`, { method: "POST" });
