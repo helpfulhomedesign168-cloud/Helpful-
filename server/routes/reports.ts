@@ -435,6 +435,7 @@ reportsRoute.get(
         supervisorName: invoices.supervisorName,
         team: invoices.team,
         discountRate: invoices.discountRate,
+        saleCommissionEligible: invoices.saleCommissionEligible,
         status: invoices.status,
         createdAt: invoices.createdAt,
       })
@@ -486,7 +487,7 @@ reportsRoute.get(
         const netCollected = Math.max(0, invoice.validPaidCents - refunded);
         const baseCents = basis === "invoice" ? invoice.totalCents : netCollected;
         const roleItems = [
-          { role: "sales" as const, name: invoice.salesName, rate: rates.sales },
+          { role: "sales" as const, name: invoice.salesName, rate: invoice.saleCommissionEligible ? rates.sales : 0 },
           { role: "supervisor" as const, name: invoice.supervisorName, rate: rates.supervisor },
           { role: "head" as const, name: rates.head > 0 ? head?.name ?? null : null, rate: rates.head },
         ]
@@ -562,6 +563,7 @@ reportsRoute.get(
         supervisorName: invoices.supervisorName,
         discountRate: invoices.discountRate,
         team: invoices.team,
+        saleCommissionEligible: invoices.saleCommissionEligible,
         status: invoices.status,
         createdAt: invoices.createdAt,
         customerName: customers.name,
@@ -681,20 +683,11 @@ reportsRoute.get(
           team: invoice.team,
           discountRate: invoice.discountRate,
         });
-        const salesCommissionCents = invoice.salesName ? Math.round(invoice.totalCents * rates.sales) : 0;
+        const salesCommissionCents = invoice.salesName && invoice.saleCommissionEligible ? Math.round(invoice.totalCents * rates.sales) : 0;
         const supervisorCommissionCents = invoice.supervisorName ? Math.round(invoice.totalCents * rates.supervisor) : 0;
         const headCommissionCents = rates.head > 0 && head?.name ? Math.round(invoice.totalCents * rates.head) : 0;
         const missingTeam = rates.missingTeam;
-        const commissionCents = commissionTotalCents(
-          {
-            totalCents: invoice.totalCents,
-            salesName: invoice.salesName,
-            supervisorName: invoice.supervisorName,
-            team: invoice.team,
-            discountRate: invoice.discountRate,
-          },
-          head?.name ?? null,
-        );
+        const commissionCents = salesCommissionCents + supervisorCommissionCents + headCommissionCents;
         const commissionReversalCents = commissionReversalByInvoice.get(invoice.id) ?? 0;
         const netCommissionCents = commissionCents - commissionReversalCents;
         const roleItems = [
