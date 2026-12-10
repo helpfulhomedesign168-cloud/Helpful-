@@ -53,7 +53,53 @@ import {
 } from "../domain/types";
 import { canSelectService } from "../domain/serviceAvailability";
 import { distributeCustomPlan } from "../paymentPlan";
+import { liabilityInsuranceCents } from "../insurance";
 import { invoiceNumberPreview } from "../../shared/invoiceNumber";
+
+const INSURANCE_ITEM_ID = "insurance-liability";
+const INSURANCE_REASON = "保險 3%";
+const INSURANCE_SERVICE: ServiceItem = {
+  id: INSURANCE_ITEM_ID,
+  code: "INS",
+  name: "勞工及第三者責任保險",
+  category: "保險",
+  details: "按成交金額 3% 計算",
+  unit: "項",
+  price: 0,
+  measure: "fixed",
+  minQty: 0,
+  minAmount: 0,
+  increment: 0,
+  minScope: "line",
+  execution: "contractor",
+  costMode: "ratio",
+  options: [],
+  allowPending: false,
+  notes: "",
+  published: false,
+};
+function isInsuranceLine(line: QuoteLine) {
+  return line.itemId === INSURANCE_ITEM_ID || line.itemSnapshot.id === INSURANCE_ITEM_ID;
+}
+function createInsuranceLine(): QuoteLine {
+  return {
+    id: crypto.randomUUID(),
+    itemId: INSURANCE_ITEM_ID,
+    itemSnapshot: structuredClone(INSURANCE_SERVICE),
+    position: "",
+    length: 0,
+    width: 0,
+    height: 0,
+    dimensionUnit: "寸",
+    quantity: 1,
+    style: "",
+    notes: "",
+    manual: true,
+    insuranceAuto: true,
+    manualAmountCents: 0,
+    manualReason: INSURANCE_REASON,
+  } as QuoteLine;
+}
 
 type LiveStaff = { id: string; name: string; role: string };
 import {
@@ -817,6 +863,7 @@ export function QuoteEditor() {
   const [exporting, setExporting] = useState(false);
   const [liveSaving, setLiveSaving] = useState(false);
   const [manualLineIndex, setManualLineIndex] = useState<number | null>(null);
+  const [insuranceDeleted, setInsuranceDeleted] = useState(false);
   const [manualLineValue, setManualLineValue] = useState("");
   const [manualLineReasonType, setManualLineReasonType] = useState("");
   const [manualLineReasonOther, setManualLineReasonOther] = useState("");
@@ -997,6 +1044,30 @@ export function QuoteEditor() {
     return Math.round(amount * discount * 100);
   };
   const lineTotalCents = lines.reduce((sum, line) => sum + effectiveLineCents(line), 0);
+  const insuranceLine = lines.find(isInsuranceLine);
+  useEffect(() => {
+    if (!directInvoice || editingInvoice || existingInvoice || insuranceDeleted) return;
+    if (lines.some(isInsuranceLine)) return;
+    setLines((current) => current.some(isInsuranceLine) ? current : [...current, createInsuranceLine()]);
+  }, [directInvoice, editingInvoice, existingInvoice, insuranceDeleted, lines]);
+  useEffect(() => {
+    if (!directInvoice) return;
+    const index = lines.findIndex(isInsuranceLine);
+    if (index < 0 || index === lines.length - 1) return;
+    const insurance = lines[index];
+    setLines([...lines.filter((_, i) => i !== index), insurance]);
+  }, [directInvoice, lines]);
+  useEffect(() => {
+    if (!directInvoice || editingInvoice || !insuranceLine) return;
+    if (insuranceLine.manualReason !== INSURANCE_REASON && insuranceLine.manualReason !== undefined) return;
+    const otherTotalCents = lines
+      .filter((line) => !isInsuranceLine(line))
+      .reduce((sum, line) => sum + effectiveLineCents(line), 0);
+    const amountCents = liabilityInsuranceCents(otherTotalCents);
+    if (insuranceLine.manualAmountCents !== amountCents) {
+      setLines((current) => current.map((line) => isInsuranceLine(line) ? { ...line, manualAmountCents: amountCents, manualReason: INSURANCE_REASON } : line));
+    }
+  }, [directInvoice, editingInvoice, insuranceLine, lines, pricing, discount]);
   const invoiceDiscountCents = Math.max(0, Math.round((Number(invoiceDiscount) || 0) * 100));
   const effectiveTotalCents = Math.max(0, lineTotalCents - invoiceDiscountCents);
   useEffect(() => {
@@ -1038,6 +1109,7 @@ export function QuoteEditor() {
     : [];
   const directSalesName = live ? liveSalesName : (salesOptions.find((item) => item.id === salesId)?.name ?? "");
   const directSupervisorName = live ? liveSupervisorName : (supervisorOptions.find((item) => item.id === supervisorId)?.name ?? "");
+  const orderedLines = [...lines].sort((a, b) => Number(isInsuranceLine(a)) - Number(isInsuranceLine(b)));
   const directDocument: InvoiceDocumentData = {
     number: reservation?.number ?? invoiceNumberPreview(directSalesName, directSupervisorName, invoiceDate),
     date: invoiceDate ? invoiceDate.split("-").reverse().join(" / ") : "—",
@@ -1048,7 +1120,7 @@ export function QuoteEditor() {
       address: customer.address || "待填地址",
     },
     categories: directCategories,
-    lines: lines.map((line) => {
+    lines: orderedLines.map((line) => {
       const pricingLine = pricing.lineAmounts.find((item) => item.id === line.id);
       const billedQty = Number(pricingLine?.billedQty ?? line.quantity) || 0;
       const amountCents = effectiveLineCents(line);
@@ -1338,7 +1410,7 @@ export function QuoteEditor() {
             address: customer.address || undefined,
             district: customer.district || undefined,
           },
-          lines: lines.map((line, index) => ({
+          lines: orderedLines.map((line, index) => ({
             name: line.itemSnapshot.name,
             position: line.position,
             quantity: pricing.lineAmounts.find((amount) => amount.id === line.id)?.billedQty ?? line.quantity,
@@ -2020,7 +2092,7 @@ export function QuoteEditor() {
                               min="1"
                               step="1"
                               value={l.quantity}
-                              disabled={Boolean(l.customRequestId)}
+                              disabled={Boolean(l.customRequestId) || isInsuranceLine(l)}
                               onChange={(e) =>
                                 update(i, { quantity: Number(e.target.value) })
                               }
@@ -2052,9 +2124,10 @@ export function QuoteEditor() {
                           variant="ghost"
                           disabled={Boolean(l.customRequestId)}
                           aria-label={`移除${s.name}`}
-                          onClick={() =>
-                            setLines(lines.filter((_, n) => n !== i))
-                          }
+                          onClick={() => {
+                            if (isInsuranceLine(l)) setInsuranceDeleted(true);
+                            setLines(lines.filter((_, n) => n !== i));
+                          }}
                         >
                           <Trash2 size={19} />
                         </Button>
@@ -2739,8 +2812,8 @@ export function QuoteEditor() {
           {manualLineReasonType === "其他" && <Field label="其他原因" required><input aria-label="其他項目改價原因" value={manualLineReasonOther} onChange={(e) => setManualLineReasonOther(e.target.value)} placeholder="請輸入原因" /></Field>}
           {manualLineReasonType === "其他" && <label className="switch-row"><span>顯示於單據</span><input type="checkbox" role="switch" checked={manualShowReason} onChange={(e) => setManualShowReason(e.target.checked)} /><span className="switch-track" /></label>}
           <div className="dialog-actions">
-            <Button type="button" onClick={() => { update(manualLineIndex, { manualAmountCents: undefined, manualReason: undefined }); setManualLineIndex(null); setManualLineValue(""); setManualLineReasonType(""); setManualLineReasonOther(""); }}>取消改價</Button>
-            <Button type="button" variant="primary" disabled={!manualLineValue || Number(manualLineValue) <= 0 || !manualLineReason || manualLineReason.length < 3} onClick={() => { update(manualLineIndex, { manualAmountCents: Math.round(Number(manualLineValue) * 100), manualReason: manualLineReason, showReasonOnInvoice: manualLineReasonType === "其他" ? manualShowReason : false }); setManualLineIndex(null); }}>確認成交價</Button>
+            <Button type="button" onClick={() => { update(manualLineIndex, { manualAmountCents: undefined, manualReason: undefined, insuranceAuto: true }); setManualLineIndex(null); setManualLineValue(""); setManualLineReasonType(""); setManualLineReasonOther(""); }}>取消改價</Button>
+            <Button type="button" variant="primary" disabled={!manualLineValue || Number(manualLineValue) <= 0 || !manualLineReason || manualLineReason.length < 3} onClick={() => { update(manualLineIndex, { manualAmountCents: Math.round(Number(manualLineValue) * 100), manualReason: manualLineReason, insuranceAuto: false, showReasonOnInvoice: manualLineReasonType === "其他" ? manualShowReason : false }); setManualLineIndex(null); }}>確認成交價</Button>
           </div>
         </Dialog>
       )}

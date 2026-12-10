@@ -181,6 +181,7 @@ export interface QuoteLine {
   /** 逐項手動成交價（cents）；只限 invoice_clerk/admin。 */
   manualAmountCents?: number;
   manualReason?: string;
+  insuranceAuto?: boolean;
   showReasonOnInvoice?: boolean;
   autoCreateService?: boolean;
 }
