@@ -2,14 +2,16 @@ import { Hono } from "hono";
 import { asc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "../db/client";
-import { auditLogs, contractors } from "../db/schema";
+import { auditLogs, contractors, files } from "../db/schema";
 import type { AppEnv } from "../auth";
 import { requireAuth } from "../auth";
 import { requireCapability } from "../guards";
+import { signedSupplierLogo, uploadSupplierLogo } from "../storage";
 
 const contractorSchema = z.object({
   name: z.string().trim().min(1).max(160),
   phone: z.string().trim().max(40).optional(),
+  phone2: z.string().trim().max(40).optional(),
   type: z.enum(["contractor", "staff"]).optional(),
   kind: z.enum(["foreman", "worker"]).nullable().optional(),
   specialty: z.string().trim().max(120).nullable().optional(),
@@ -24,8 +26,24 @@ const contractorSchema = z.object({
 
 export const contractorsRoute = new Hono<AppEnv>();
 
+async function withCertificate(row: typeof contractors.$inferSelect, storageKey: string | null) {
+  return {
+    ...row,
+    workerCertificateUrl: storageKey
+      ? await signedSupplierLogo(storageKey).catch(() => null)
+      : null,
+  };
+}
+
 contractorsRoute.get("/", requireAuth, requireCapability("workorder.read"), async (c) => {
-  return c.json(await getDb().select().from(contractors).orderBy(asc(contractors.name)));
+  const rows = await getDb()
+    .select({ contractor: contractors, file: files })
+    .from(contractors)
+    .leftJoin(files, eq(contractors.workerCertificateFileId, files.id))
+    .orderBy(asc(contractors.name));
+  return c.json(await Promise.all(rows.map(({ contractor, file }) =>
+    withCertificate(contractor, file?.storageKey ?? null),
+  )));
 });
 
 contractorsRoute.post(
@@ -38,7 +56,7 @@ contractorsRoute.post(
       return c.json({ error: { code: "VALIDATION_ERROR", message: "師傅資料不正確。" } }, 400);
     }
     const [created] = await getDb().insert(contractors).values(parsed.data).returning();
-    return c.json(created, 201);
+    return c.json(await withCertificate(created, null), 201);
   },
 );
 
@@ -57,7 +75,57 @@ contractorsRoute.patch(
       .where(eq(contractors.id, c.req.param("id")))
       .returning();
     if (!updated) return c.json({ error: { code: "NOT_FOUND", message: "找不到師傅。" } }, 404);
-    return c.json(updated);
+    const [file] = updated.workerCertificateFileId
+      ? await getDb().select({ storageKey: files.storageKey }).from(files).where(eq(files.id, updated.workerCertificateFileId)).limit(1)
+      : [];
+    return c.json(await withCertificate(updated, file?.storageKey ?? null));
+  },
+);
+
+contractorsRoute.post(
+  "/:id/worker-certificate",
+  requireAuth,
+  requireCapability("contractor.manage"),
+  async (c) => {
+    const [contractor] = await getDb()
+      .select()
+      .from(contractors)
+      .where(eq(contractors.id, c.req.param("id")))
+      .limit(1);
+    if (!contractor) return c.json({ error: { code: "NOT_FOUND", message: "找不到師傅。" } }, 404);
+    const body = await c.req.parseBody();
+    const file = body.file;
+    if (!(file instanceof File)) {
+      return c.json({ error: { code: "VALIDATION_ERROR", message: "請選擇工人證圖片。" } }, 400);
+    }
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+      return c.json({ error: { code: "UNSUPPORTED_FILE", message: "只支援 JPG／PNG／WebP。" } }, 415);
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      return c.json({ error: { code: "FILE_TOO_LARGE", message: "工人證圖片上限 5MB。" } }, 413);
+    }
+    const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_").slice(-120);
+    const storageKey = `contractor-certificates/${contractor.id}/${crypto.randomUUID()}-${safeName}`;
+    await uploadSupplierLogo(storageKey, await file.arrayBuffer(), file.type);
+    try {
+      const [inserted] = await getDb().insert(files).values({
+        ownerType: "contractor_certificate",
+        ownerId: contractor.id,
+        storageKey,
+        filename: file.name.slice(0, 200),
+        mime: file.type,
+        sizeBytes: file.size,
+        createdBy: c.get("user").id,
+      }).returning();
+      await getDb().update(contractors).set({ workerCertificateFileId: inserted.id }).where(eq(contractors.id, contractor.id));
+      return c.json({
+        id: inserted.id,
+        filename: inserted.filename,
+        url: await signedSupplierLogo(storageKey).catch(() => null),
+      }, 201);
+    } catch (error) {
+      throw error;
+    }
   },
 );
 

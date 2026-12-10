@@ -34270,6 +34270,8 @@ var contractors = pgTable("contractors", {
   id: uuid("id").defaultRandom().primaryKey(),
   name: text("name").notNull(),
   phone: text("phone"),
+  phone2: text("phone2"),
+  workerCertificateFileId: uuid("worker_certificate_file_id").references(() => files.id, { onDelete: "set null" }),
   type: text("type").default("contractor").notNull(),
   kind: text("kind"),
   specialty: text("specialty"),
@@ -40959,6 +40961,7 @@ expensesRoute.delete("/:id", requireAuth, requireCapability("expense.manage"), a
 var contractorSchema = external_exports.object({
   name: external_exports.string().trim().min(1).max(160),
   phone: external_exports.string().trim().max(40).optional(),
+  phone2: external_exports.string().trim().max(40).optional(),
   type: external_exports.enum(["contractor", "staff"]).optional(),
   kind: external_exports.enum(["foreman", "worker"]).nullable().optional(),
   specialty: external_exports.string().trim().max(120).nullable().optional(),
@@ -40971,8 +40974,17 @@ var contractorSchema = external_exports.object({
   active: external_exports.boolean().optional()
 });
 var contractorsRoute = new Hono3();
+async function withCertificate(row, storageKey) {
+  return {
+    ...row,
+    workerCertificateUrl: storageKey ? await signedSupplierLogo(storageKey).catch(() => null) : null
+  };
+}
 contractorsRoute.get("/", requireAuth, requireCapability("workorder.read"), async (c2) => {
-  return c2.json(await getDb().select().from(contractors).orderBy(asc(contractors.name)));
+  const rows = await getDb().select({ contractor: contractors, file: files }).from(contractors).leftJoin(files, eq(contractors.workerCertificateFileId, files.id)).orderBy(asc(contractors.name));
+  return c2.json(await Promise.all(rows.map(
+    ({ contractor, file: file2 }) => withCertificate(contractor, file2?.storageKey ?? null)
+  )));
 });
 contractorsRoute.post(
   "/",
@@ -40984,7 +40996,7 @@ contractorsRoute.post(
       return c2.json({ error: { code: "VALIDATION_ERROR", message: "\u5E2B\u5085\u8CC7\u6599\u4E0D\u6B63\u78BA\u3002" } }, 400);
     }
     const [created] = await getDb().insert(contractors).values(parsed.data).returning();
-    return c2.json(created, 201);
+    return c2.json(await withCertificate(created, null), 201);
   }
 );
 contractorsRoute.patch(
@@ -40998,7 +41010,50 @@ contractorsRoute.patch(
     }
     const [updated] = await getDb().update(contractors).set(parsed.data).where(eq(contractors.id, c2.req.param("id"))).returning();
     if (!updated) return c2.json({ error: { code: "NOT_FOUND", message: "\u627E\u4E0D\u5230\u5E2B\u5085\u3002" } }, 404);
-    return c2.json(updated);
+    const [file2] = updated.workerCertificateFileId ? await getDb().select({ storageKey: files.storageKey }).from(files).where(eq(files.id, updated.workerCertificateFileId)).limit(1) : [];
+    return c2.json(await withCertificate(updated, file2?.storageKey ?? null));
+  }
+);
+contractorsRoute.post(
+  "/:id/worker-certificate",
+  requireAuth,
+  requireCapability("contractor.manage"),
+  async (c2) => {
+    const [contractor] = await getDb().select().from(contractors).where(eq(contractors.id, c2.req.param("id"))).limit(1);
+    if (!contractor) return c2.json({ error: { code: "NOT_FOUND", message: "\u627E\u4E0D\u5230\u5E2B\u5085\u3002" } }, 404);
+    const body = await c2.req.parseBody();
+    const file2 = body.file;
+    if (!(file2 instanceof File)) {
+      return c2.json({ error: { code: "VALIDATION_ERROR", message: "\u8ACB\u9078\u64C7\u5DE5\u4EBA\u8B49\u5716\u7247\u3002" } }, 400);
+    }
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file2.type)) {
+      return c2.json({ error: { code: "UNSUPPORTED_FILE", message: "\u53EA\u652F\u63F4 JPG\uFF0FPNG\uFF0FWebP\u3002" } }, 415);
+    }
+    if (file2.size > 5 * 1024 * 1024) {
+      return c2.json({ error: { code: "FILE_TOO_LARGE", message: "\u5DE5\u4EBA\u8B49\u5716\u7247\u4E0A\u9650 5MB\u3002" } }, 413);
+    }
+    const safeName = file2.name.replace(/[^a-zA-Z0-9._-]/g, "_").slice(-120);
+    const storageKey = `contractor-certificates/${contractor.id}/${crypto.randomUUID()}-${safeName}`;
+    await uploadSupplierLogo(storageKey, await file2.arrayBuffer(), file2.type);
+    try {
+      const [inserted] = await getDb().insert(files).values({
+        ownerType: "contractor_certificate",
+        ownerId: contractor.id,
+        storageKey,
+        filename: file2.name.slice(0, 200),
+        mime: file2.type,
+        sizeBytes: file2.size,
+        createdBy: c2.get("user").id
+      }).returning();
+      await getDb().update(contractors).set({ workerCertificateFileId: inserted.id }).where(eq(contractors.id, contractor.id));
+      return c2.json({
+        id: inserted.id,
+        filename: inserted.filename,
+        url: await signedSupplierLogo(storageKey).catch(() => null)
+      }, 201);
+    } catch (error71) {
+      throw error71;
+    }
   }
 );
 contractorsRoute.delete(

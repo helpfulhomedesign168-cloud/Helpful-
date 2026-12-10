@@ -584,6 +584,8 @@ export const contractors = pgTable("contractors", {
   id: uuid("id").defaultRandom().primaryKey(),
   name: text("name").notNull(),
   phone: text("phone"),
+  phone2: text("phone2"),
+  workerCertificateFileId: uuid("worker_certificate_file_id").references(() => files.id, { onDelete: "set null" }),
   type: text("type").default("contractor").notNull(),
   kind: text("kind"),
   specialty: text("specialty"),

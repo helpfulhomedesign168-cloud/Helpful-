@@ -351,6 +351,13 @@
       "when": 1796892504950,
       "tag": "0049_invoice_drafts",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1796895484074,
+      "tag": "0050_contractor_phone2_certificate",
+      "breakpoints": true
     }
   ]
 }
