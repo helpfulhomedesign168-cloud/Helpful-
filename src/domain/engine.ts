@@ -4816,7 +4816,7 @@ export class Engine {
           discountMode: selectedDiscount.mode,
           discountValue: selectedDiscount.value,
           createdAt: NOW,
-          reason: input.reason.trim(),
+          ...(input.reason?.trim() ? { reason: input.reason.trim() } : {}),
         };
         if (version.printPreparation) {
           nextVersion.printPreparation = deepCopy(version.printPreparation);
@@ -6515,7 +6515,7 @@ export class Engine {
   updateDates(
     actorInput: Actor,
     woId: string,
-    input: { start: string; end: string; reason: string },
+    input: { start: string; end: string; reason?: string },
   ): void {
     const actor = this.actor(actorInput);
     if (
@@ -6533,11 +6533,10 @@ export class Engine {
         fail("你沒有修改此工程日期的權限。");
       if (!input.start || !input.end || input.start > input.end)
         fail("請填寫合理的開工及完工日期。");
-      if (!input.reason?.trim()) fail("修改工程日期必須填寫原因。");
       order.dateChanges.push({
         start: order.startDate,
         end: order.endDate,
-        reason: input.reason.trim(),
+        ...(input.reason?.trim() ? { reason: input.reason.trim() } : {}),
         actorId: actor.id,
         at: NOW,
       });

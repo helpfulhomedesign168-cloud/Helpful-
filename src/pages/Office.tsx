@@ -2409,7 +2409,6 @@ function OrderPanel({ order }: { order: WorkOrder }) {
   const [extraMenu, setExtraMenu] = useState(false);
   const [start, setStart] = useState(order.startDate);
   const [end, setEnd] = useState(order.endDate);
-  const [reason, setReason] = useState("");
   useEffect(() => {
     setSelectedLineId("");
     setOpenNoteId("");
@@ -3456,21 +3455,15 @@ function OrderPanel({ order }: { order: WorkOrder }) {
               />
             </Field>
           </div>
-          <Field label="修改原因" required>
-            <textarea
-              value={reason}
-              onChange={(event) => setReason(event.target.value)}
-            />
-          </Field>
           <div className="dialog-actions">
             <Button onClick={() => setDates(false)}>取消</Button>
             <Button
               variant="primary"
               onClick={() => {
                 const result = run(() => {
-                  engine.updateDates(actor, order.id, { start, end, reason });
+                  engine.updateDates(actor, order.id, { start, end });
                   return true;
-                }, "日期已更新，原值及原因已留記錄。");
+                }, "日期已更新。");
                 if (result) setDates(false);
               }}
             >

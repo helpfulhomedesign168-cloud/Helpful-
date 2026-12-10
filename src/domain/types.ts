@@ -528,7 +528,7 @@ export interface WorkOrder {
   dateChanges: {
     start: string;
     end: string;
-    reason: string;
+    reason?: string;
     actorId: string;
     at: string;
   }[];
