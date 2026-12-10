@@ -30,7 +30,7 @@ export function LiveInvoiceDocument() {
         <Button onClick={() => nav(-1)}><ArrowLeft size={20} /> 返回</Button>
         <span>Invoice 預覽</span>
         <div className="invoice-document-actions">
-          <Button disabled={exporting} onClick={async () => { setExporting(true); try { await exportLiveInvoiceExcel(invoice); } finally { setExporting(false); } }}>
+          <Button disabled={exporting} onClick={async () => { setExporting(true); try { await exportLiveInvoiceExcel(invoice); } catch (error) { window.alert(error instanceof Error ? error.message : "Excel 匯出失敗。"); } finally { setExporting(false); } }}>
             <Download size={18} /> {exporting ? "匯出中…" : "匯出 Excel"}
           </Button>
           <Button variant="primary" onClick={() => window.print()}><Printer size={20} /> 列印／另存 PDF</Button>

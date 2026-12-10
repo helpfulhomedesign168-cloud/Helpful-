@@ -1,4 +1,5 @@
 import type { InvoiceDetailData } from "./api/client";
+import { downloadBlob } from "./download";
 import {
   invoiceAmounts,
   invoiceDate,
@@ -28,12 +29,16 @@ function base64(buffer: ArrayBuffer) {
 }
 
 async function addImage(workbook: import("exceljs").Workbook, url: string) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000);
   try {
-    const response = await fetch(url);
+    const response = await fetch(url, { signal: controller.signal });
     if (!response.ok) return null;
     return workbook.addImage({ base64: base64(await response.arrayBuffer()), extension: "png" });
   } catch {
     return null;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -301,13 +306,5 @@ export async function exportLiveInvoiceExcel(invoice: InvoiceDetailData) {
   });
 
   const buffer = await workbook.xlsx.writeBuffer();
-  const blob = new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = `好幫手_Invoice_${invoice.number}.xlsx`;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  downloadBlob(new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), `好幫手_Invoice_${invoice.number}.xlsx`);
 }

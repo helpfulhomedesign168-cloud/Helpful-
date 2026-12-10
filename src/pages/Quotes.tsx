@@ -1394,6 +1394,11 @@ export function QuoteEditor() {
           parentInvoiceId: isAdditional && parentInvoiceId ? parentInvoiceId : null,
           categories: directCategories,
           discountRate: discount,
+          discountCents: invoiceDiscountCents,
+          paymentPlan: directPaymentPlan.map((stage) => ({
+            label: stage.label,
+            amountCents: Math.round(stage.amount * 100),
+          })),
           grant: hasGrant
             ? {
                 applicationNumber: grantApplicationNumber || undefined,
@@ -1419,7 +1424,7 @@ export function QuoteEditor() {
             amountCents: amounts[index],
             manualAmountCents: line.manualAmountCents,
             manualAmountReason: line.manualReason,
-            autoCreateService: Boolean(line.manual && !line.customWork),
+            autoCreateService: Boolean(line.manual && !line.customWork && !isInsuranceLine(line)),
             showReasonOnInvoice: line.showReasonOnInvoice,
             notes: [line.itemSnapshot.details, line.notes].filter(Boolean).join(" · ") || undefined,
             productStyleText: line.productStyle
@@ -2039,7 +2044,7 @@ export function QuoteEditor() {
                           {String(i + 1).padStart(2, "0")}
                         </span>
                         <div>
-                          <div className="line-title-row"><h3>{s.name}</h3>{!l.manual && !l.customWork && <button type="button" className="line-title-edit" onClick={() => { setRenameIndex(i); setRenameValue(s.name); setRenameDetails(s.details ?? ""); }}>更改</button>}</div>
+                          <div className="line-title-row"><h3>{s.name}</h3>{(!l.manual || l.itemId.startsWith("free-")) && !l.customWork && <button type="button" className="line-title-edit" onClick={() => { setRenameIndex(i); setRenameValue(s.name); setRenameDetails(s.details ?? ""); }}>更改</button>}</div>
                           {s.details && (
                             <small className="line-service-details">
                               {s.details}
@@ -2321,7 +2326,7 @@ export function QuoteEditor() {
               <div className="handoff-actions direct-confirm-actions">
                 <Button
                   variant="primary"
-                  onClick={() => window.print()}
+                  onClick={() => requestAnimationFrame(() => window.print())}
                 >
                   <Printer size={18} /> 列印
                 </Button>
