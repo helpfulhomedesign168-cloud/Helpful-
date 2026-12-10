@@ -1059,7 +1059,7 @@ export function QuoteEditor() {
           : line.itemSnapshot.measure === "length"
             ? `${line.length} ${line.dimensionUnit}`
             : line.itemSnapshot.measure === "fixed"
-              ? "1項"
+              ? `${billedQty || Number(line.quantity)} ${line.itemSnapshot.unit}`
               : `${Number(line.quantity)} ${line.itemSnapshot.unit}`;
       const description = [
         line.itemSnapshot.name,

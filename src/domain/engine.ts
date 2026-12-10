@@ -358,7 +358,7 @@ function rawQuantity(line: QuoteLine, service: ServiceItem): Decimal {
   const unit = line.dimensionUnit === "寸" ? D(12) : D(1);
   const length = D(line.length || 0).div(unit);
   const width = D(line.width || 0).div(unit);
-  if (service.measure === "fixed") return D(1);
+  if (service.measure === "fixed") return D(line.quantity || 0);
   if (service.measure === "quantity") return D(line.quantity || 0);
   if (service.measure === "length")
     return length.gt(0) ? length : D(line.quantity || 0);

@@ -120,6 +120,18 @@ function draft(service: ServiceItem, phone?: string): DraftInput {
   return { customer: fullCustomer(phone), lines: [line(service)], discount: 1 };
 }
 
+describe("pricing quantity", () => {
+  it("multiplies a fixed-measure item by its entered quantity", () => {
+    const engine = new Engine(undefined, createSeedState());
+    const admin = actor(engine, "admin");
+    const service = engine.listServices(admin).find((item) => item.id === "svc-waterproof")!;
+    const preview = engine.preview(admin, [line(service, { quantity: 2 })], 1);
+    expect(preview.lineAmounts[0].billedQty).toBe(2);
+    expect(preview.lineAmounts[0].amount).toBe(service.price * 2);
+    expect(preview.subtotal).toBe(service.price * 2);
+  });
+});
+
 describe("Engine Golden Path（同一來源跨角色）", () => {
   it("以正式 actions 完成簽署、1500＋48500 首期、Office、核款、唯一 Invoice、工程安排與刷新", () => {
     const storage = new MemoryStorage();
