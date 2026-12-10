@@ -362,7 +362,7 @@ function PaymentReviewDialog({
         notes,
       });
       return true;
-    }, "收款已核對；達50%時會自動發工程部。");
+    }, "收款已核對；達指定訂金門檻時會自動發工程部。");
     if (done) onClose();
   };
   return (
@@ -1171,7 +1171,7 @@ function DemoInvoiceDetail() {
       </div>
       {!status.releasedToCS && (
         <p className="release-gate-note">
-          尚未發CS：累計有效收款需達 {money(status.csReleaseDue)}（成交額50%）。
+          尚未發CS：累計有效收款需達 {money(status.csReleaseDue)}（自費30%、8萬資助／團購50%）。
           核對付款後會自動建立工程單及通知CS，毋須另按。
         </p>
       )}
@@ -1643,7 +1643,7 @@ function DemoHandoff() {
         {shown.length === 0 ? (
           <Empty
             title="暫無接單資料"
-            description="開單後累計有效收款達成交額50%，工程單才會自動發到這裏。"
+            description="開單後累計有效收款達指定訂金門檻（自費30%、其他50%），工程單才會自動發到這裏。"
           />
         ) : (
           <div className="table-scroll">

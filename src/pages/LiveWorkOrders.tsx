@@ -246,7 +246,7 @@ export function LiveWorkOrders({ mode }: { mode: "handoff" | "orders" }) {
         {loading ? <p className="muted">正在讀取工程單…</p> : error ? (
           <Empty title="未能讀取工程單" description={error} />
         ) : shown.length === 0 ? (
-          <Empty title={mode === "handoff" ? "暫無待分配工程" : "暫無工程"} description="已收足 50% 的 Invoice 會先出現在工程單。" />
+          <Empty title={mode === "handoff" ? "暫無待分配工程" : "暫無工程"} description="已收足指定訂金（自費30%、8萬資助／團購50%）的 Invoice 會先出現在工程單。" />
         ) : (
           <div className="table-scroll">
             <table className="invoice-list-table live-work-table">

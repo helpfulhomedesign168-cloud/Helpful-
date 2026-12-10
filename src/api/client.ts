@@ -137,6 +137,7 @@ export type InvoiceDetailData = InvoiceSummary & {
     pendingPaidCents: number;
     percentPaid: number;
     csReleaseDueCents: number;
+    csReleasePercent: number;
     completed: boolean;
     installments: Array<{
       installment: number;

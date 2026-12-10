@@ -29,6 +29,7 @@ import { requireCapability } from "../guards";
 import { hasCapability } from "../permissions";
 import { netCollectedCents, outstandingForStatus, refundStatus } from "../accounting";
 import { allocateInvoiceNumber, invoiceNumberPrefix, InvoiceNumberingError, reserveInvoiceNumber } from "../invoiceNumber";
+import { workOrderReleaseCents, workOrderReleaseRate } from "../releaseThreshold";
 import type { Role } from "../roles";
 import { deletePaymentProof, signedPaymentProof } from "../storage";
 
@@ -496,7 +497,8 @@ async function invoiceDetail(id: string) {
       validPaidCents,
       pendingPaidCents,
       percentPaid: rows[0].totalCents > 0 ? Number(((validPaidCents / rows[0].totalCents) * 100).toFixed(2)) : 0,
-      csReleaseDueCents: Math.round(rows[0].totalCents * 0.5),
+      csReleaseDueCents: workOrderReleaseCents(rows[0].categories, rows[0].totalCents),
+      csReleasePercent: workOrderReleaseRate(rows[0].categories) * 100,
       completed: validPaidCents >= rows[0].totalCents,
       installments,
     },

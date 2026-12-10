@@ -519,7 +519,7 @@ export interface WorkOrder {
   startDate: string;
   endDate: string;
   status: "pending" | "arranged" | "completed";
-  /** 累計有效收款達成交額50%後才發給CS；未達標只供開單員查閱。 */
+  /** 累計有效收款達指定門檻（自費30%、其他50%）後才發給CS；未達標只供開單員查閱。 */
   csReleasedAt?: string;
   /** CS主管指派的跟進同事；與判頭／師傅Assignment分開。 */
   csOwnerId?: string;

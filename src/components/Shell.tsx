@@ -507,7 +507,7 @@ export function Shell() {
           </p>
           <div className="tools-note">
             <strong>本輪可試</strong>
-            <p>報價、簽署、交Office、開單員分類核款、分期收據及50%發工程部。</p>
+            <p>報價、簽署、交Office、開單員分類核款、分期收據及指定訂金發工程部。</p>
             <strong>下一輪深化</strong>
             <p>
               完整Catalog、採購、補單、SEL、會計整合及結算；不以空頁代替完成。

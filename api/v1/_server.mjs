@@ -36512,6 +36512,14 @@ async function reserveInvoiceNumber(tx, input2) {
   return created;
 }
 
+// server/releaseThreshold.ts
+function workOrderReleaseRate(categories) {
+  return categories.includes("grant-80k") || categories.includes("group-buy") ? 0.5 : 0.3;
+}
+function workOrderReleaseCents(categories, totalCents) {
+  return Math.ceil(Math.max(0, totalCents) * workOrderReleaseRate(categories));
+}
+
 // server/routes/invoices.ts
 var categorySchema2 = external_exports.enum(["self-pay", "grant-80k", "group-buy"]);
 var PaymentPlanError = class extends Error {
@@ -36893,7 +36901,8 @@ async function invoiceDetail(id) {
       validPaidCents,
       pendingPaidCents,
       percentPaid: rows[0].totalCents > 0 ? Number((validPaidCents / rows[0].totalCents * 100).toFixed(2)) : 0,
-      csReleaseDueCents: Math.round(rows[0].totalCents * 0.5),
+      csReleaseDueCents: workOrderReleaseCents(rows[0].categories, rows[0].totalCents),
+      csReleasePercent: workOrderReleaseRate(rows[0].categories) * 100,
       completed: validPaidCents >= rows[0].totalCents,
       installments
     }
@@ -37607,7 +37616,8 @@ async function applyValidPayment(tx, invoiceId, actorId, requestId) {
     valid: sql`coalesce(sum(case when ${payments.status} = 'valid' then ${payments.amountCents} else 0 end), 0)::bigint`
   }).from(payments).where(eq(payments.invoiceId, invoiceId));
   const validPaidCents = Number(totals?.valid ?? 0);
-  const threshold = Math.ceil(invoice.totalCents * 0.5);
+  const releaseRate = workOrderReleaseRate(invoice.categories);
+  const threshold = workOrderReleaseCents(invoice.categories, invoice.totalCents);
   let status = invoice.status;
   let order2 = (await tx.select().from(workOrders).where(eq(workOrders.invoiceId, invoiceId)).limit(1))[0];
   if (order2?.status === "completed") {
@@ -37659,7 +37669,7 @@ async function applyValidPayment(tx, invoiceId, actorId, requestId) {
         supervisors.map((supervisor) => ({
           userId: supervisor.id,
           title: "\u65B0\u5DE5\u7A0B\u55AE\u5F85\u5206\u914D",
-          body: `\u767C\u7968 ${invoice.number} \u5DF2\u6536\u8DB3 50%\uFF0C\u5DE5\u7A0B\u55AE ${createdOrder.number} \u5F85\u5B89\u6392\u3002`,
+          body: `\u767C\u7968 ${invoice.number} \u5DF2\u6536\u8DB3 ${(releaseRate * 100).toFixed(0)}%\uFF0C\u5DE5\u7A0B\u55AE ${createdOrder.number} \u5F85\u5B89\u6392\u3002`,
           entityType: "work_order",
           entityId: createdOrder.id
         }))

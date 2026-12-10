@@ -691,6 +691,10 @@ function serviceComplete(item: ServiceItem): boolean {
   return true;
 }
 
+function workOrderReleaseRate(invoice: Invoice): number {
+  return invoice.category === "self-pay" ? 0.3 : 0.5;
+}
+
 export class Engine {
   private state: AppState;
   private readonly storage?: Storage;
@@ -960,7 +964,7 @@ export class Engine {
               payment.status === "valid",
           )
           .reduce((sum, payment) => sum + payment.amount, 0);
-        if (paid >= invoice.netTotal * 0.5)
+        if (paid >= invoice.netTotal * workOrderReleaseRate(invoice))
           order.csReleasedAt = invoice.createdAt;
       });
       if (!migrated.orders.some((order) => order.number === "D260099"))
@@ -1351,7 +1355,7 @@ export class Engine {
           ? Number(D(validPaid).div(invoice.netTotal).mul(100).toFixed(2))
           : 0,
       openingDue: plan[0].amount,
-      csReleaseDue: moneyValue(D(invoice.netTotal).mul(0.5)),
+      csReleaseDue: moneyValue(D(invoice.netTotal).mul(workOrderReleaseRate(invoice))),
       releasedToCS: Boolean(order?.csReleasedAt),
       completed: validPaid >= invoice.netTotal,
       installments,
@@ -1511,7 +1515,7 @@ export class Engine {
       workOrderId: order.id,
       actorId,
       action: "work_order_released_to_cs",
-      detail: "累計有效收款已達成交額50%，工程單已發工程部",
+      detail: `累計有效收款已達成交額${workOrderReleaseRate(invoice) * 100}%，工程單已發工程部`,
     });
     state.actors
       .filter((item) => isCsActor(item))
@@ -1520,7 +1524,7 @@ export class Engine {
           state,
           recipient.id,
           invoice.quoteId,
-          `工程 ${order.number} 已收足50%，可安排工程`,
+          `工程 ${order.number} 已收足${workOrderReleaseRate(invoice) * 100}%，可安排工程`,
         ),
       );
   }
@@ -2359,10 +2363,10 @@ export class Engine {
         : undefined;
       label = paymentStatus?.releasedToCS
         ? "已交工程部"
-        : "已開Invoice・待收足50%";
+        : "已開Invoice・待收足訂金";
       nextAction = paymentStatus?.releasedToCS
         ? "由工程CS安排工程"
-        : "累計有效收款達成交額50%後自動發工程部";
+        : "累計有效收款達指定訂金門檻後自動發工程部";
     } else if (!signed) {
       const complete =
         validCustomer(version.customer).length === 0 &&
@@ -6160,7 +6164,7 @@ export class Engine {
         state.orders.find((item) => item.id === workOrderId) ??
         fail("找不到工程單。");
       if (isCsActor(actor) && !order.csReleasedAt)
-        fail("此工程尚未收足50%，未可安排工程。 ");
+        fail("此工程尚未收足指定訂金，未可安排工程。 ");
       if (!this.orderReadable(actor, order))
         fail("你沒有安排此工程的權限。");
       const resource =

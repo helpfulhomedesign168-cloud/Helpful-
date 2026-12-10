@@ -21,6 +21,7 @@ import type { AppEnv } from "../auth";
 import { requireAuth } from "../auth";
 import { requireCapability } from "../guards";
 import { signedPaymentProof } from "../storage";
+import { workOrderReleaseCents, workOrderReleaseRate } from "../releaseThreshold";
 
 const paymentSchema = z.object({
   installment: z.number().int().min(1).max(20),
@@ -75,7 +76,8 @@ async function applyValidPayment(
     .from(payments)
     .where(eq(payments.invoiceId, invoiceId));
   const validPaidCents = Number(totals?.valid ?? 0);
-  const threshold = Math.ceil(invoice.totalCents * 0.5);
+  const releaseRate = workOrderReleaseRate(invoice.categories);
+  const threshold = workOrderReleaseCents(invoice.categories, invoice.totalCents);
   let status = invoice.status;
   let order = (
     await tx
@@ -150,7 +152,7 @@ async function applyValidPayment(
         supervisors.map((supervisor: { id: string }) => ({
           userId: supervisor.id,
           title: "新工程單待分配",
-          body: `發票 ${invoice.number} 已收足 50%，工程單 ${createdOrder.number} 待安排。`,
+          body: `發票 ${invoice.number} 已收足 ${(releaseRate * 100).toFixed(0)}%，工程單 ${createdOrder.number} 待安排。`,
           entityType: "work_order",
           entityId: createdOrder.id,
         })),
