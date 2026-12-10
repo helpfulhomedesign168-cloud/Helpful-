@@ -431,7 +431,7 @@ commissionPayoutsRoute.post(
       const [payout] = await tx.select().from(commissionPayouts).where(eq(commissionPayouts.id, id)).for("update");
       if (!payout) return { status: 404, body: error("NOT_FOUND", "找不到佣金批次。") };
       if (payout.status !== "draft") return { status: 409, body: error("INVALID_STATUS", "只有 draft 批次可以批核。") };
-      if (await refundsChangedSince(tx, id, payout.createdAt) || await ledgerSnapshotChanged(tx, payout)) {
+      if ((!payout.adjustmentOfId && await refundsChangedSince(tx, id, payout.createdAt)) || await ledgerSnapshotChanged(tx, payout)) {
         return { status: 409, body: error("PAYOUT_STALE", "批次建立後有退款、Invoice 或付款更新，請重新建立批次。") };
       }
       const [updated] = await tx.update(commissionPayouts).set({
@@ -466,7 +466,7 @@ commissionPayoutsRoute.post(
       const [payout] = await tx.select().from(commissionPayouts).where(eq(commissionPayouts.id, id)).for("update");
       if (!payout) return { status: 404, body: error("NOT_FOUND", "找不到佣金批次。") };
       if (payout.status !== "approved") return { status: 409, body: error("INVALID_STATUS", "只有已批核批次可以標記已付款。") };
-      if (await refundsChangedSince(tx, id, payout.createdAt) || await ledgerSnapshotChanged(tx, payout)) {
+      if ((!payout.adjustmentOfId && await refundsChangedSince(tx, id, payout.createdAt)) || await ledgerSnapshotChanged(tx, payout)) {
         return { status: 409, body: error("PAYOUT_STALE", "批次建立後有退款、Invoice 或付款更新，請重新建立批次。") };
       }
       const [updated] = await tx.update(commissionPayouts).set({

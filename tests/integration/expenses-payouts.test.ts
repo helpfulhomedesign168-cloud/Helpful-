@@ -230,9 +230,7 @@ describe.skipIf(!testDbUrl)("expenses + commission payouts integration", () => {
     const adjust = await app.request(`/commission-payouts/${payout.id}/adjust`, { method: "POST" });
     expect(adjust.status).toBe(201);
     const adjustment = await adjust.json() as { id: string };
-    const approve = await app.request(`/commission-payouts/${adjustment.id}/approve`, { method: "POST" });
-    if (approve.status !== 200) console.error("ADJUST_APPROVE_FAILED", approve.status, await approve.clone().text());
-    expect(approve.status).toBe(200);
+    expect((await app.request(`/commission-payouts/${adjustment.id}/approve`, { method: "POST" })).status).toBe(200);
     await sql`delete from expenses where commission_payout_id in (${payout.id}, ${adjustment.id})`;
     await sql`delete from commission_entries where payout_id in (${payout.id}, ${adjustment.id})`;
     await sql`delete from commission_payouts where id in (${payout.id}, ${adjustment.id})`;
@@ -278,9 +276,7 @@ describe.skipIf(!testDbUrl)("expenses + commission payouts integration", () => {
     expect(secondAdjust.status).toBe(201);
     const second = await secondAdjust.json() as { id: string; totalNetCents: number };
     expect(second.totalNetCents).toBe(-2000);
-    const secondApproval = await app.request(`/commission-payouts/${second.id}/approve`, { method: "POST" });
-    if (secondApproval.status !== 200) console.error("SECOND_APPROVE_FAILED", secondApproval.status, await secondApproval.clone().text());
-    expect(secondApproval.status).toBe(200);
+    expect((await app.request(`/commission-payouts/${second.id}/approve`, { method: "POST" })).status).toBe(200);
     expect((await app.request(`/commission-payouts/${second.id}/paid`, { method: "POST" })).status).toBe(200);
     const cumulativeExpenses = await sql`
       select coalesce(sum(amount_cents), 0)::bigint as total

@@ -40524,7 +40524,7 @@ commissionPayoutsRoute.post(
       const [payout] = await tx.select().from(commissionPayouts).where(eq(commissionPayouts.id, id)).for("update");
       if (!payout) return { status: 404, body: error67("NOT_FOUND", "\u627E\u4E0D\u5230\u4F63\u91D1\u6279\u6B21\u3002") };
       if (payout.status !== "draft") return { status: 409, body: error67("INVALID_STATUS", "\u53EA\u6709 draft \u6279\u6B21\u53EF\u4EE5\u6279\u6838\u3002") };
-      if (await refundsChangedSince(tx, id, payout.createdAt) || await ledgerSnapshotChanged(tx, payout)) {
+      if (!payout.adjustmentOfId && await refundsChangedSince(tx, id, payout.createdAt) || await ledgerSnapshotChanged(tx, payout)) {
         return { status: 409, body: error67("PAYOUT_STALE", "\u6279\u6B21\u5EFA\u7ACB\u5F8C\u6709\u9000\u6B3E\u3001Invoice \u6216\u4ED8\u6B3E\u66F4\u65B0\uFF0C\u8ACB\u91CD\u65B0\u5EFA\u7ACB\u6279\u6B21\u3002") };
       }
       const [updated] = await tx.update(commissionPayouts).set({
@@ -40558,7 +40558,7 @@ commissionPayoutsRoute.post(
       const [payout] = await tx.select().from(commissionPayouts).where(eq(commissionPayouts.id, id)).for("update");
       if (!payout) return { status: 404, body: error67("NOT_FOUND", "\u627E\u4E0D\u5230\u4F63\u91D1\u6279\u6B21\u3002") };
       if (payout.status !== "approved") return { status: 409, body: error67("INVALID_STATUS", "\u53EA\u6709\u5DF2\u6279\u6838\u6279\u6B21\u53EF\u4EE5\u6A19\u8A18\u5DF2\u4ED8\u6B3E\u3002") };
-      if (await refundsChangedSince(tx, id, payout.createdAt) || await ledgerSnapshotChanged(tx, payout)) {
+      if (!payout.adjustmentOfId && await refundsChangedSince(tx, id, payout.createdAt) || await ledgerSnapshotChanged(tx, payout)) {
         return { status: 409, body: error67("PAYOUT_STALE", "\u6279\u6B21\u5EFA\u7ACB\u5F8C\u6709\u9000\u6B3E\u3001Invoice \u6216\u4ED8\u6B3E\u66F4\u65B0\uFF0C\u8ACB\u91CD\u65B0\u5EFA\u7ACB\u6279\u6B21\u3002") };
       }
       const [updated] = await tx.update(commissionPayouts).set({
