@@ -1,6 +1,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import type { getDb } from "./db/client";
 import { cancellationCases, invoices, users } from "./db/schema";
+import { saleCommissionExclusionsByInvoice } from "./commissionBase";
 import { commissionRates, normalizeCommissionReversals } from "./commission";
 import { allocateCommissionReversals, type CommissionReversalInput } from "./commissionReversal";
 
@@ -81,6 +82,7 @@ export async function commissionRowsForMonth(
     }
     reversalsByInvoice.set(row.invoiceId, entries);
   }
+  const saleExclusions = await saleCommissionExclusionsByInvoice(db);
   const [head] = await db
     .select({ name: users.name })
     .from(users)
@@ -93,16 +95,20 @@ export async function commissionRowsForMonth(
       const refundedCents = refundByInvoice.get(invoice.id) ?? 0;
       const netCollectedCents = Math.max(0, invoice.validPaidCents - refundedCents);
       const baseCents = basis === "invoice" ? invoice.totalCents : netCollectedCents;
+      const saleBaseCents = invoice.saleCommissionEligible
+        ? Math.max(0, baseCents - (saleExclusions.get(invoice.id) ?? 0))
+        : 0;
+      const eligible = invoice.saleCommissionEligible;
       const roleItems = [
-        { role: "sales" as const, name: invoice.salesName, rate: invoice.saleCommissionEligible ? rates.sales : 0 },
-        { role: "supervisor" as const, name: invoice.supervisorName, rate: rates.supervisor },
-        { role: "head" as const, name: rates.head > 0 ? head?.name ?? null : null, rate: rates.head },
+        { role: "sales" as const, name: invoice.salesName, rate: eligible ? rates.sales : 0, baseCents: saleBaseCents },
+        { role: "supervisor" as const, name: invoice.supervisorName, rate: eligible ? rates.supervisor : 0, baseCents },
+        { role: "head" as const, name: eligible && rates.head > 0 ? head?.name ?? null : null, rate: eligible ? rates.head : 0, baseCents },
       ]
         .filter((item) => Boolean(item.name?.trim()) && item.rate > 0)
         .map((item) => ({
           ...item,
           name: item.name!.trim(),
-          commissionCents: Math.round(baseCents * item.rate),
+          commissionCents: Math.round(item.baseCents * item.rate),
         }));
       const allocation = basis === "collected"
         ? null
@@ -125,7 +131,7 @@ export async function commissionRowsForMonth(
           beneficiaryName: item.name,
           role: item.role,
           rate: item.rate,
-          baseCents,
+          baseCents: item.baseCents,
           commissionCents: item.commissionCents,
           reversalCents,
           netCommissionCents: item.commissionCents - reversalCents,

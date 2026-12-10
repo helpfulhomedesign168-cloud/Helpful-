@@ -36559,7 +36559,8 @@ var lineSchema = external_exports.object({
   productStyleText: external_exports.string().trim().max(500).optional(),
   notes: external_exports.string().trim().max(1e3).optional(),
   showReasonOnInvoice: external_exports.boolean().optional(),
-  autoCreateService: external_exports.boolean().optional()
+  autoCreateService: external_exports.boolean().optional(),
+  commissionExcludedForSales: external_exports.boolean().optional()
 });
 var paymentPlanRowSchema = external_exports.object({
   label: external_exports.string().trim().min(1).max(60),
@@ -36913,7 +36914,8 @@ async function invoiceDetail(id) {
       productStyleText: line2.productStyleText,
       notes: line2.metadata?.notes ?? null,
       showReasonOnInvoice: Boolean(line2.metadata?.showReasonOnInvoice),
-      autoCreateService: Boolean(line2.metadata?.autoCreateService)
+      autoCreateService: Boolean(line2.metadata?.autoCreateService),
+      commissionExcludedForSales: Boolean(line2.metadata?.commissionExcludedForSales)
     })),
     paymentStatus: {
       validPaidCents,
@@ -37260,7 +37262,7 @@ invoicesRoute.post(
             amountCents: line2.amountCents,
             sortOrder: index2,
             productStyleText: line2.productStyleText ?? null,
-            metadata: line2._priceAdjustmentCents !== 0 || line2.notes?.trim() || line2.autoCreateService ? {
+            metadata: line2._priceAdjustmentCents !== 0 || line2.notes?.trim() || line2.autoCreateService || line2.commissionExcludedForSales ? {
               ...line2._priceAdjustmentCents !== 0 ? {
                 priceAdjustmentCents: line2._priceAdjustmentCents,
                 manualAmountReason: line2._manualReason,
@@ -37269,7 +37271,8 @@ invoicesRoute.post(
               } : {},
               ...line2.notes?.trim() ? { notes: line2.notes.trim() } : {},
               ...line2.showReasonOnInvoice && line2._manualReason ? { showReasonOnInvoice: true } : {},
-              ...line2.autoCreateService ? { autoCreateService: true } : {}
+              ...line2.autoCreateService ? { autoCreateService: true } : {},
+              ...line2.commissionExcludedForSales ? { commissionExcludedForSales: true } : {}
             } : null
           }))
         );
@@ -39488,6 +39491,18 @@ function allocateCommissionReversals(entries, roleRows) {
   return { allocations, unallocatedCents, warningCount };
 }
 
+// server/commissionBase.ts
+async function saleCommissionExclusionsByInvoice(db) {
+  const rows = await db.select({
+    invoiceId: invoiceVersions.invoiceId,
+    excludedCents: sql`coalesce(sum(${invoiceLines.amountCents}), 0)::bigint`
+  }).from(invoiceLines).innerJoin(invoiceVersions, eq(invoiceLines.versionId, invoiceVersions.id)).innerJoin(invoices, eq(invoiceVersions.invoiceId, invoices.id)).where(and(
+    eq(invoiceVersions.versionNo, invoices.currentVersion),
+    sql`${invoiceLines.metadata}->>'commissionExcludedForSales' = 'true'`
+  )).groupBy(invoiceVersions.invoiceId);
+  return new Map(rows.map((row) => [row.invoiceId, Number(row.excludedCents)]));
+}
+
 // server/routes/reports.ts
 var reportsRoute = new Hono3();
 reportsRoute.get(
@@ -39829,6 +39844,7 @@ reportsRoute.get(
       status: invoices.status,
       createdAt: invoices.createdAt
     }).from(invoices).where(sql`to_char(${invoices.createdAt} AT TIME ZONE 'Asia/Hong_Kong', 'YYYY-MM') = ${month}`);
+    const saleExclusions = await saleCommissionExclusionsByInvoice(db);
     const refundRows = await db.select({ invoiceId: cancellationCases.invoiceId, refundedCents: sql`coalesce(sum(${cancellationCases.refundAmountCents}), 0)::bigint` }).from(cancellationCases).where(eq(cancellationCases.status, "completed")).groupBy(cancellationCases.invoiceId);
     const refundByInvoice = new Map(refundRows.map((row) => [row.invoiceId, Number(row.refundedCents)]));
     const reversalRows = await db.select({ invoiceId: cancellationCases.invoiceId, commissionReversals: cancellationCases.commissionReversals }).from(cancellationCases).where(eq(cancellationCases.status, "completed"));
@@ -39857,14 +39873,16 @@ reportsRoute.get(
       const refunded = refundByInvoice.get(invoice.id) ?? 0;
       const netCollected = Math.max(0, invoice.validPaidCents - refunded);
       const baseCents = basis === "invoice" ? invoice.totalCents : netCollected;
+      const eligible = invoice.saleCommissionEligible;
+      const saleBaseCents = eligible ? Math.max(0, baseCents - (saleExclusions.get(invoice.id) ?? 0)) : 0;
       const roleItems = [
-        { role: "sales", name: invoice.salesName, rate: invoice.saleCommissionEligible ? rates.sales : 0 },
-        { role: "supervisor", name: invoice.supervisorName, rate: rates.supervisor },
-        { role: "head", name: rates.head > 0 ? head?.name ?? null : null, rate: rates.head }
+        { role: "sales", name: invoice.salesName, rate: eligible ? rates.sales : 0, baseCents: saleBaseCents },
+        { role: "supervisor", name: invoice.supervisorName, rate: eligible ? rates.supervisor : 0, baseCents },
+        { role: "head", name: eligible && rates.head > 0 ? head?.name ?? null : null, rate: eligible ? rates.head : 0, baseCents }
       ].filter((item) => Boolean(item.name?.trim()) && item.rate > 0).map((item) => ({
         ...item,
         name: item.name.trim(),
-        commissionCents: Math.round(baseCents * item.rate)
+        commissionCents: Math.round(item.baseCents * item.rate)
       }));
       const allocation = allocateCommissionReversals(
         reversalsByInvoice.get(invoice.id) ?? [],
@@ -39935,6 +39953,7 @@ reportsRoute.get(
       createdAt: invoices.createdAt,
       customerName: customers.name
     }).from(invoices).innerJoin(customers, eq(invoices.customerId, customers.id)).where(and(gte(invoices.createdAt, rangeStart), lt(invoices.createdAt, rangeEnd)));
+    const saleExclusions = await saleCommissionExclusionsByInvoice(db);
     const refundRows = await db.select({
       invoiceId: cancellationCases.invoiceId,
       refundedCents: sql`coalesce(sum(${cancellationCases.refundAmountCents}), 0)::bigint`
@@ -40011,9 +40030,11 @@ reportsRoute.get(
         team: invoice.team,
         discountRate: invoice.discountRate
       });
-      const salesCommissionCents = invoice.salesName && invoice.saleCommissionEligible ? Math.round(invoice.totalCents * rates.sales) : 0;
-      const supervisorCommissionCents = invoice.supervisorName ? Math.round(invoice.totalCents * rates.supervisor) : 0;
-      const headCommissionCents = rates.head > 0 && head?.name ? Math.round(invoice.totalCents * rates.head) : 0;
+      const eligible = invoice.saleCommissionEligible;
+      const salesBaseCents = eligible ? Math.max(0, invoice.totalCents - (saleExclusions.get(invoice.id) ?? 0)) : 0;
+      const salesCommissionCents = invoice.salesName && eligible ? Math.round(salesBaseCents * rates.sales) : 0;
+      const supervisorCommissionCents = invoice.supervisorName && eligible ? Math.round(invoice.totalCents * rates.supervisor) : 0;
+      const headCommissionCents = eligible && rates.head > 0 && head?.name ? Math.round(invoice.totalCents * rates.head) : 0;
       const missingTeam = rates.missingTeam;
       const commissionCents = salesCommissionCents + supervisorCommissionCents + headCommissionCents;
       const commissionReversalCents = commissionReversalByInvoice.get(invoice.id) ?? 0;
@@ -40193,20 +40214,23 @@ async function commissionRowsForMonth(db, month, basis) {
     }
     reversalsByInvoice.set(row.invoiceId, entries);
   }
+  const saleExclusions = await saleCommissionExclusionsByInvoice(db);
   const [head] = await db.select({ name: users.name }).from(users).where(and(eq(users.role, "head"), eq(users.active, true))).limit(1);
   const rows = invoiceRows.filter((invoice) => invoice.status !== "voided").flatMap((invoice) => {
     const rates = commissionRates(invoice);
     const refundedCents = refundByInvoice.get(invoice.id) ?? 0;
     const netCollectedCents2 = Math.max(0, invoice.validPaidCents - refundedCents);
     const baseCents = basis === "invoice" ? invoice.totalCents : netCollectedCents2;
+    const saleBaseCents = invoice.saleCommissionEligible ? Math.max(0, baseCents - (saleExclusions.get(invoice.id) ?? 0)) : 0;
+    const eligible = invoice.saleCommissionEligible;
     const roleItems = [
-      { role: "sales", name: invoice.salesName, rate: invoice.saleCommissionEligible ? rates.sales : 0 },
-      { role: "supervisor", name: invoice.supervisorName, rate: rates.supervisor },
-      { role: "head", name: rates.head > 0 ? head?.name ?? null : null, rate: rates.head }
+      { role: "sales", name: invoice.salesName, rate: eligible ? rates.sales : 0, baseCents: saleBaseCents },
+      { role: "supervisor", name: invoice.supervisorName, rate: eligible ? rates.supervisor : 0, baseCents },
+      { role: "head", name: eligible && rates.head > 0 ? head?.name ?? null : null, rate: eligible ? rates.head : 0, baseCents }
     ].filter((item) => Boolean(item.name?.trim()) && item.rate > 0).map((item) => ({
       ...item,
       name: item.name.trim(),
-      commissionCents: Math.round(baseCents * item.rate)
+      commissionCents: Math.round(item.baseCents * item.rate)
     }));
     const allocation = basis === "collected" ? null : allocateCommissionReversals(
       reversalsByInvoice.get(invoice.id) ?? [],
@@ -40225,7 +40249,7 @@ async function commissionRowsForMonth(db, month, basis) {
         beneficiaryName: item.name,
         role: item.role,
         rate: item.rate,
-        baseCents,
+        baseCents: item.baseCents,
         commissionCents: item.commissionCents,
         reversalCents,
         netCommissionCents: item.commissionCents - reversalCents

@@ -28,6 +28,7 @@ type EditLine = {
   manualReason?: string;
   showReasonOnInvoice?: boolean;
   autoCreateService?: boolean;
+  commissionExcludedForSales?: boolean;
   key: string;
   name: string;
   position: string;
@@ -116,6 +117,7 @@ export function LiveInvoiceEdit() {
             manualReason: line.priceAdjustmentReason ?? undefined,
             showReasonOnInvoice: line.showReasonOnInvoice ?? false,
             autoCreateService: line.autoCreateService ?? false,
+            commissionExcludedForSales: line.commissionExcludedForSales ?? false,
             notes: line.notes ?? undefined,
           })),
         );
@@ -274,6 +276,7 @@ export function LiveInvoiceEdit() {
               manualAmountCents: line.manualAmountCents,
               manualAmountReason: line.manualReason,
               autoCreateService: line.autoCreateService,
+              commissionExcludedForSales: line.commissionExcludedForSales,
               showReasonOnInvoice: line.showReasonOnInvoice,
               notes: line.notes || undefined,
             })),

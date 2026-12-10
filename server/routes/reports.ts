@@ -16,6 +16,7 @@ import {
 } from "../db/schema";
 import { commissionRates, commissionTotalCents, normalizeCommissionReversals } from "../commission";
 import { allocateCommissionReversals, type CommissionReversalInput } from "../commissionReversal";
+import { saleCommissionExclusionsByInvoice } from "../commissionBase";
 import type { AppEnv } from "../auth";
 import { requireAuth } from "../auth";
 import { requireCapability } from "../guards";
@@ -441,6 +442,7 @@ reportsRoute.get(
       })
       .from(invoices)
       .where(sql`to_char(${invoices.createdAt} AT TIME ZONE 'Asia/Hong_Kong', 'YYYY-MM') = ${month}`);
+    const saleExclusions = await saleCommissionExclusionsByInvoice(db);
     const refundRows = await db
       .select({ invoiceId: cancellationCases.invoiceId, refundedCents: sql<number>`coalesce(sum(${cancellationCases.refundAmountCents}), 0)::bigint` })
       .from(cancellationCases)
@@ -486,16 +488,18 @@ reportsRoute.get(
         const refunded = refundByInvoice.get(invoice.id) ?? 0;
         const netCollected = Math.max(0, invoice.validPaidCents - refunded);
         const baseCents = basis === "invoice" ? invoice.totalCents : netCollected;
+        const eligible = invoice.saleCommissionEligible;
+        const saleBaseCents = eligible ? Math.max(0, baseCents - (saleExclusions.get(invoice.id) ?? 0)) : 0;
         const roleItems = [
-          { role: "sales" as const, name: invoice.salesName, rate: invoice.saleCommissionEligible ? rates.sales : 0 },
-          { role: "supervisor" as const, name: invoice.supervisorName, rate: rates.supervisor },
-          { role: "head" as const, name: rates.head > 0 ? head?.name ?? null : null, rate: rates.head },
+          { role: "sales" as const, name: invoice.salesName, rate: eligible ? rates.sales : 0, baseCents: saleBaseCents },
+          { role: "supervisor" as const, name: invoice.supervisorName, rate: eligible ? rates.supervisor : 0, baseCents },
+          { role: "head" as const, name: eligible && rates.head > 0 ? head?.name ?? null : null, rate: eligible ? rates.head : 0, baseCents },
         ]
           .filter((item) => Boolean(item.name?.trim()) && item.rate > 0)
           .map((item) => ({
             ...item,
             name: item.name!.trim(),
-            commissionCents: Math.round(baseCents * item.rate),
+            commissionCents: Math.round(item.baseCents * item.rate),
           }));
         const allocation = allocateCommissionReversals(
           reversalsByInvoice.get(invoice.id) ?? [],
@@ -571,6 +575,7 @@ reportsRoute.get(
       .from(invoices)
       .innerJoin(customers, eq(invoices.customerId, customers.id))
       .where(and(gte(invoices.createdAt, rangeStart), lt(invoices.createdAt, rangeEnd)));
+    const saleExclusions = await saleCommissionExclusionsByInvoice(db);
     const refundRows = await db
       .select({
         invoiceId: cancellationCases.invoiceId,
@@ -683,9 +688,11 @@ reportsRoute.get(
           team: invoice.team,
           discountRate: invoice.discountRate,
         });
-        const salesCommissionCents = invoice.salesName && invoice.saleCommissionEligible ? Math.round(invoice.totalCents * rates.sales) : 0;
-        const supervisorCommissionCents = invoice.supervisorName ? Math.round(invoice.totalCents * rates.supervisor) : 0;
-        const headCommissionCents = rates.head > 0 && head?.name ? Math.round(invoice.totalCents * rates.head) : 0;
+        const eligible = invoice.saleCommissionEligible;
+        const salesBaseCents = eligible ? Math.max(0, invoice.totalCents - (saleExclusions.get(invoice.id) ?? 0)) : 0;
+        const salesCommissionCents = invoice.salesName && eligible ? Math.round(salesBaseCents * rates.sales) : 0;
+        const supervisorCommissionCents = invoice.supervisorName && eligible ? Math.round(invoice.totalCents * rates.supervisor) : 0;
+        const headCommissionCents = eligible && rates.head > 0 && head?.name ? Math.round(invoice.totalCents * rates.head) : 0;
         const missingTeam = rates.missingTeam;
         const commissionCents = salesCommissionCents + supervisorCommissionCents + headCommissionCents;
         const commissionReversalCents = commissionReversalByInvoice.get(invoice.id) ?? 0;

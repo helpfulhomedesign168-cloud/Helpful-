@@ -828,6 +828,7 @@ export function LiveWorkOrderDetail() {
         showReasonOnInvoice: existing.showReasonOnInvoice,
         notes: existing.notes ?? undefined,
         autoCreateService: existing.autoCreateService,
+        commissionExcludedForSales: existing.commissionExcludedForSales,
       }));
       const plan = current.paymentStatus?.installments.map((stage) => ({ label: stage.label, percentage: stage.percentage }));
       await apiRequest(`/invoices/${fresh.invoice.id}/amendments`, accessToken, {
@@ -865,6 +866,7 @@ export function LiveWorkOrderDetail() {
               amountCents: line.amountCents,
               notes: line.notes,
               autoCreateService: !line.serviceId,
+              commissionExcludedForSales: true,
             },
           ],
           reason: `工程部新增工程：${line.name.trim()}`,

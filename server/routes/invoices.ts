@@ -56,6 +56,7 @@ const lineSchema = z.object({
   notes: z.string().trim().max(1000).optional(),
   showReasonOnInvoice: z.boolean().optional(),
   autoCreateService: z.boolean().optional(),
+  commissionExcludedForSales: z.boolean().optional(),
 });
 
 const paymentPlanRowSchema = z.object({
@@ -494,6 +495,7 @@ async function invoiceDetail(id: string) {
       notes: (line.metadata as Record<string, unknown> | null)?.notes ?? null,
       showReasonOnInvoice: Boolean((line.metadata as Record<string, unknown> | null)?.showReasonOnInvoice),
       autoCreateService: Boolean((line.metadata as Record<string, unknown> | null)?.autoCreateService),
+      commissionExcludedForSales: Boolean((line.metadata as Record<string, unknown> | null)?.commissionExcludedForSales),
     })),
     paymentStatus: {
       validPaidCents,
@@ -918,7 +920,7 @@ invoicesRoute.post(
           amountCents: line.amountCents,
           sortOrder: index,
           productStyleText: line.productStyleText ?? null,
-          metadata: line._priceAdjustmentCents !== 0 || line.notes?.trim() || line.autoCreateService
+          metadata: line._priceAdjustmentCents !== 0 || line.notes?.trim() || line.autoCreateService || line.commissionExcludedForSales
             ? {
                 ...(line._priceAdjustmentCents !== 0 ? {
                   priceAdjustmentCents: line._priceAdjustmentCents,
@@ -929,6 +931,7 @@ invoicesRoute.post(
                 ...(line.notes?.trim() ? { notes: line.notes.trim() } : {}),
                 ...(line.showReasonOnInvoice && line._manualReason ? { showReasonOnInvoice: true } : {}),
                 ...(line.autoCreateService ? { autoCreateService: true } : {}),
+                ...(line.commissionExcludedForSales ? { commissionExcludedForSales: true } : {}),
               }
             : null,
         })),
