@@ -301,7 +301,7 @@ reportsRoute.get(
       .from(expenses)
       .where(and(
         isNull(expenses.voidedAt),
-        sql`${expenses.category} <> 'commission' or ${expenses.commissionPayoutId} is not null`,
+        sql`(${expenses.category} <> 'commission' or ${expenses.commissionPayoutId} is not null)`,
         gte(expenses.paidAt, range.from),
         lte(expenses.paidAt, range.to),
       ));
@@ -612,7 +612,7 @@ reportsRoute.get(
       .from(expenses)
       .where(and(
         isNull(expenses.voidedAt),
-        sql`${expenses.category} <> 'commission' or ${expenses.commissionPayoutId} is not null`,
+        sql`(${expenses.category} <> 'commission' or ${expenses.commissionPayoutId} is not null)`,
         sql`to_char(${expenses.paidAt}, 'YYYY-MM') = ${month}`,
       ));
     const cashExpensesCents = Number(cashExpenseTotal?.total ?? 0);
@@ -624,7 +624,7 @@ reportsRoute.get(
       .from(expenses)
       .where(and(
         isNull(expenses.voidedAt),
-        sql`${expenses.category} <> 'commission' or ${expenses.commissionPayoutId} is not null`,
+        sql`(${expenses.category} <> 'commission' or ${expenses.commissionPayoutId} is not null)`,
         sql`to_char(${expenses.paidAt}, 'YYYY-MM') = ${month}`,
         or(
           inArray(expenses.category, ["materials", "other"]),

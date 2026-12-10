@@ -171,6 +171,71 @@ describe.skipIf(!testDbUrl)("expenses + commission payouts integration", () => {
     await sql`delete from cancellation_cases where invoice_id = ${invoiceId}`;
   }, 30_000);
 
+  it("does not count non-commission expenses outside the accounting month", async () => {
+    await sql`
+      insert into expenses (category, amount_cents, paid_at, method, reference, created_by)
+      values ('materials', 10000, '2026-01-15', 'transfer', 'JAN-MATERIALS', ${userId}),
+             ('materials', 20000, '2026-02-15', 'transfer', 'FEB-MATERIALS', ${userId})
+    `;
+    const accounting = await app.request("/reports/accounting?month=2026-02");
+    const accountingBody = await accounting.json() as { cashExpensesCents: number; overheadAccrualCents: number };
+    expect(accountingBody.cashExpensesCents).toBe(20000);
+    expect(accountingBody.overheadAccrualCents).toBe(20000);
+    const cashflow = await app.request("/reports/cashflow?from=2026-02-01&to=2026-02-28");
+    const cashflowBody = await cashflow.json() as { summary: { expensesOutCents: number }; byPeriod: Array<{ period: string }> };
+    expect(cashflowBody.summary.expensesOutCents).toBe(20000);
+    expect(cashflowBody.byPeriod.some((row) => row.period === "2026-01")).toBe(false);
+    await sql`delete from expenses where paid_at in ('2026-01-15', '2026-02-15') and category = 'materials'`;
+  }, 30_000);
+
+  it("blocks a payout when a legacy reversal cannot be allocated", async () => {
+    const blockedInvoice = "00000000-0000-4000-8000-000000000060";
+    await sql`
+      insert into invoices (id, number, customer_id, status, current_version, categories, sales_name, total_cents, valid_paid_cents, created_by, created_at, updated_at)
+      values (${blockedInvoice}, 'INT-UNALLOCATED-2026-09', ${customerId}, 'issued', 1, '[]'::jsonb, 'Milo', 100000, 0, ${userId}, '2026-09-05T04:00:00Z', '2026-09-05T04:00:00Z')
+    `;
+    await sql`
+      insert into cancellation_cases (invoice_id, reason, status, refund_amount_cents, commission_reversals, created_by, completed_at, completed_by)
+      values (${blockedInvoice}, 'unknown beneficiary', 'completed', 5000, ${sql.json([{ actorName: "Unknown", amountCents: 5000 }])}, ${userId}, now(), ${userId})
+    `;
+    const response = await app.request("/commission-payouts", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ period: "2026-09", basis: "invoice" }),
+    });
+    expect(response.status).toBe(422);
+    expect((await response.json() as { error: { code: string } }).error.code).toBe("UNALLOCATED_REVERSAL");
+    await sql`delete from cancellation_cases where invoice_id = ${blockedInvoice}`;
+    await sql`delete from invoices where id = ${blockedInvoice}`;
+  }, 30_000);
+
+  it("approves an adjustment after a sales beneficiary change", async () => {
+    const changedInvoice = "00000000-0000-4000-8000-000000000070";
+    await sql`
+      insert into invoices (id, number, customer_id, status, current_version, categories, sales_name, total_cents, valid_paid_cents, created_by, created_at, updated_at)
+      values (${changedInvoice}, 'INT-BENEFICIARY-2026-10', ${customerId}, 'issued', 1, '[]'::jsonb, 'Milo', 100000, 0, ${userId}, '2026-10-05T04:00:00Z', '2026-10-05T04:00:00Z')
+    `;
+    const created = await app.request("/commission-payouts", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ period: "2026-10", basis: "invoice" }),
+    });
+    expect(created.status).toBe(201);
+    const payout = await created.json() as { id: string };
+    expect((await app.request(`/commission-payouts/${payout.id}/approve`, { method: "POST" })).status).toBe(200);
+    expect((await app.request(`/commission-payouts/${payout.id}/paid`, { method: "POST" })).status).toBe(200);
+    await sql`update invoices set sales_name = 'Don', updated_at = now() where id = ${changedInvoice}`;
+    const adjust = await app.request(`/commission-payouts/${payout.id}/adjust`, { method: "POST" });
+    expect(adjust.status).toBe(201);
+    const adjustment = await adjust.json() as { id: string };
+    const approve = await app.request(`/commission-payouts/${adjustment.id}/approve`, { method: "POST" });
+    expect(approve.status).toBe(200);
+    await sql`delete from expenses where commission_payout_id in (${payout.id}, ${adjustment.id})`;
+    await sql`delete from commission_entries where payout_id in (${payout.id}, ${adjustment.id})`;
+    await sql`delete from commission_payouts where id in (${payout.id}, ${adjustment.id})`;
+    await sql`delete from invoices where id = ${changedInvoice}`;
+  }, 30_000);
+
   it("creates, pays, and negatively adjusts a commission payout", async () => {
     const create = await app.request("/commission-payouts", {
       method: "POST",
@@ -333,7 +398,10 @@ describe.skipIf(!testDbUrl)("expenses + commission payouts integration", () => {
     expect(defaultBody.totalCents).toBe(1000);
     expect(defaultBody.excludedLegacyCommissionCents).toBe(1000);
     const included = await app.request("/expenses?from=2099-01-01&to=2099-01-31&includeLegacyCommission=true");
-    expect((await included.json() as { totalCents: number }).totalCents).toBe(2000);
+    const includedBody = await included.json() as { totalCents: number; excludedLegacyCommissionCents: number; legacyCommissionIncluded: boolean };
+    expect(includedBody.totalCents).toBe(2000);
+    expect(includedBody.excludedLegacyCommissionCents).toBe(0);
+    expect(includedBody.legacyCommissionIncluded).toBe(true);
     const accounting = await app.request("/reports/accounting?month=2099-01");
     expect((await accounting.json() as { cashExpensesCents: number }).cashExpensesCents).toBe(1000);
     await sql`delete from expenses where paid_at = '2099-01-01' and category = 'commission'`;

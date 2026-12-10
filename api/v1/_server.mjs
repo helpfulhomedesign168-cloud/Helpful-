@@ -39602,7 +39602,7 @@ reportsRoute.get(
     ));
     const expenseRows = await db.select({ amountCents: expenses.amountCents, paidAt: expenses.paidAt, category: expenses.category }).from(expenses).where(and(
       isNull(expenses.voidedAt),
-      sql`${expenses.category} <> 'commission' or ${expenses.commissionPayoutId} is not null`,
+      sql`(${expenses.category} <> 'commission' or ${expenses.commissionPayoutId} is not null)`,
       gte(expenses.paidAt, range.from),
       lte(expenses.paidAt, range.to)
     ));
@@ -39860,13 +39860,13 @@ reportsRoute.get(
     }
     const [cashExpenseTotal] = await db.select({ total: sql`coalesce(sum(${expenses.amountCents}), 0)::bigint` }).from(expenses).where(and(
       isNull(expenses.voidedAt),
-      sql`${expenses.category} <> 'commission' or ${expenses.commissionPayoutId} is not null`,
+      sql`(${expenses.category} <> 'commission' or ${expenses.commissionPayoutId} is not null)`,
       sql`to_char(${expenses.paidAt}, 'YYYY-MM') = ${month}`
     ));
     const cashExpensesCents = Number(cashExpenseTotal?.total ?? 0);
     const [overheadAccrualTotal] = await db.select({ total: sql`coalesce(sum(${expenses.amountCents}), 0)::bigint` }).from(expenses).where(and(
       isNull(expenses.voidedAt),
-      sql`${expenses.category} <> 'commission' or ${expenses.commissionPayoutId} is not null`,
+      sql`(${expenses.category} <> 'commission' or ${expenses.commissionPayoutId} is not null)`,
       sql`to_char(${expenses.paidAt}, 'YYYY-MM') = ${month}`,
       or(
         inArray(expenses.category, ["materials", "other"]),
@@ -40051,6 +40051,16 @@ reportsRoute.get(
 );
 
 // server/commissionLedger.ts
+var UnallocatedReversalError = class extends Error {
+  constructor(amountCents, invoiceIds) {
+    super(`\u6709 HK$${(amountCents / 100).toFixed(2)} \u4F63\u91D1 reversal \u672A\u80FD\u5206\u914D\u3002`);
+    this.amountCents = amountCents;
+    this.invoiceIds = invoiceIds;
+  }
+  amountCents;
+  invoiceIds;
+  code = "UNALLOCATED_REVERSAL";
+};
 async function commissionRowsForMonth(db, month, basis) {
   const invoiceRows = await db.select({
     id: invoices.id,
@@ -40071,6 +40081,8 @@ async function commissionRowsForMonth(db, month, basis) {
   const reversalRows = await db.select({ invoiceId: cancellationCases.invoiceId, commissionReversals: cancellationCases.commissionReversals }).from(cancellationCases).where(eq(cancellationCases.status, "completed"));
   const reversalsByInvoice = /* @__PURE__ */ new Map();
   let dataQualityWarning = false;
+  let unallocatedReversalCents = 0;
+  const unallocatedInvoiceIds = /* @__PURE__ */ new Set();
   for (const row of reversalRows) {
     const entries = [];
     for (const item of normalizeCommissionReversals(row.commissionReversals)) {
@@ -40100,11 +40112,15 @@ async function commissionRowsForMonth(db, month, basis) {
       name: item.name.trim(),
       commissionCents: Math.round(baseCents * item.rate)
     }));
-    const allocation = allocateCommissionReversals(
+    const allocation = basis === "collected" ? null : allocateCommissionReversals(
       reversalsByInvoice.get(invoice.id) ?? [],
       roleItems.map((item) => ({ role: item.role, name: item.name, commissionCents: item.commissionCents }))
     );
-    if (allocation.warningCount > 0) dataQualityWarning = true;
+    if (allocation?.warningCount) dataQualityWarning = true;
+    if (allocation && allocation.unallocatedCents > 0) {
+      unallocatedReversalCents += allocation.unallocatedCents;
+      unallocatedInvoiceIds.add(invoice.id);
+    }
     return roleItems.map((item) => {
       const reversalCents = basis === "collected" ? 0 : allocation.allocations.get(`${item.role}|${item.name}`) ?? 0;
       return {
@@ -40120,7 +40136,7 @@ async function commissionRowsForMonth(db, month, basis) {
       };
     });
   });
-  return { rows, dataQualityWarning };
+  return { rows, dataQualityWarning, unallocatedReversalCents, unallocatedInvoiceIds: [...unallocatedInvoiceIds] };
 }
 
 // server/commissionAdjustment.ts
@@ -40242,6 +40258,7 @@ async function ledgerSnapshotChanged(tx, payout) {
     invoiceId: commissionEntries.invoiceId,
     beneficiaryName: commissionEntries.beneficiaryName,
     role: commissionEntries.role,
+    baseCents: commissionEntries.baseCents,
     commissionCents: commissionEntries.commissionCents,
     reversalCents: commissionEntries.reversalCents,
     netCommissionCents: commissionEntries.netCommissionCents
@@ -40259,13 +40276,13 @@ async function ledgerSnapshotChanged(tx, payout) {
     const expected = mergeAdjustmentBaseline(
       parentEntries,
       [...priorEntries, ...ownEntries]
-    );
+    ).filter((row) => row.commissionCents !== 0 || row.reversalCents !== 0 || row.netCommissionCents !== 0);
     const current2 = new Map(rows.map((row) => [key2(row), row]));
     if (expected.length !== rows.length) return true;
     for (const entry of expected) {
       const row = current2.get(key2(entry));
       if (!row) return true;
-      if (row.commissionCents !== entry.commissionCents || row.reversalCents !== entry.reversalCents || row.netCommissionCents !== entry.netCommissionCents) return true;
+      if (row.baseCents !== entry.baseCents || row.commissionCents !== entry.commissionCents || row.reversalCents !== entry.reversalCents || row.netCommissionCents !== entry.netCommissionCents) return true;
     }
     return false;
   }
@@ -40275,7 +40292,7 @@ async function ledgerSnapshotChanged(tx, payout) {
   for (const entry of entries) {
     const row = current.get(key2(entry));
     if (!row) return true;
-    if (row.commissionCents !== entry.commissionCents || row.reversalCents !== entry.reversalCents || row.netCommissionCents !== entry.netCommissionCents) return true;
+    if (row.baseCents !== entry.baseCents || row.commissionCents !== entry.commissionCents || row.reversalCents !== entry.reversalCents || row.netCommissionCents !== entry.netCommissionCents) return true;
   }
   return false;
 }
@@ -40348,7 +40365,8 @@ commissionPayoutsRoute.post(
           inArray(commissionPayouts.status, ["draft", "approved", "paid"])
         )).limit(1);
         if (existing) throw new Error("PAYOUT_EXISTS");
-        const { rows, dataQualityWarning } = await commissionRowsForMonth(tx, parsed.data.period, parsed.data.basis);
+        const { rows, dataQualityWarning, unallocatedReversalCents, unallocatedInvoiceIds } = await commissionRowsForMonth(tx, parsed.data.period, parsed.data.basis);
+        if (unallocatedReversalCents > 0) throw new UnallocatedReversalError(unallocatedReversalCents, unallocatedInvoiceIds);
         if (rows.length === 0) throw new Error("NO_COMMISSION");
         const totals = rows.reduce((summary, row) => ({
           commission: summary.commission + row.commissionCents,
@@ -40398,6 +40416,9 @@ commissionPayoutsRoute.post(
       if (caught instanceof Error && caught.message === "NO_COMMISSION") {
         return c2.json(error67("NO_COMMISSION", "\u6B64\u6708\u4EFD\u6C92\u6709\u53EF\u8A08\u7B97\u4F63\u91D1\u3002"), 422);
       }
+      if (caught instanceof UnallocatedReversalError) {
+        return c2.json(error67("UNALLOCATED_REVERSAL", `${caught.message} \u53D7\u5F71\u97FF Invoice\uFF1A${caught.invoiceIds.join(", ")}`), 422);
+      }
       if (caught instanceof Error && caught.message === "NEGATIVE_COMMISSION") {
         return c2.json(error67("NEGATIVE_COMMISSION", "\u4F63\u91D1\u6DE8\u984D\u70BA\u8CA0\u6578\uFF0C\u8ACB\u5148\u8655\u7406\u9000\u6B3E\u6216\u5EFA\u7ACB\u8ABF\u6574\u3002"), 422);
       }
@@ -40429,7 +40450,8 @@ commissionPayoutsRoute.post(
           inArray(commissionPayouts.status, ["draft", "approved"])
         )).limit(1);
         if (existingAdjustment) throw new Error("ADJUSTMENT_EXISTS");
-        const { rows, dataQualityWarning } = await commissionRowsForMonth(tx, parent.period, parent.basis);
+        const { rows, dataQualityWarning, unallocatedReversalCents, unallocatedInvoiceIds } = await commissionRowsForMonth(tx, parent.period, parent.basis);
+        if (unallocatedReversalCents > 0) throw new UnallocatedReversalError(unallocatedReversalCents, unallocatedInvoiceIds);
         const parentEntries = await tx.select().from(commissionEntries).where(eq(commissionEntries.payoutId, parent.id));
         const priorAdjustments = await tx.select({ id: commissionPayouts.id }).from(commissionPayouts).where(and(
           eq(commissionPayouts.adjustmentOfId, parent.id),
@@ -40486,6 +40508,7 @@ commissionPayoutsRoute.post(
       if (message2 === "ADJUSTMENT_OF_ADJUSTMENT") return c2.json(error67("INVALID_ADJUSTMENT", "\u8ABF\u6574\u6279\u6B21\u4E0D\u53EF\u518D\u5EFA\u7ACB\u8ABF\u6574\u3002"), 409);
       if (message2 === "ADJUSTMENT_EXISTS") return c2.json(error67("ADJUSTMENT_EXISTS", "\u6B64\u6279\u6B21\u5DF2\u6709\u8ABF\u6574\u6279\u6B21\u3002"), 409);
       if (message2 === "NO_ADJUSTMENT") return c2.json(error67("NO_ADJUSTMENT", "\u6B64\u6279\u6B21\u6C92\u6709\u9700\u8981\u8ABF\u6574\u7684\u4F63\u91D1\u3002"), 422);
+      if (caught instanceof UnallocatedReversalError) return c2.json(error67("UNALLOCATED_REVERSAL", `${caught.message} \u53D7\u5F71\u97FF Invoice\uFF1A${caught.invoiceIds.join(", ")}`), 422);
       if (dbCode(caught) === "40001") return c2.json(error67("PAYOUT_CONFLICT", "\u4F63\u91D1\u8CC7\u6599\u540C\u6642\u88AB\u66F4\u65B0\uFF0C\u8ACB\u91CD\u8A66\u3002"), 409);
       throw caught;
     }
@@ -40686,7 +40709,8 @@ async function listPayload(c2) {
     total: Number(totals?.total ?? 0),
     totalCents: Number(totals?.totalCents ?? 0),
     legacyManualCommissionCount: Number(legacyManualCommission?.count ?? 0),
-    excludedLegacyCommissionCents: Number(legacyManualCommission?.amountCents ?? 0),
+    excludedLegacyCommissionCents: includeLegacyCommission ? 0 : Number(legacyManualCommission?.amountCents ?? 0),
+    legacyCommissionIncluded: includeLegacyCommission,
     includeLegacyCommission,
     byCategory,
     rows

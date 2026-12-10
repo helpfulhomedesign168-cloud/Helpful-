@@ -31,7 +31,7 @@ try {
   );
   console.log("legacy commission reconcile", { apply, total: matches.length, matched: matches.filter((item) => item.auto).length });
   for (const match of matches) {
-    console.log(match.auto ? `MATCH ${match.legacy.id} -> ${match.auto.id}` : `UNMATCHED ${match.legacy.id} ${match.legacy.amountCents}`);
+    console.log(match.auto ? `MATCH ${match.legacy.id} -> ${match.auto.id}` : `${match.ambiguous ? "AMBIGUOUS" : "UNMATCHED"} ${match.legacy.id} ${match.legacy.amountCents}`);
     if (apply && match.auto) {
       await sql.begin(async (tx) => {
         await tx`

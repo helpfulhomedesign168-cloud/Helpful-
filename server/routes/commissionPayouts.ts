@@ -15,7 +15,7 @@ import {
 import type { AppEnv } from "../auth";
 import { requireAuth } from "../auth";
 import { requireCapability } from "../guards";
-import { commissionRowsForMonth } from "../commissionLedger";
+import { commissionRowsForMonth, UnallocatedReversalError } from "../commissionLedger";
 import { buildCommissionAdjustmentRows, mergeAdjustmentBaseline } from "../commissionAdjustment";
 import { hktDate, isValidMonth } from "../accounting";
 
@@ -115,6 +115,7 @@ async function ledgerSnapshotChanged(tx: any, payout: { id: string; period: stri
     invoiceId: commissionEntries.invoiceId,
     beneficiaryName: commissionEntries.beneficiaryName,
     role: commissionEntries.role,
+    baseCents: commissionEntries.baseCents,
     commissionCents: commissionEntries.commissionCents,
     reversalCents: commissionEntries.reversalCents,
     netCommissionCents: commissionEntries.netCommissionCents,
@@ -138,13 +139,13 @@ async function ledgerSnapshotChanged(tx: any, payout: { id: string; period: stri
     const expected = mergeAdjustmentBaseline(
       parentEntries as never,
       [...priorEntries, ...ownEntries] as never,
-    );
+    ).filter((row) => row.commissionCents !== 0 || row.reversalCents !== 0 || row.netCommissionCents !== 0);
     const current = new Map(rows.map((row) => [key(row), row]));
     if (expected.length !== rows.length) return true;
     for (const entry of expected) {
       const row = current.get(key(entry));
       if (!row) return true;
-      if (row.commissionCents !== entry.commissionCents || row.reversalCents !== entry.reversalCents || row.netCommissionCents !== entry.netCommissionCents) return true;
+      if (row.baseCents !== entry.baseCents || row.commissionCents !== entry.commissionCents || row.reversalCents !== entry.reversalCents || row.netCommissionCents !== entry.netCommissionCents) return true;
     }
     return false;
   }
@@ -155,6 +156,7 @@ async function ledgerSnapshotChanged(tx: any, payout: { id: string; period: stri
     const row = current.get(key(entry));
     if (!row) return true;
     if (
+      row.baseCents !== entry.baseCents ||
       row.commissionCents !== entry.commissionCents ||
       row.reversalCents !== entry.reversalCents ||
       row.netCommissionCents !== entry.netCommissionCents
@@ -260,7 +262,8 @@ commissionPayoutsRoute.post(
           ))
           .limit(1);
         if (existing) throw new Error("PAYOUT_EXISTS");
-        const { rows, dataQualityWarning } = await commissionRowsForMonth(tx as never, parsed.data.period, parsed.data.basis);
+        const { rows, dataQualityWarning, unallocatedReversalCents, unallocatedInvoiceIds } = await commissionRowsForMonth(tx as never, parsed.data.period, parsed.data.basis);
+        if (unallocatedReversalCents > 0) throw new UnallocatedReversalError(unallocatedReversalCents, unallocatedInvoiceIds);
         if (rows.length === 0) throw new Error("NO_COMMISSION");
         const totals = rows.reduce((summary, row) => ({
           commission: summary.commission + row.commissionCents,
@@ -313,6 +316,9 @@ commissionPayoutsRoute.post(
       if (caught instanceof Error && caught.message === "NO_COMMISSION") {
         return c.json(error("NO_COMMISSION", "此月份沒有可計算佣金。"), 422);
       }
+      if (caught instanceof UnallocatedReversalError) {
+        return c.json(error("UNALLOCATED_REVERSAL", `${caught.message} 受影響 Invoice：${caught.invoiceIds.join(", ")}`), 422);
+      }
       if (caught instanceof Error && caught.message === "NEGATIVE_COMMISSION") {
         return c.json(error("NEGATIVE_COMMISSION", "佣金淨額為負數，請先處理退款或建立調整。"), 422);
       }
@@ -345,7 +351,8 @@ commissionPayoutsRoute.post(
           inArray(commissionPayouts.status, ["draft", "approved"]),
         )).limit(1);
         if (existingAdjustment) throw new Error("ADJUSTMENT_EXISTS");
-        const { rows, dataQualityWarning } = await commissionRowsForMonth(tx as never, parent.period, parent.basis);
+        const { rows, dataQualityWarning, unallocatedReversalCents, unallocatedInvoiceIds } = await commissionRowsForMonth(tx as never, parent.period, parent.basis);
+        if (unallocatedReversalCents > 0) throw new UnallocatedReversalError(unallocatedReversalCents, unallocatedInvoiceIds);
         const parentEntries = await tx.select().from(commissionEntries).where(eq(commissionEntries.payoutId, parent.id));
         const priorAdjustments = await tx
           .select({ id: commissionPayouts.id })
@@ -407,6 +414,7 @@ commissionPayoutsRoute.post(
       if (message === "ADJUSTMENT_OF_ADJUSTMENT") return c.json(error("INVALID_ADJUSTMENT", "調整批次不可再建立調整。"), 409);
       if (message === "ADJUSTMENT_EXISTS") return c.json(error("ADJUSTMENT_EXISTS", "此批次已有調整批次。"), 409);
       if (message === "NO_ADJUSTMENT") return c.json(error("NO_ADJUSTMENT", "此批次沒有需要調整的佣金。"), 422);
+      if (caught instanceof UnallocatedReversalError) return c.json(error("UNALLOCATED_REVERSAL", `${caught.message} 受影響 Invoice：${caught.invoiceIds.join(", ")}`), 422);
       if (dbCode(caught) === "40001") return c.json(error("PAYOUT_CONFLICT", "佣金資料同時被更新，請重試。"), 409);
       throw caught;
     }

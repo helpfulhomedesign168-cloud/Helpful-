@@ -7,7 +7,7 @@ import { money } from "../domain/types";
 type ExpenseCategory = "contractor_fee" | "commission" | "materials" | "other";
 type ManualCategory = Exclude<ExpenseCategory, "commission">;
 type ExpenseRow = { id: string; category: ExpenseCategory; amountCents: number; paidAt: string; method: string; reference: string | null; notes: string | null; workOrderNumber: string | null; invoiceNumber: string | null; customerName: string | null; contractorName: string | null; supplierName: string | null; commissionPayoutId: string | null; createdByName: string; };
-type ExpenseData = { from: string; to: string; page: number; pageSize: number; total: number; totalCents: number; legacyManualCommissionCount: number; excludedLegacyCommissionCents: number; includeLegacyCommission: boolean; rows: ExpenseRow[]; byCategory: Array<{ category: ExpenseCategory; label: string; count: number; amountCents: number }> };
+type ExpenseData = { from: string; to: string; page: number; pageSize: number; total: number; totalCents: number; legacyManualCommissionCount: number; excludedLegacyCommissionCents: number; legacyCommissionIncluded: boolean; includeLegacyCommission: boolean; rows: ExpenseRow[]; byCategory: Array<{ category: ExpenseCategory; label: string; count: number; amountCents: number }> };
 type WorkOrderOption = { id: string; number: string; invoiceNumber: string; customerName: string };
 type ContractorOption = { id: string; name: string };
 type SupplierOption = { id: string; name: string };
@@ -106,7 +106,7 @@ export function LiveExpenses() {
           <button type="button" className="text-button" onClick={() => setCategory("all")}>總支出 {money((data?.totalCents ?? 0) / 100)}</button>
         </div>
         {error && <p className="commission-flash error">{error}</p>}
-        {(data?.legacyManualCommissionCount ?? 0) > 0 && <p className="commission-flash error">已排除 {data?.legacyManualCommissionCount} 筆未對數舊佣金支出，共 {money((data?.excludedLegacyCommissionCents ?? 0) / 100)}；可勾選「顯示未對數舊佣金」對數。</p>}
+        {!data?.legacyCommissionIncluded && (data?.legacyManualCommissionCount ?? 0) > 0 && <p className="commission-flash error">已排除 {data?.legacyManualCommissionCount} 筆未對數舊佣金支出，共 {money((data?.excludedLegacyCommissionCents ?? 0) / 100)}；可勾選「顯示未對數舊佣金」對數。</p>}
         {data?.rows.length === 0 ? <Empty title="此期間未有支出" /> : <div className="table-scroll"><table className="report-table">
           <thead><tr><th>付款日期</th><th>類別</th><th>關聯</th><th className="numeric">金額</th><th>方式</th><th>參考</th><th>建立人</th><th /></tr></thead>
           <tbody>{(data?.rows ?? []).map((row) => <tr key={row.id}>

@@ -106,3 +106,16 @@ If duplicate active payouts are reported:
 For CI/deploy pipelines that call `drizzle-kit migrate` directly, run `pnpm db:preflight-payouts` as a separate preceding step; npm lifecycle hooks do not fire for direct `drizzle-kit` invocations.
 
 Integration safety: destructive tests require `NODE_ENV=test`, `ALLOW_DESTRUCTIVE_DB_TESTS=1`, a database name ending in `_test`, and either a local host or explicit `ALLOW_REMOTE_TEST_DB=1`. The suite refuses to run before migration/truncation if these conditions are not met.
+
+## Pre-0046 upgrade path
+
+`adjustment_of_id` is added by `0046`. The preflight script detects whether the column exists:
+
+- Column absent: checks duplicates using the pre-0046 predicate (`status in draft/approved/paid` only).
+- Column present: additionally excludes adjustment batches.
+
+If an operator sees `column "adjustment_of_id" does not exist`, the preflight script is stale; update it rather than skipping the preflight.
+
+## Unallocated legacy reversals
+
+Payout creation and adjustment creation now fail with `422 UNALLOCATED_REVERSAL` when a legacy reversal name cannot be mapped to a role row. The response includes the unallocated amount and affected invoice IDs, so Finance must reconcile before creating the batch.

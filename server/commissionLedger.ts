@@ -7,6 +7,13 @@ import { allocateCommissionReversals, type CommissionReversalInput } from "./com
 type Db = ReturnType<typeof getDb>;
 
 export type CommissionBasis = "invoice" | "collected";
+
+export class UnallocatedReversalError extends Error {
+  code = "UNALLOCATED_REVERSAL";
+  constructor(public amountCents: number, public invoiceIds: string[]) {
+    super(`有 HK$${(amountCents / 100).toFixed(2)} 佣金 reversal 未能分配。`);
+  }
+}
 export type CommissionLedgerRow = {
   invoiceId: string;
   invoiceNumber: string;
@@ -53,6 +60,8 @@ export async function commissionRowsForMonth(
     .where(eq(cancellationCases.status, "completed"));
   const reversalsByInvoice = new Map<string, CommissionReversalInput[]>();
   let dataQualityWarning = false;
+  let unallocatedReversalCents = 0;
+  const unallocatedInvoiceIds = new Set<string>();
   for (const row of reversalRows) {
     const entries: CommissionReversalInput[] = [];
     for (const item of normalizeCommissionReversals(row.commissionReversals)) {
@@ -94,15 +103,21 @@ export async function commissionRowsForMonth(
           name: item.name!.trim(),
           commissionCents: Math.round(baseCents * item.rate),
         }));
-      const allocation = allocateCommissionReversals(
-        reversalsByInvoice.get(invoice.id) ?? [],
-        roleItems.map((item) => ({ role: item.role, name: item.name, commissionCents: item.commissionCents })),
-      );
-      if (allocation.warningCount > 0) dataQualityWarning = true;
+      const allocation = basis === "collected"
+        ? null
+        : allocateCommissionReversals(
+            reversalsByInvoice.get(invoice.id) ?? [],
+            roleItems.map((item) => ({ role: item.role, name: item.name, commissionCents: item.commissionCents })),
+          );
+      if (allocation?.warningCount) dataQualityWarning = true;
+      if (allocation && allocation.unallocatedCents > 0) {
+        unallocatedReversalCents += allocation.unallocatedCents;
+        unallocatedInvoiceIds.add(invoice.id);
+      }
       return roleItems.map((item) => {
         // Collected basis already uses net collected; subtracting the refund
         // reversal again would double-count the clawback.
-        const reversalCents = basis === "collected" ? 0 : allocation.allocations.get(`${item.role}|${item.name}`) ?? 0;
+        const reversalCents = basis === "collected" ? 0 : allocation!.allocations.get(`${item.role}|${item.name}`) ?? 0;
         return {
           invoiceId: invoice.id,
           invoiceNumber: invoice.number,
@@ -116,5 +131,5 @@ export async function commissionRowsForMonth(
         };
       });
     });
-  return { rows, dataQualityWarning };
+  return { rows, dataQualityWarning, unallocatedReversalCents, unallocatedInvoiceIds: [...unallocatedInvoiceIds] };
 }
