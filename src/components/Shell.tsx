@@ -158,6 +158,7 @@ export function Shell() {
         : actor.role === "invoice_clerk"
         ? [
             ["/quotes/new?direct=1", "建立發票", Receipt],
+            ["/invoice-drafts", "訂單草稿", FileText],
             ["/invoices", "單據管理", Files],
             ["/receipts", "收據登記", FileText],
             ["/customers", "客戶", Users],
@@ -193,6 +194,7 @@ export function Shell() {
                 ? [["/users", "用戶管理", UserCog], ["/settings", "系統設定", Settings], ["/system-health", "系統狀態", Activity], ["/audit-logs", "審計紀錄", FileText]]
                 : []),
               ["/quotes/new?direct=1", "建立發票", Receipt],
+              ["/invoice-drafts", "訂單草稿", FileText],
               ["/invoices", "單據管理", Files],
               ["/handoff", "工程單", ArrowRightLeft],
               ["/orders", "工程管理", Hammer],

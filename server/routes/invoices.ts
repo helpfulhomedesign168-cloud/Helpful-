@@ -76,6 +76,7 @@ const createSchema = z.object({
   paymentPlan: z.array(paymentPlanRowSchema).min(1).max(10).optional(),
   team: z.enum(["A", "B", "C"]).nullable().optional(),
   isAdditional: z.boolean().optional().default(false),
+  saleCommissionEligible: z.boolean().optional().default(true),
   parentInvoiceId: z.string().uuid().nullable().optional(),
   categories: z.array(categorySchema).min(1),
   grant: z
@@ -341,6 +342,7 @@ async function invoiceDetail(id: string) {
       discountRate: invoices.discountRate,
       team: invoices.team,
       isAdditional: invoices.isAdditional,
+      saleCommissionEligible: invoices.saleCommissionEligible,
       parentInvoiceId: invoices.parentInvoiceId,
       parentInvoiceNumber: parentInvoice.number,
       grantApplicationNumber: invoices.grantApplicationNumber,
@@ -1028,6 +1030,9 @@ invoicesRoute.post(
       );
     }
     const input = parsed.data;
+    if (!input.isAdditional && input.saleCommissionEligible === false) {
+      return c.json(error("SALE_COMMISSION_FLAG_NOT_ALLOWED", "只有後加單可以選擇不計 Sale 佣金。"), 422);
+    }
     if (input.parentInvoiceId) {
       const [parent] = await getDb()
         .select({ id: invoices.id })
@@ -1192,6 +1197,7 @@ invoicesRoute.post(
           discountRate: String(input.discountRate ?? 1),
           team: input.team ?? null,
           isAdditional: input.isAdditional ?? false,
+          saleCommissionEligible: input.saleCommissionEligible ?? true,
           parentInvoiceId: input.parentInvoiceId ?? null,
           grantApplicationNumber: hasGrant
             ? input.grant?.applicationNumber

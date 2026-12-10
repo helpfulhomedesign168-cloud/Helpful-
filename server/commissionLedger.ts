@@ -41,6 +41,7 @@ export async function commissionRowsForMonth(
       supervisorName: invoices.supervisorName,
       team: invoices.team,
       discountRate: invoices.discountRate,
+      saleCommissionEligible: invoices.saleCommissionEligible,
       status: invoices.status,
     })
     .from(invoices)
@@ -93,7 +94,7 @@ export async function commissionRowsForMonth(
       const netCollectedCents = Math.max(0, invoice.validPaidCents - refundedCents);
       const baseCents = basis === "invoice" ? invoice.totalCents : netCollectedCents;
       const roleItems = [
-        { role: "sales" as const, name: invoice.salesName, rate: rates.sales },
+        { role: "sales" as const, name: invoice.salesName, rate: invoice.saleCommissionEligible ? rates.sales : 0 },
         { role: "supervisor" as const, name: invoice.supervisorName, rate: rates.supervisor },
         { role: "head" as const, name: rates.head > 0 ? head?.name ?? null : null, rate: rates.head },
       ]

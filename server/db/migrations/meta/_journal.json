@@ -337,6 +337,20 @@
       "when": 1796807012646,
       "tag": "0047_invoice_number_reservations",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1796892504949,
+      "tag": "0048_invoice_sale_commission_eligible",
+      "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1796892504950,
+      "tag": "0049_invoice_drafts",
+      "breakpoints": true
     }
   ]
 }

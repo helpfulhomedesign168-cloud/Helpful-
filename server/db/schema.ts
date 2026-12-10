@@ -154,6 +154,7 @@ export const invoices = pgTable("invoices", {
   discountRate: numeric("discount_rate", { precision: 5, scale: 4 }).default("1").notNull(),
   team: text("team"),
   isAdditional: boolean("is_additional").default(false).notNull(),
+  saleCommissionEligible: boolean("sale_commission_eligible").default(true).notNull(),
   parentInvoiceId: uuid("parent_invoice_id").references((): AnyPgColumn => invoices.id, { onDelete: "set null" }),
   supervisorName: text("supervisor_name"),
   idempotencyKey: text("idempotency_key").unique(),
@@ -173,6 +174,20 @@ export const invoices = pgTable("invoices", {
     .references(() => users.id),
   ...timestamps,
 });
+
+export const invoiceDrafts = pgTable(
+  "invoice_drafts",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    createdBy: uuid("created_by").notNull().references(() => users.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    data: jsonb("data").$type<Record<string, unknown>>().notNull(),
+    ...timestamps,
+  },
+  (table) => [
+    index("invoice_drafts_created_by_idx").on(table.createdBy, table.updatedAt),
+  ],
+);
 
 export const invoiceNumberReservations = pgTable(
   "invoice_number_reservations",

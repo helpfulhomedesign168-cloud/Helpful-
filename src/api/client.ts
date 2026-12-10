@@ -79,6 +79,7 @@ export type InvoiceSummary = {
   discountRate?: string | number;
   team?: string | null;
   isAdditional?: boolean;
+  saleCommissionEligible?: boolean;
   parentInvoiceId?: string | null;
   parentInvoiceNumber?: string | null;
   totalCents: number;

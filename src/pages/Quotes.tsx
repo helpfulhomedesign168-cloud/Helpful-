@@ -119,6 +119,26 @@ import {
 const MANUAL_PRICE_REASONS = ["Sale報唔啱價", "環境影響加價", "其他"] as const;
 
 type PaymentPlanChoice = "auto" | "group-buy" | "grant-80k" | "self-pay" | "custom";
+type DirectDraftData = {
+  customer: Customer;
+  lines: QuoteLine[];
+  discountMode: DiscountMode;
+  discountValue: number;
+  invoiceDate: string;
+  liveSalesName: string;
+  liveSupervisorName: string;
+  invoiceTeam: "" | "A" | "B" | "C";
+  isAdditional: boolean;
+  saleCommissionEligible: boolean;
+  parentInvoiceId: string;
+  directCategories: InvoiceCategory[];
+  grantApplicationNumber: string;
+  grantApprovedAmount: string;
+  invoiceDiscount: string;
+  planChoice: PaymentPlanChoice;
+  customPlan: Array<{ label: string; amount: string }>;
+  insuranceDeleted: boolean;
+};
 const PAYMENT_PLAN_TEMPLATES: Record<Exclude<PaymentPlanChoice, "auto" | "custom">, Array<{ label: string; percentage: number }>> = {
   "group-buy": [{ label: "第一期訂金", percentage: 50 }, { label: "尾數", percentage: 50 }],
   "grant-80k": [{ label: "第一期訂金", percentage: 30 }, { label: "第二期訂金", percentage: 20 }, { label: "尾數", percentage: 50 }],
@@ -765,7 +785,7 @@ export function QuoteEditor() {
   const { actor, engine, run, setQuoteDraftGuard } = useApp();
   const { live, accessToken } = useAuth();
   const { id } = useParams();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const nav = useNavigate();
   const resumeStep = searchParams.get("step");
   const invoiceEdit = searchParams.get("invoice") === "1";
@@ -858,7 +878,12 @@ export function QuoteEditor() {
   const [liveStaff, setLiveStaff] = useState<LiveStaff[]>([]);
   const [invoiceTeam, setInvoiceTeam] = useState<"" | "A" | "B" | "C">("");
   const [isAdditional, setIsAdditional] = useState(false);
+  const [saleCommissionEligible, setSaleCommissionEligible] = useState(true);
   const [parentInvoiceId, setParentInvoiceId] = useState("");
+  const [draftId, setDraftId] = useState(searchParams.get("draft") ?? "");
+  const loadedDraftRef = useRef(false);
+  const [draftSaving, setDraftSaving] = useState(false);
+  const [draftMessage, setDraftMessage] = useState("");
   const [parentInvoices, setParentInvoices] = useState<Array<{ id: string; number: string; customerName: string }>>([]);
   const [exporting, setExporting] = useState(false);
   const [liveSaving, setLiveSaving] = useState(false);
@@ -950,6 +975,39 @@ export function QuoteEditor() {
       )
       .catch(() => setLiveServices([]));
   }, [live, accessToken]);
+  useEffect(() => {
+    if (!live || !accessToken || !draftId || editingInvoice || loadedDraftRef.current) return;
+    loadedDraftRef.current = true;
+    let cancelled = false;
+    apiRequest<{ data: Partial<DirectDraftData> }>(`/invoice-drafts/${draftId}`, accessToken)
+      .then((draft) => {
+        if (cancelled) return;
+        const data = draft.data;
+        if (data.customer) setCustomer(data.customer);
+        if (Array.isArray(data.lines)) setLines(data.lines);
+        if (data.discountMode) setDiscountMode(data.discountMode);
+        if (typeof data.discountValue === "number") setDiscountValue(data.discountValue);
+        if (data.invoiceDate) setInvoiceDate(data.invoiceDate);
+        if (data.liveSalesName) setLiveSalesName(data.liveSalesName);
+        if (data.liveSupervisorName) setLiveSupervisorName(data.liveSupervisorName);
+        if (data.invoiceTeam !== undefined) setInvoiceTeam(data.invoiceTeam);
+        if (typeof data.isAdditional === "boolean") setIsAdditional(data.isAdditional);
+        if (typeof data.saleCommissionEligible === "boolean") setSaleCommissionEligible(data.saleCommissionEligible);
+        if (data.parentInvoiceId) setParentInvoiceId(data.parentInvoiceId);
+        if (Array.isArray(data.directCategories)) setDirectCategories(data.directCategories);
+        if (data.grantApplicationNumber !== undefined) setGrantApplicationNumber(data.grantApplicationNumber);
+        if (data.grantApprovedAmount !== undefined) setGrantApprovedAmount(data.grantApprovedAmount);
+        if (data.invoiceDiscount !== undefined) setInvoiceDiscount(data.invoiceDiscount);
+        if (data.planChoice) setPlanChoice(data.planChoice);
+        if (Array.isArray(data.customPlan)) setCustomPlan(data.customPlan);
+        if (typeof data.insuranceDeleted === "boolean") setInsuranceDeleted(data.insuranceDeleted);
+        setWizardStep(2);
+        setDraftMessage("已載入草稿");
+      })
+      .catch(() => setDraftMessage("未能載入草稿。"));
+    return () => { cancelled = true; };
+  }, [live, accessToken, draftId, editingInvoice]);
+
   useEffect(() => {
     if (!live || !accessToken || !directInvoice) return;
     apiRequest<Array<{ id: string; number: string; customerName: string }>>(
@@ -1391,6 +1449,7 @@ export function QuoteEditor() {
           invoiceNumberReservationId: reservation?.id,
           team: invoiceTeam || null,
           isAdditional,
+          saleCommissionEligible: isAdditional && Boolean(customer.id) ? saleCommissionEligible : true,
           parentInvoiceId: isAdditional && parentInvoiceId ? parentInvoiceId : null,
           categories: directCategories,
           discountRate: discount,
@@ -1433,6 +1492,7 @@ export function QuoteEditor() {
           })),
         }),
       });
+      if (draftId) await apiRequest(`/invoice-drafts/${draftId}`, accessToken, { method: "DELETE" }).catch(() => {});
       run(() => created, `發票${created.number}已建立`);
       nav("/invoices");
     } catch (error) {
@@ -1443,6 +1503,51 @@ export function QuoteEditor() {
       setLiveSaving(false);
     }
   }
+  async function saveDirectDraft() {
+    if (!live || !accessToken || !directInvoice || editingInvoice) return;
+    setDraftSaving(true);
+    setDraftMessage("");
+    const data: DirectDraftData = {
+      customer,
+      lines,
+      discountMode,
+      discountValue,
+      invoiceDate,
+      liveSalesName,
+      liveSupervisorName,
+      invoiceTeam,
+      isAdditional,
+      saleCommissionEligible,
+      parentInvoiceId,
+      directCategories,
+      grantApplicationNumber,
+      grantApprovedAmount,
+      invoiceDiscount,
+      planChoice,
+      customPlan,
+      insuranceDeleted,
+    };
+    const title = customer.name.trim() || "未命名草稿";
+    try {
+      const saved = draftId
+        ? await apiRequest<{ id: string }>(`/invoice-drafts/${draftId}`, accessToken, {
+            method: "PUT",
+            body: JSON.stringify({ title, data }),
+          })
+        : await apiRequest<{ id: string }>("/invoice-drafts", accessToken, {
+            method: "POST",
+            body: JSON.stringify({ title, data }),
+          });
+      setDraftId(saved.id);
+      setSearchParams({ direct: "1", draft: saved.id }, { replace: true });
+      setDraftMessage("草稿已儲存");
+    } catch (error) {
+      setDraftMessage(error instanceof ApiError ? error.message : "未能儲存草稿。");
+    } finally {
+      setDraftSaving(false);
+    }
+  }
+
   async function exportExcel() {
     setExporting(true);
     try {
@@ -1896,6 +2001,22 @@ export function QuoteEditor() {
                     <input type="checkbox" checked={isAdditional} onChange={(event) => setIsAdditional(event.target.checked)} /> 後加單
                   </label>
                 </Field>
+                {!editingInvoice && directInvoice && (
+                  <Field label="Sale 佣金">
+                    <label className="checkbox-label">
+                      <input
+                        type="checkbox"
+                        checked={saleCommissionEligible}
+                        disabled={!isAdditional || !customer.id}
+                        onChange={(event) => setSaleCommissionEligible(event.target.checked)}
+                      />{" "}
+                      本單計入 Sale 佣金
+                    </label>
+                    <small className="field-help">
+                      Default ON。只有新單 + 後加單 + 現有客人可選擇；一經建立不可更改。
+                    </small>
+                  </Field>
+                )}
                 {isAdditional && (
                   <Field label="原單">
                     <select value={parentInvoiceId} onChange={(event) => setParentInvoiceId(event.target.value)}>
@@ -2597,6 +2718,12 @@ export function QuoteEditor() {
       </div>
       {wizard && !orderEdit && (
         <div className="quote-wizard-footer">
+          {directInvoice && !editingInvoice && (
+            <Button type="button" onClick={() => void saveDirectDraft()} disabled={draftSaving}>
+              {draftSaving ? "儲存中…" : "儲存草稿"}
+            </Button>
+          )}
+          {draftMessage && <span className="muted">{draftMessage}</span>}
           {(wizardStep === 2 || wizardStep === 3) && (
             <Button onClick={() => setWizardStep((wizardStep - 1) as 1 | 2)}>
               上一步

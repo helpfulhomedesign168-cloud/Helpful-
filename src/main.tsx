@@ -34,6 +34,7 @@ import { LiveSettings } from "./pages/LiveSettings";
 import { LiveSystemHealth } from "./pages/LiveSystemHealth";
 import { DirectInvoices } from "./pages/DirectInvoices";
 import { LiveInvoiceEdit } from "./pages/LiveInvoiceEdit";
+import { LiveInvoiceDrafts } from "./pages/LiveInvoiceDrafts";
 import { AccountingDashboard } from "./pages/AccountingDashboard";
 import { BusinessOrders } from "./pages/BusinessOrders";
 import { LiveCashflow } from "./pages/LiveCashflow";
@@ -278,6 +279,14 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
               element={
                 <Guard roles={["clerk", "finance_supervisor", "admin", "admin_staff"]}>
                   <LiveBlocked><Submissions /></LiveBlocked>
+                </Guard>
+              }
+            />
+            <Route
+              path="/invoice-drafts"
+              element={
+                <Guard roles={["invoice_clerk", "admin", "admin_staff"]}>
+                  <LiveInvoiceDrafts />
                 </Guard>
               }
             />
