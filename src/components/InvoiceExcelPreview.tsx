@@ -36,7 +36,7 @@ function InvoicePage({ data, lines, index, total }: { data: InvoiceDocumentData;
             <span className={data.categories.includes("grant-80k") ? "active" : ""}><b>{data.categories.includes("grant-80k") ? "✓" : ""}</b>8萬資助</span>
             <span className={data.categories.includes("self-pay") ? "active" : ""}><b>{data.categories.includes("self-pay") ? "✓" : ""}</b>自費</span>
           </div>
-          <h1 className="excel-invoice-title">工程 Invoice / INVOICE</h1>
+          <h1 className="excel-invoice-title">Invoice / INVOICE</h1>
           <div className="excel-customer">
             <div><span>客戶姓名</span><strong>{data.customer.name}</strong></div>
             <div><span>客戶電話</span><strong>{data.customer.phone}</strong></div>
@@ -71,8 +71,6 @@ function InvoicePage({ data, lines, index, total }: { data: InvoiceDocumentData;
       ) : (
         <div className="excel-continue"><span>備註：尚有工程項目，請參閱下一頁。</span><strong>續下頁</strong></div>
       )}
-      {first && !last && <div className="excel-first-footer"><div><div className="excel-bank"><strong>客戶入賬戶口：HELPFUL HOME DESIGN LIMITED</strong><span>中國銀行：012 866 2028 1718　轉數快(FPS)：130341225</span><span>匯豐銀行：004 521 363952 838　轉數快(FPS)：130739378</span></div><p className="excel-terms">此工程單經客戶確認簽署後正式生效，表示客戶同意清楚明白價單所有維修項目內容不能減少。如客戶要求取消工程，所付之訂金將不獲退還。如需更改工程日期，請於工程前兩星期通知，否則公司將有機會收取客人港幣 $1,500 行政費用。完成工程後客戶須於 7 日內付清餘數。</p><div className="excel-seal"><span>公司蓋印：</span><img src="/company-stamp.png" alt="公司印章" /></div></div></div>}
-      {!last && !first && <div className="excel-seal excel-seal-continuation"><span>公司蓋印：</span><img src="/company-stamp.png" alt="公司印章" /></div>}
     </article>
   );
 }

@@ -128,7 +128,7 @@ function addHeader(sheet: import("exceljs").Worksheet, invoice: InvoiceDetailDat
     sheet.getCell(5, from).value = `${invoice.categories.includes(key) ? "✓ " : ""}${label}`;
     style(sheet, 5, from, to, { size: 10, bold: invoice.categories.includes(key), align: "left" });
   }
-  const title = mergeRows(sheet, 6, 2, 6, 9, "工程 Invoice / INVOICE");
+  const title = mergeRows(sheet, 6, 2, 6, 9, "Invoice / INVOICE");
   style(sheet, 6, 2, 9, { size: 22, bold: true, align: "center", wrap: false });
   return number;
 }
@@ -284,24 +284,6 @@ export async function exportLiveInvoiceExcel(invoice: InvoiceDetailData) {
       style(sheet, endRow, 1, 7, { size: 8.5, color: MUTED });
       merge(sheet, endRow, 8, 9, "續下頁");
       style(sheet, endRow, 8, 9, { size: 10, bold: true, align: "center" });
-      if (isFirst) {
-        const bankRow = endRow + 1;
-        mergeRows(sheet, bankRow, 1, bankRow + 2, 7, "客戶入賬戶口：HELPFUL HOME DESIGN LIMITED\n中國銀行：012 866 2028 1718　轉數快(FPS)：130341225\n匯豐銀行：004 521 363952 838　轉數快(FPS)：130739378");
-        style(sheet, bankRow, 1, 7, { size: 10, valign: "top" });
-        for (let row = bankRow; row < bankRow + 3; row += 1) sheet.getRow(row).height = 18;
-        const termsRow = bankRow + 3;
-        mergeRows(sheet, termsRow, 1, termsRow + 1, 7, "此工程單經客戶確認簽署後正式生效，表示客戶同意清楚明白價單所有維修項目內容不能減少。如客戶要求取消工程，所付之訂金將不獲退還。如需更改工程日期，請於工程前兩星期通知，否則公司將有機會收取客人港幣 $1,500 行政費用。完成工程後客戶須於 7 日內付清餘數。");
-        style(sheet, termsRow, 1, 7, { size: 8.5, color: MUTED, valign: "top" });
-        sheet.getRow(termsRow).height = 28;
-        sheet.getRow(termsRow + 1).height = 28;
-        merge(sheet, termsRow + 2, 1, 7, "公司蓋印：");
-        style(sheet, termsRow + 2, 1, 7, { size: 11, wrap: false });
-        addStamp(sheet, stampId, termsRow + 2);
-      } else {
-        merge(sheet, endRow + 2, 1, 7, "公司蓋印：");
-        style(sheet, endRow + 2, 1, 7, { size: 11, wrap: false });
-        addStamp(sheet, stampId, endRow + 2);
-      }
     }
   });
 

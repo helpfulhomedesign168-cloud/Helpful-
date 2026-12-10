@@ -37587,6 +37587,15 @@ invoicesRoute.post(
 
 // server/routes/payments.ts
 import { createHash as createHash2 } from "node:crypto";
+
+// server/workOrderNumber.ts
+function workOrderNumberFromInvoice(invoiceNumber) {
+  const match2 = invoiceNumber.match(/^([A-Z])(\d{2})\d{2}(\d+)$/);
+  if (!match2) return null;
+  return `S${match2[1]}${match2[2]}${String(Number(match2[3])).padStart(2, "0")}`;
+}
+
+// server/routes/payments.ts
 var paymentSchema = external_exports.object({
   installment: external_exports.number().int().min(1).max(20),
   amountCents: external_exports.number().int().positive(),
@@ -37640,10 +37649,9 @@ async function applyValidPayment(tx, invoiceId, actorId, requestId) {
     ).limit(1);
     if (!version3) throw new Error("INVOICE_VERSION_NOT_FOUND");
     const now2 = /* @__PURE__ */ new Date();
-    const yy = String(now2.getFullYear()).slice(2);
-    const seq = await allocateNumber(tx, "work_order", yy, 5);
+    const workOrderNumber = workOrderNumberFromInvoice(invoice.number) ?? `D${String(now2.getFullYear()).slice(2)}${String(await allocateNumber(tx, "work_order", String(now2.getFullYear()).slice(2), 5))}`;
     const [createdOrder] = await tx.insert(workOrders).values({
-      number: `D${yy}${seq}`,
+      number: workOrderNumber,
       invoiceId,
       versionId: version3.id,
       status: "unassigned",
@@ -38228,9 +38236,6 @@ workOrdersRoute.patch(
       return c2.json(error65("VALIDATION_ERROR", "\u6C92\u6709\u53EF\u66F4\u65B0\u6B04\u4F4D\u3002"), 400);
     }
     const dateChanged = parsed.data.startDate !== void 0 && parsed.data.startDate !== order2.startDate || parsed.data.endDate !== void 0 && parsed.data.endDate !== order2.endDate;
-    if (dateChanged && !parsed.data.dateReason) {
-      return c2.json(error65("DATE_REASON_REQUIRED", "\u66F4\u6539\u5DE5\u7A0B\u65E5\u671F\u5FC5\u9808\u586B\u5BEB\u539F\u56E0\u3002"), 422);
-    }
     const updates = { ...parsed.data };
     delete updates.dateReason;
     if (dateChanged) {

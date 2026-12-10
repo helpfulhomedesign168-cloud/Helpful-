@@ -150,7 +150,7 @@ export function LiveWorkOrders({ mode }: { mode: "handoff" | "orders" }) {
 
   useEffect(() => {
     if (mode !== "orders" || !accessToken) return;
-    apiRequest<Staff[]>("/staff?roles=cs,cs_supervisor,admin", accessToken)
+    apiRequest<Staff[]>("/staff?roles=cs,cs_supervisor", accessToken)
       .then(setStaff)
       .catch(() => setStaff([]));
   }, [accessToken, mode]);
@@ -159,7 +159,7 @@ export function LiveWorkOrders({ mode }: { mode: "handoff" | "orders" }) {
     setAssigning(row);
     setCsOwnerId(row.csOwnerId ?? "");
     try {
-      const data = await apiRequest<Staff[]>("/staff?roles=cs,cs_supervisor,admin", accessToken);
+      const data = await apiRequest<Staff[]>("/staff?roles=cs,cs_supervisor", accessToken);
       setStaff(data);
       if (!row.csOwnerId && data[0]) setCsOwnerId(data[0].id);
     } catch {
@@ -341,7 +341,7 @@ export function LiveOrderDetailPage() {
     if (!accessToken) return;
     apiRequest<WorkOrderRow[]>("/work-orders?limit=100", accessToken).then(setRows).catch(() => setRows([]));
     if (["cs_supervisor", "admin", "admin_staff"].includes(user?.role ?? "")) {
-      apiRequest<Staff[]>("/staff?roles=cs,cs_supervisor,admin", accessToken).then(setStaff).catch(() => setStaff([]));
+      apiRequest<Staff[]>("/staff?roles=cs,cs_supervisor", accessToken).then(setStaff).catch(() => setStaff([]));
     }
   }, [accessToken, user?.role]);
   const filtered = rows
@@ -447,7 +447,6 @@ export function LiveWorkOrderDetail() {
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
   const [notes, setNotes] = useState("");
-  const [dateReason, setDateReason] = useState("");
   const [assignments, setAssignments] = useState<Assignment[]>([]);
   const [workerName, setWorkerName] = useState("");
   const [assignmentContractorId, setAssignmentContractorId] = useState("");
@@ -577,12 +576,10 @@ export function LiveWorkOrderDetail() {
           startDate: startDate || null,
           endDate: endDate || null,
           notes: notes || null,
-          dateReason: dateReason.trim() || undefined,
           status: order?.status === "assigned" ? "in_progress" : undefined,
         }),
       });
       setOrder(updated);
-      setDateReason("");
       setDateOpen(false);
       await load();
     } catch (e) {
@@ -891,7 +888,6 @@ export function LiveWorkOrderDetail() {
       {dateOpen && <Dialog title="修改預計工程日期" onClose={() => setDateOpen(false)}>
         <form onSubmit={save}>
           <div className="form-grid two"><Field label="預計開工" required><input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} required /></Field><Field label="預計完工" required><input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} required /></Field></div>
-          <Field label="修改原因" required><textarea value={dateReason} onChange={(e) => setDateReason(e.target.value)} required /></Field>
           <div className="dialog-actions"><Button type="button" onClick={() => setDateOpen(false)}>取消</Button><Button type="submit" variant="primary" disabled={saving}>儲存日期</Button></div>
         </form>
       </Dialog>}

@@ -288,7 +288,7 @@ export async function exportDirectInvoiceExcel(input: Input) {
   sheet.getRow(row).height = 100;
   row += 1;
   const footer = merge(row, 1, 5);
-  footer.value = "好幫手家居裝修設計有限公司                                          工程 Invoice · 待建立";
+  footer.value = "好幫手家居裝修設計有限公司                                          Invoice · 待建立";
   footer.font = { name: "Noto Sans TC", size: 8, color: { argb: "FF667085" } };
   footer.alignment = { horizontal: "left" };
   footer.border = { top: border.top };

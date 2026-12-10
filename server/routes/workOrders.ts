@@ -345,9 +345,6 @@ workOrdersRoute.patch(
     const dateChanged =
       (parsed.data.startDate !== undefined && parsed.data.startDate !== order.startDate) ||
       (parsed.data.endDate !== undefined && parsed.data.endDate !== order.endDate);
-    if (dateChanged && !parsed.data.dateReason) {
-      return c.json(error("DATE_REASON_REQUIRED", "更改工程日期必須填寫原因。"), 422);
-    }
     const updates: Record<string, unknown> = { ...parsed.data };
     delete updates.dateReason;
     if (dateChanged) {

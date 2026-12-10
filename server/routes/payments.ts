@@ -22,6 +22,7 @@ import { requireAuth } from "../auth";
 import { requireCapability } from "../guards";
 import { signedPaymentProof } from "../storage";
 import { workOrderReleaseCents, workOrderReleaseRate } from "../releaseThreshold";
+import { workOrderNumberFromInvoice } from "../workOrderNumber";
 
 const paymentSchema = z.object({
   installment: z.number().int().min(1).max(20),
@@ -111,12 +112,11 @@ async function applyValidPayment(
       .limit(1);
     if (!version) throw new Error("INVOICE_VERSION_NOT_FOUND");
     const now = new Date();
-    const yy = String(now.getFullYear()).slice(2);
-    const seq = await allocateNumber(tx, "work_order", yy, 5);
+    const workOrderNumber = workOrderNumberFromInvoice(invoice.number) ?? `D${String(now.getFullYear()).slice(2)}${String(await allocateNumber(tx, "work_order", String(now.getFullYear()).slice(2), 5))}`;
     const [createdOrder] = await tx
       .insert(workOrders)
       .values({
-        number: `D${yy}${seq}`,
+        number: workOrderNumber,
         invoiceId,
         versionId: version.id,
         status: "unassigned",
