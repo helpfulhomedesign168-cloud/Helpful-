@@ -118,6 +118,7 @@ export type InvoiceDetailData = InvoiceSummary & {
   };
   lines: {
     id: string;
+    serviceId?: string | null;
     name: string;
     position: string | null;
     quantity: string;

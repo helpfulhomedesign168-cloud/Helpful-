@@ -28,6 +28,7 @@ type WorkOrderRow = {
 };
 
 type Staff = { id: string; name: string; role: string };
+type ServiceOption = { id: string; code: string; name: string; category: string; unit: string; priceCents: number; metadata?: { details?: string; notes?: string } | null };
 
 type Assignment = {
   id: string;
@@ -486,6 +487,16 @@ export function LiveWorkOrderDetail() {
   const [extraSupplierId, setExtraSupplierId] = useState("");
   const [extraCategory, setExtraCategory] = useState("");
   const [supplierOptions, setSupplierOptions] = useState<Array<{ id: string; name: string }>>([]);
+  const [addLineOpen, setAddLineOpen] = useState(false);
+  const [services, setServices] = useState<ServiceOption[]>([]);
+  const [addLineServiceId, setAddLineServiceId] = useState("");
+  const [addLineSearch, setAddLineSearch] = useState("");
+  const [addLineName, setAddLineName] = useState("");
+  const [addLineQuantity, setAddLineQuantity] = useState("1");
+  const [addLineUnit, setAddLineUnit] = useState("項");
+  const [addLinePrice, setAddLinePrice] = useState("");
+  const [addLineSaving, setAddLineSaving] = useState(false);
+
 
   useEffect(() => {
     if (!accessToken) return;
@@ -775,7 +786,109 @@ export function LiveWorkOrderDetail() {
   }
 
   if (!order) return <p className="muted">正在讀取工程單…</p>;
+  const canAddInvoiceLine = ["admin", "admin_staff", "invoice_clerk"].includes(user?.role ?? "");
   const canEdit = ["cs", "cs_supervisor", "admin", "admin_staff"].includes(user?.role ?? "");
+
+  async function openAddLine() {
+    setAddLineOpen(true);
+    setAddLineServiceId("");
+    setAddLineSearch("");
+    setAddLineName("");
+    setAddLineQuantity("1");
+    setAddLineUnit("項");
+    setAddLinePrice("");
+    if (!services.length && accessToken) {
+      try { setServices(await apiRequest<ServiceOption[]>("/services", accessToken)); } catch { setServices([]); }
+    }
+  }
+
+  function chooseAddLineService(serviceId: string) {
+    setAddLineServiceId(serviceId);
+    const service = services.find((item) => item.id === serviceId);
+    if (service) {
+      setAddLineName(service.name);
+      setAddLineUnit(service.unit);
+      setAddLinePrice(service.priceCents ? String(service.priceCents / 100) : "");
+    }
+  }
+
+  async function addInvoiceLine(event: React.FormEvent) {
+    event.preventDefault();
+    if (!order || !accessToken) return;
+    const quantity = Number(addLineQuantity);
+    const unitPriceCents = Math.round((Number(addLinePrice) || 0) * 100);
+    if (!addLineName.trim() || !Number.isFinite(quantity) || quantity <= 0 || unitPriceCents < 0) {
+      setError("請填寫有效工程名稱、數量及單價。");
+      return;
+    }
+    setAddLineSaving(true);
+    setError("");
+    try {
+      const fresh = await apiRequest<WorkOrderDetailData>(`/work-orders/${id}`, accessToken);
+      const invoice = fresh.invoice;
+      const current = await apiRequest<import("../api/client").InvoiceDetailData>(`/invoices/${invoice.id}`, accessToken);
+      const existingLines = current.lines.map((line) => ({
+        serviceId: line.serviceId ?? undefined,
+        name: line.name,
+        position: line.position ?? undefined,
+        quantity: Number(line.quantity),
+        unit: line.unit,
+        unitPriceCents: line.unitPriceCents,
+        amountCents: line.amountCents,
+        ...(line.priceAdjustmentCents ? { manualAmountCents: line.amountCents } : {}),
+        ...(line.priceAdjustmentReason ? { manualAmountReason: line.priceAdjustmentReason } : {}),
+        showReasonOnInvoice: line.showReasonOnInvoice,
+        notes: line.notes ?? undefined,
+        autoCreateService: line.autoCreateService,
+      }));
+      const plan = current.paymentStatus?.installments.map((stage) => ({ label: stage.label, percentage: stage.percentage }));
+      await apiRequest(`/invoices/${invoice.id}/amendments`, accessToken, {
+        method: "POST",
+        body: JSON.stringify({
+          date: current.createdAt.slice(0, 10),
+          salesName: current.salesName ?? undefined,
+          supervisorName: current.supervisorName ?? undefined,
+          team: current.team ?? null,
+          isAdditional: current.isAdditional ?? false,
+          parentInvoiceId: current.parentInvoiceId ?? null,
+          categories: current.categories,
+          discountCents: current.discountCents ?? 0,
+          paymentPlan: plan,
+          expectedVersion: current.currentVersion,
+          discountRate: Number(current.discountRate ?? 1),
+          grant: current.categories.includes("grant-80k")
+            ? { applicationNumber: current.grantApplicationNumber ?? undefined, approvedAmountCents: current.grantApprovedAmountCents ?? undefined }
+            : undefined,
+          customer: {
+            name: current.customer.name,
+            phone: current.customer.phone,
+            whatsapp: current.customer.whatsapp ?? undefined,
+            address: current.customer.address ?? undefined,
+            district: current.customer.district ?? undefined,
+          },
+          lines: [
+            ...existingLines,
+            {
+              serviceId: addLineServiceId || undefined,
+              name: addLineName.trim(),
+              quantity,
+              unit: addLineUnit.trim() || "項",
+              unitPriceCents,
+              amountCents: Math.round(quantity * unitPriceCents),
+              autoCreateService: !addLineServiceId,
+            },
+          ],
+          reason: `工程部新增工程：${addLineName.trim()}`,
+        }),
+      });
+      setAddLineOpen(false);
+      await load();
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "未能新增工程項目。");
+    } finally {
+      setAddLineSaving(false);
+    }
+  }
   const assignedByLine = new Map(assignments.flatMap((assignment) => (assignment.lineIds ?? []).map((lineId) => [lineId, assignment] as const)));
   const totalCostCents = assignments.reduce((sum, assignment) => sum + assignment.feeCents - assignment.materialDeductionAmountCents, 0) + extraWorks.reduce((sum, work) => sum + work.priceCents, 0);
   const unassignedCount = order.lines.filter((line) => !assignedByLine.has(line.id)).length;
@@ -842,7 +955,7 @@ export function LiveWorkOrderDetail() {
         <div className="wo-customer-address"><span>工程地址</span><strong>{order.customer.address || order.customer.district || "—"}</strong></div>
       </div>
       <LiveWorkOrderCalendar order={order} assignments={assignments} extraWorks={extraWorks} resources={resourceOptions} />
-      <Section title="工程內容" action={canEdit && order.status !== "completed" ? <Button variant="primary" onClick={() => openExtra()}><Plus size={18} /> 額外工程</Button> : undefined}>
+      <Section title="工程內容" action={order.status !== "completed" ? <div className="section-actions">{canAddInvoiceLine && <Button onClick={() => void openAddLine()}><Plus size={18} /> 新增工程</Button>}{canEdit && <Button variant="primary" onClick={() => openExtra()}><Plus size={18} /> 額外工程</Button>}</div> : undefined}>
         <div className="table-scroll engineering-table-wrap">
           <table className="engineering-table">
             <thead><tr><th>工程項目</th><th>規格</th><th>執行師傅</th><th>師傅收費</th><th>工程時間</th><th>工程相片</th><th>操作</th></tr></thead>
@@ -885,6 +998,27 @@ export function LiveWorkOrderDetail() {
         )}
       </Section>
       <Button className="full-width completion-button" variant="primary" onClick={() => void complete()} disabled={saving || order.status === "completed"}><Check size={18} /> {order.status === "completed" ? "工程已完成" : "工程完成"}</Button>
+
+      {addLineOpen && <Dialog title="新增 Invoice 工程項目" onClose={() => setAddLineOpen(false)}>
+        <form onSubmit={addInvoiceLine}>
+          <Field label="搜尋工程／自訂名稱">
+            <input value={addLineSearch} onChange={(event) => setAddLineSearch(event.target.value)} placeholder="輸入關鍵字搜尋天書工程，或自行輸入名稱" />
+          </Field>
+          <Field label="天書項目（可選）">
+            <select value={addLineServiceId} onChange={(event) => chooseAddLineService(event.target.value)}>
+              <option value="">自訂工程（不使用天書）</option>
+              {services.filter((service) => `${service.name}${service.code}`.includes(addLineSearch)).map((service) => <option key={service.id} value={service.id}>{service.name}（{service.unit} · HK${(service.priceCents / 100).toFixed(2)}）</option>)}
+            </select>
+          </Field>
+          <Field label="工程名稱" required><input value={addLineName} onChange={(event) => setAddLineName(event.target.value)} required /></Field>
+          <div className="form-grid three">
+            <Field label="數量" required><input type="number" min="0.01" step="0.01" value={addLineQuantity} onChange={(event) => setAddLineQuantity(event.target.value)} required /></Field>
+            <Field label="單位" required><input value={addLineUnit} onChange={(event) => setAddLineUnit(event.target.value)} required /></Field>
+            <Field label="單價（HKD）" required><input type="number" min="0" step="0.01" value={addLinePrice} onChange={(event) => setAddLinePrice(event.target.value)} required /></Field>
+          </div>
+          <div className="dialog-actions"><Button type="button" onClick={() => setAddLineOpen(false)}>取消</Button><Button type="submit" variant="primary" disabled={addLineSaving}>{addLineSaving ? "新增中…" : "確認新增"}</Button></div>
+        </form>
+      </Dialog>}
 
       {dateOpen && <Dialog title="修改預計工程日期" onClose={() => setDateOpen(false)}>
         <form onSubmit={save}>
