@@ -213,10 +213,14 @@ workOrdersRoute.get(
       .where(conditions.length ? and(...conditions) : undefined)
       .orderBy(desc(workOrders.releasedAt))
       .limit(limit);
+    const withPercent = rows.map((row) => ({
+      ...row,
+      paidPercent: row.totalCents > 0 ? Math.round((row.validPaidCents / row.totalCents) * 100) : 0,
+    }));
     if (!hasCapability(user.role, "payment.read")) {
-      return c.json(rows.map((row) => ({ ...row, validPaidCents: 0 })));
+      return c.json(withPercent.map((row) => ({ ...row, validPaidCents: 0 })));
     }
-    return c.json(rows);
+    return c.json(withPercent);
   },
 );
 

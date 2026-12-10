@@ -20,6 +20,7 @@ type WorkOrderRow = {
   salesName: string | null;
   totalCents: number;
   validPaidCents: number;
+  paidPercent: number;
   categories: string[];
   customerName: string;
   phone: string;
@@ -209,7 +210,7 @@ export function LiveWorkOrders({ mode }: { mode: "handoff" | "orders" }) {
         </div>
         <div className="orders-workspace">
           <aside className="order-rail"><div className="order-rail-head"><h2>工程單</h2></div><div className="order-rail-list">
-            {filteredOrders.length === 0 ? <p className="section-empty">此月份沒有工程單。</p> : filteredOrders.map((order) => <div key={order.id} role="link" tabIndex={0} className="order-rail-row" onClick={() => openOrder(order.id)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") openOrder(order.id); }}><span className="order-rail-row-top"><strong>{order.number}</strong><span className="order-rail-dots">{order.categories.map((category) => <i key={category} className={`order-rail-dot ${category}`} title={category === "grant-80k" ? "8萬" : category === "group-buy" ? "團購" : "自費"} />)}</span></span><small>INV-{order.invoiceNumber || "—"}</small><small>{order.customerName} · {order.csOwnerName || "未安排"}</small></div>)}
+            {filteredOrders.length === 0 ? <p className="section-empty">此月份沒有工程單。</p> : filteredOrders.map((order) => <div key={order.id} role="link" tabIndex={0} className="order-rail-row" onClick={() => openOrder(order.id)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") openOrder(order.id); }}><span className="order-rail-row-top"><strong>{order.number}</strong><span className="order-rail-dots">{order.categories.map((category) => <i key={category} className={`order-rail-dot ${category}`} title={category === "grant-80k" ? "8萬" : category === "group-buy" ? "團購" : "自費"} />)}</span></span><small>INV-{order.invoiceNumber || "—"}</small><small>已收 {order.paidPercent}% 訂金</small></div>)}
           </div></aside>
           <div className="workorder-main"><div className="list-panel"><Empty title="請選擇工程單" description="從左邊列表選擇工程。" /></div></div>
         </div>

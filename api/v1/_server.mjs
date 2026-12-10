@@ -38120,10 +38120,14 @@ workOrdersRoute.get(
       phone: customers.phone,
       district: customers.district
     }).from(workOrders).innerJoin(invoices, eq(workOrders.invoiceId, invoices.id)).innerJoin(customers, eq(invoices.customerId, customers.id)).leftJoin(users, eq(workOrders.csOwnerId, users.id)).where(conditions.length ? and(...conditions) : void 0).orderBy(desc(workOrders.releasedAt)).limit(limit3);
+    const withPercent = rows.map((row) => ({
+      ...row,
+      paidPercent: row.totalCents > 0 ? Math.round(row.validPaidCents / row.totalCents * 100) : 0
+    }));
     if (!hasCapability(user.role, "payment.read")) {
-      return c2.json(rows.map((row) => ({ ...row, validPaidCents: 0 })));
+      return c2.json(withPercent.map((row) => ({ ...row, validPaidCents: 0 })));
     }
-    return c2.json(rows);
+    return c2.json(withPercent);
   }
 );
 workOrdersRoute.get(
