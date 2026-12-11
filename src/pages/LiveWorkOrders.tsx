@@ -462,7 +462,9 @@ export function LiveWorkOrderDetail() {
   const [assignmentTime, setAssignmentTime] = useState("");
   const [assignmentLineIds, setAssignmentLineIds] = useState<string[]>([]);
   const [materialItem, setMaterialItem] = useState("");
+  const [materialCustom, setMaterialCustom] = useState("");
   const [materialAmount, setMaterialAmount] = useState("");
+  const [assignmentNotes, setAssignmentNotes] = useState("");
   const [fee, setFee] = useState("");
   const [assignmentFeeMode, setAssignmentFeeMode] = useState<"project60" | "daily" | "fixed" | "custom">("project60");
   const [projectCommissionEnabled, setProjectCommissionEnabled] = useState(false);
@@ -615,7 +617,7 @@ export function LiveWorkOrderDetail() {
       await apiRequest(`/work-orders/${id}/assignments`, accessToken, {
         method: "POST",
         body: JSON.stringify({
-          contractorId: assignmentContractorId || undefined,
+          contractorId: assignmentContractorId && assignmentContractorId !== "__free__" ? assignmentContractorId : undefined,
           workerName: workerName.trim(),
           trade: trade.trim() || undefined,
           startDate: assignmentStart || undefined,
@@ -626,8 +628,9 @@ export function LiveWorkOrderDetail() {
           feeMode: assignmentFeeMode,
           projectCommissionEnabled,
           projectCommissionCents: projectCommissionEnabled ? Math.round((Number(projectCommissionAmount) || 0) * 100) : 0,
-          materialDeductionItem: materialItem || undefined,
+          materialDeductionItem: materialItem === "新增項目" ? (materialCustom.trim() || "新增項目") : (materialItem || undefined),
           materialDeductionAmountCents: Math.round((Number(materialAmount) || 0) * 100),
+          notes: assignmentNotes.trim() || undefined,
         }),
       });
       setWorkerName("");
@@ -939,7 +942,7 @@ export function LiveWorkOrderDetail() {
 
   function openAssignment(lineId = "", assignment?: Assignment) {
     setEditingAssignmentId(assignment?.id ?? "");
-    setAssignmentContractorId(assignment?.contractorId ?? "");
+    setAssignmentContractorId(assignment?.contractorId ?? (assignment ? "__free__" : ""));
     setWorkerName(assignment?.workerName ?? "");
     setTrade(assignment?.trade ?? "");
     setAssignmentStart(assignment?.startDate ?? startDate ?? "");
@@ -947,7 +950,9 @@ export function LiveWorkOrderDetail() {
     setAssignmentTime(assignment?.time ?? "");
     setAssignmentLineIds(assignment?.lineIds ?? (lineId ? [lineId] : []));
     setMaterialItem(assignment?.materialDeductionItem ?? "");
+    setMaterialCustom("");
     setMaterialAmount(assignment?.materialDeductionAmountCents ? String(assignment.materialDeductionAmountCents / 100) : "");
+    setAssignmentNotes(assignment?.notes ?? "");
     setFee(assignment ? String(assignment.feeCents / 100) : "");
     setAssignmentFeeMode(assignment?.feeMode ?? "project60");
     setProjectCommissionEnabled(assignment?.projectCommissionEnabled ?? false);
@@ -1084,18 +1089,20 @@ export function LiveWorkOrderDetail() {
           <div className="form-grid two">
             <Field label="執行師傅" required>
               <select value={assignmentContractorId} onChange={(event) => {
-                const selected = resourceOptions.find((item) => item.id === event.target.value);
-                setAssignmentContractorId(event.target.value);
+                const value = event.target.value;
+                const selected = resourceOptions.find((item) => item.id === value);
+                setAssignmentContractorId(value);
                 if (selected) setWorkerName(selected.name);
-                if (!event.target.value) setWorkerName("");
+                if (value === "__free__") setWorkerName("");
               }}>
-                <option value="">自由輸入</option>
+                <option value="">選擇判頭或公司師傅</option>
+                <option value="__free__">自由輸入</option>
                 {resourceOptions.map((resource) => <option key={resource.id} value={resource.id}>{resource.name}（{resource.specialty || "師傅"}）</option>)}
               </select>
             </Field>
             <Field label="開工日期" required><input type="date" required value={assignmentStart} onChange={(event) => setAssignmentStart(event.target.value)} /></Field>
           </div>
-          {!assignmentContractorId && <Field label="師傅名稱" required><input value={workerName} onChange={(event) => setWorkerName(event.target.value)} placeholder="輸入師傅名稱" required /></Field>}
+          {assignmentContractorId === "__free__" && <Field label="師傅名稱" required><input value={workerName} onChange={(event) => setWorkerName(event.target.value)} placeholder="輸入師傅名稱" required /></Field>}
           <div className="form-grid two">
             <Field label="完工日期" required><input type="date" required min={assignmentStart} value={assignmentEnd} onChange={(event) => setAssignmentEnd(event.target.value)} /></Field>
             <Field label="時段"><select value={assignmentTime} onChange={(event) => setAssignmentTime(event.target.value)}><option value="">未定</option><option>上午</option><option>下午</option><option>全天</option></select></Field>
@@ -1113,7 +1120,9 @@ export function LiveWorkOrderDetail() {
             <Field label="扣減材料"><select value={materialItem} onChange={(event) => setMaterialItem(event.target.value)}><option value="">沒有</option>{["瓷磚", "浴屏", "馬桶", "龍頭", "吸咀", "隔器", "制面", "新增項目"].map((item) => <option key={item} value={item}>{item}</option>)}</select></Field>
             <Field label="扣減材料金額"><input type="number" min="0" value={materialAmount} onChange={(event) => setMaterialAmount(event.target.value)} placeholder="0" /></Field>
           </div>
+          {materialItem === "新增項目" && <Field label="新增材料名稱" required><input value={materialCustom} onChange={(event) => setMaterialCustom(event.target.value)} placeholder="例如：特色玻璃" /></Field>}
           <Field label="施工項目"><select multiple value={assignmentLineIds} onChange={(event) => setAssignmentLineIds(Array.from(event.target.selectedOptions).map((option) => option.value))}>{order.lines.map((line) => <option key={line.id} value={line.id}>{line.name}</option>)}</select></Field>
+          <Field label="安排備註"><input value={assignmentNotes} onChange={(event) => setAssignmentNotes(event.target.value)} placeholder="檔期或現場注意事項" /></Field>
           <div className="dialog-actions"><Button type="button" onClick={() => setAssignmentOpen(false)}>取消</Button><Button type="submit" variant="primary" disabled={assignmentSaving}>{assignmentSaving ? "儲存中…" : "儲存安排"}</Button></div>
         </form>
       </Dialog>}
