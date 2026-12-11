@@ -12703,6 +12703,19 @@ textarea::placeholder {
   white-space: nowrap;
 }
 
+.contractor-main-work-chips {
+  display: flex;
+  flex-wrap: wrap;
+  width: 100%;
+  max-width: 100%;
+  overflow: visible;
+  white-space: normal;
+}
+.contractor-main-work-chips > button {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
 /* Live invoice edit: consistent sectioned form layout */
 .live-invoice-edit {
   padding: 0;
