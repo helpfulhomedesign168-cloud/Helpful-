@@ -135,6 +135,7 @@ type DirectDraftData = {
   grantApplicationNumber: string;
   grantApprovedAmount: string;
   invoiceDiscount: string;
+  invoiceNote: string;
   planChoice: PaymentPlanChoice;
   customPlan: Array<{ label: string; amount: string }>;
   insuranceDeleted: boolean;
@@ -901,6 +902,7 @@ export function QuoteEditor() {
         : ["self-pay"],
   );
   const [invoiceDiscount, setInvoiceDiscount] = useState("");
+  const [invoiceNote, setInvoiceNote] = useState("");
   const [planChoice, setPlanChoice] = useState<PaymentPlanChoice>("custom");
   const [customPlan, setCustomPlan] = useState<Array<{ label: string; amount: string }>>([
     { label: "第一期訂金", amount: "" },
@@ -998,6 +1000,7 @@ export function QuoteEditor() {
         if (data.grantApplicationNumber !== undefined) setGrantApplicationNumber(data.grantApplicationNumber);
         if (data.grantApprovedAmount !== undefined) setGrantApprovedAmount(data.grantApprovedAmount);
         if (data.invoiceDiscount !== undefined) setInvoiceDiscount(data.invoiceDiscount);
+        if (data.invoiceNote !== undefined) setInvoiceNote(data.invoiceNote);
         if (data.planChoice) setPlanChoice(data.planChoice);
         if (Array.isArray(data.customPlan)) setCustomPlan(data.customPlan);
         if (typeof data.insuranceDeleted === "boolean") setInsuranceDeleted(data.insuranceDeleted);
@@ -1211,6 +1214,7 @@ export function QuoteEditor() {
     subtotalCents: lineTotalCents,
     totalCents: effectiveTotalCents,
     adjustmentCents: effectiveTotalCents - lineTotalCents,
+    notes: invoiceNote.trim() || null,
     plan: directPaymentPlan.map((stage) => ({
       label: `第${stage.installment}期${stage.label ? ` · ${stage.label}` : ""}`,
       percentage: stage.percentage,
@@ -1454,6 +1458,7 @@ export function QuoteEditor() {
           categories: directCategories,
           discountRate: discount,
           discountCents: invoiceDiscountCents,
+          notes: invoiceNote.trim() || undefined,
           paymentPlan: directPaymentPlan.map((stage) => ({
             label: stage.label,
             amountCents: Math.round(stage.amount * 100),
@@ -1523,6 +1528,7 @@ export function QuoteEditor() {
       grantApplicationNumber,
       grantApprovedAmount,
       invoiceDiscount,
+      invoiceNote,
       planChoice,
       customPlan,
       insuranceDeleted,
@@ -2535,7 +2541,12 @@ export function QuoteEditor() {
                       </Field>
                     </div>
                   )}
-                  {live && <Field label="總價折扣（HKD，選填）"><input aria-label="總價折扣" type="number" min="0" step="0.01" value={invoiceDiscount} onChange={(event) => setInvoiceDiscount(event.target.value)} placeholder="0.00" /><small className="field-help">在工程總額上加扣，print 會顯示總折扣金額，不顯示原因。</small></Field>}
+                  {live && (
+                    <>
+                      <Field label="總價折扣（HKD，選填）"><input aria-label="總價折扣" type="number" min="0" step="0.01" value={invoiceDiscount} onChange={(event) => setInvoiceDiscount(event.target.value)} placeholder="0.00" /><small className="field-help">在工程總額上加扣，print 會顯示總折扣金額，不顯示原因。</small></Field>
+                      <Field label="備註（選填）"><textarea aria-label="發票備註" rows={2} maxLength={1000} value={invoiceNote} onChange={(event) => setInvoiceNote(event.target.value)} placeholder="輸入會顯示在 Invoice 的備註" /></Field>
+                    </>
+                  )}
                   {live && <Field label="付款計劃" required>
                     <select value={planChoice} onChange={(event) => setPlanChoice(event.target.value as PaymentPlanChoice)}>
                       {(Object.keys(PAYMENT_PLAN_NAMES) as PaymentPlanChoice[]).map((choice) => (

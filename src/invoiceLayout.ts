@@ -78,6 +78,7 @@ export type InvoiceDocumentData = {
   totalCents: number;
   adjustmentCents: number;
   plan: InvoicePlanRow[];
+  notes?: string | null;
 };
 
 export function invoiceDocumentFromLive(invoice: InvoiceDetailData): InvoiceDocumentData {
@@ -103,5 +104,6 @@ export function invoiceDocumentFromLive(invoice: InvoiceDetailData): InvoiceDocu
     totalCents: amounts.totalCents,
     adjustmentCents: amounts.adjustmentCents,
     plan: amounts.plan,
+    notes: invoice.notes,
   };
 }

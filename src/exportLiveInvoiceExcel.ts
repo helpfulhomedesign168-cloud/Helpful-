@@ -277,7 +277,13 @@ export async function exportLiveInvoiceExcel(invoice: InvoiceDetailData) {
     const endRow = addItems(sheet, invoice, lines, startRow);
 
     if (isLast) {
-      const summaryRow = Math.max(isFirst ? 16 : 9, endRow + 1);
+      const noteRow = endRow + 1;
+      if (invoice.notes?.trim()) {
+        mergeRows(sheet, noteRow, 1, noteRow, 9, `備註：${invoice.notes.trim()}`);
+        style(sheet, noteRow, 1, 9, { size: 9, color: MUTED, wrap: true });
+        sheet.getRow(noteRow).height = 28;
+      }
+      const summaryRow = Math.max(isFirst ? 16 : 9, noteRow + (invoice.notes?.trim() ? 1 : 0));
       addSummary(sheet, invoice, summaryRow, true, stampId);
     } else {
       merge(sheet, endRow, 1, 7, "備註：尚有工程項目，請參閱下一頁。");

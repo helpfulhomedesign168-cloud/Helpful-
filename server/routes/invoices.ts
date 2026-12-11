@@ -73,6 +73,7 @@ const createSchema = z.object({
   supervisorName: z.string().trim().max(120).optional(),
   discountRate: z.number().min(0).max(1).optional(),
   discountCents: z.number().int().nonnegative().optional(),
+  notes: z.string().trim().max(1000).optional(),
   handwrittenTotalCents: z.number().int().positive().optional(),
   paymentPlan: z.array(paymentPlanRowSchema).min(1).max(10).optional(),
   team: z.enum(["A", "B", "C"]).nullable().optional(),
@@ -349,6 +350,7 @@ async function invoiceDetail(id: string) {
       grantApplicationNumber: invoices.grantApplicationNumber,
       grantApprovedAmountCents: invoices.grantApprovedAmountCents,
       totalCents: invoices.totalCents,
+      notes: invoices.notes,
       handwrittenTotalCents: invoices.handwrittenTotalCents,
       handwrittenProofFileId: invoices.handwrittenProofFileId,
       priceAdjustmentCents: invoices.priceAdjustmentCents,
@@ -873,6 +875,7 @@ invoicesRoute.post(
             ? input.grant?.approvedAmountCents
             : null,
           totalCents,
+          notes: input.notes !== undefined ? input.notes : current.notes,
           handwrittenTotalCents: input.handwrittenTotalCents ?? current.handwrittenTotalCents,
           priceAdjustmentCents: adjustment.cents,
           priceAdjustmentReason: adjustment.reason,
@@ -902,6 +905,7 @@ invoicesRoute.post(
                 ? input.parentInvoiceId
                 : current.parentInvoiceId,
             categories: input.categories,
+            notes: input.notes ?? current.notes ?? null,
             grant: input.grant ?? null,
             customer: input.customer,
           },
@@ -1209,6 +1213,7 @@ invoicesRoute.post(
             ? input.grant?.approvedAmountCents
             : null,
           totalCents,
+          notes: input.notes ?? null,
           handwrittenTotalCents: input.handwrittenTotalCents ?? null,
           priceAdjustmentCents: adjustment.cents,
           priceAdjustmentReason: adjustment.reason,

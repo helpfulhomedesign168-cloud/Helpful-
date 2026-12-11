@@ -162,6 +162,7 @@ export const invoices = pgTable("invoices", {
   grantApplicationNumber: text("grant_application_number"),
   grantApprovedAmountCents: integer("grant_approved_amount_cents"),
   totalCents: integer("total_cents").notNull(),
+  notes: text("notes"),
   priceAdjustmentCents: integer("price_adjustment_cents").default(0).notNull(),
   priceAdjustmentReason: text("price_adjustment_reason"),
   priceAdjustedBy: uuid("price_adjusted_by").references(() => users.id),

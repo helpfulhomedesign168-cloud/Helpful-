@@ -53,6 +53,7 @@ export function LiveInvoiceEdit() {
   const [services, setServices] = useState<ServiceOption[]>([]);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [invoiceDiscount, setInvoiceDiscount] = useState("");
+  const [invoiceNote, setInvoiceNote] = useState("");
   const [freeForm, setFreeForm] = useState({ name: "", quantity: "1", unit: "項", price: "", notes: "" });
   const [serviceSearch, setServiceSearch] = useState("");
   const [serviceCategory, setServiceCategory] = useState("全部");
@@ -86,6 +87,7 @@ export function LiveInvoiceEdit() {
         if (cancelled) return;
         setInvoice(data);
         setInvoiceDiscount(data.discountCents ? String(data.discountCents / 100) : "");
+        setInvoiceNote(data.notes ?? "");
         setSalesName(data.salesName ?? "");
         setSupervisorName(data.supervisorName ?? "");
         setTeam((data.team as "" | "A" | "B" | "C") ?? "");
@@ -242,6 +244,7 @@ export function LiveInvoiceEdit() {
             parentInvoiceId: invoice.parentInvoiceId ?? null,
             categories,
             discountCents: invoiceDiscountCents,
+            notes: invoiceNote.trim() || undefined,
             paymentPlan: planPayload,
             expectedVersion: invoice.currentVersion,
             discountRate: Number(invoice.discountRate ?? 1),
@@ -337,6 +340,7 @@ export function LiveInvoiceEdit() {
         </section>
         <section className="live-edit-section">
           <Field label="總價折扣（HKD，選填）"><input type="number" min="0" step="0.01" value={invoiceDiscount} onChange={(e) => setInvoiceDiscount(e.target.value)} placeholder="0.00" /><small className="field-help">在工程總額上加扣，print 會顯示總折扣金額，不顯示原因。</small></Field>
+          <Field label="備註（選填）"><textarea rows={2} maxLength={1000} value={invoiceNote} onChange={(e) => setInvoiceNote(e.target.value)} placeholder="輸入會顯示在 Invoice 的備註" /></Field>
           <div className="live-edit-section-head"><div><h2>客戶資料</h2><p>客戶聯絡及工程地址。</p></div></div>
           <div className="form-grid two">
             <Field label="客戶姓名" required><input value={customer.name} onChange={(e) => setCustomer({ ...customer, name: e.target.value })} required /></Field>

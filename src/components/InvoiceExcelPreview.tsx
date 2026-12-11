@@ -53,6 +53,8 @@ function InvoicePage({ data, lines, index, total }: { data: InvoiceDocumentData;
         </table>
       )}
 
+      {last && data.notes?.trim() && <p className="excel-invoice-notes"><strong>備註：</strong>{data.notes}</p>}
+
       {last ? (
         <div className="excel-bottom">
           <div className="excel-bottom-left">

@@ -109,6 +109,7 @@ export type InvoiceDetailData = InvoiceSummary & {
   isAdditional?: boolean;
   parentInvoiceId?: string | null;
   parentInvoiceNumber?: string | null;
+  notes?: string | null;
   customer: {
     id: string;
     name: string;
