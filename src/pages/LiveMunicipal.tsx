@@ -33,6 +33,7 @@ type MunicipalDetail = Omit<MunicipalRow, "invoiceId" | "invoiceNumber" | "princ
     categories: string[];
     totalCents: number;
     validPaidCents: number;
+    notes: string | null;
     grantApplicationNumber: string | null;
     grantApprovedAmountCents: number | null;
   };
@@ -101,6 +102,7 @@ export function LiveMunicipalOrderDetail() {
   const [saving, setSaving] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [notice, setNotice] = useState("");
+  const [invoiceNote, setInvoiceNote] = useState("");
   const canEdit = ["invoice_clerk", "admin", "admin_staff"].includes(user?.role ?? "");
 
   useEffect(() => {
@@ -108,6 +110,7 @@ export function LiveMunicipalOrderDetail() {
       .then((data) => {
         setOrder(data);
         setLines(data.lines);
+        setInvoiceNote(data.invoice.notes ?? "");
       })
       .catch((e) => setError(e instanceof ApiError ? e.message : "未能讀取市建單。"));
   }, [accessToken, id]);
@@ -131,6 +134,7 @@ export function LiveMunicipalOrderDetail() {
       await apiRequest(`/municipal-orders/${id}`, accessToken, {
         method: "PATCH",
         body: JSON.stringify({
+          notes: invoiceNote.trim() || null,
           lines: lines.map((line) => ({
             sourceLineId: line.sourceLineId || undefined,
             name: line.name,
@@ -180,6 +184,7 @@ export function LiveMunicipalOrderDetail() {
               await exportLiveInvoiceExcel(invoice, {
                 title: "Quotation",
                 showCategories: false,
+                showPaymentPlan: false,
                 number: order.number,
                 filenamePrefix: "好幫手_報價單",
               });
@@ -200,6 +205,7 @@ export function LiveMunicipalOrderDetail() {
             <Field label="批核金額"><input value={order.invoice.grantApprovedAmountCents ? money(order.invoice.grantApprovedAmountCents / 100) : "—"} readOnly /></Field>
             <Field label="Invoice 總額"><input value={money(order.invoice.totalCents / 100)} readOnly /></Field>
           </div>
+          <Field label="備註（選填）"><textarea rows={2} maxLength={1000} value={invoiceNote} readOnly={!canEdit} onChange={(event) => setInvoiceNote(event.target.value)} placeholder="輸入會顯示在 Invoice 的備註" /></Field>
         </section>
 
         <section className="live-edit-section">

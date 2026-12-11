@@ -5,7 +5,7 @@ function money(value: number) {
   return new Intl.NumberFormat("zh-HK", { style: "currency", currency: "HKD", minimumFractionDigits: 2 }).format(value);
 }
 
-function InvoicePage({ data, lines, index, total, title, showCategories }: { data: InvoiceDocumentData; lines: InvoiceDocumentLine[]; index: number; total: number; title: string; showCategories: boolean }) {
+function InvoicePage({ data, lines, index, total, title, showCategories, showPaymentPlan }: { data: InvoiceDocumentData; lines: InvoiceDocumentLine[]; index: number; total: number; title: string; showCategories: boolean; showPaymentPlan: boolean }) {
   const first = index === 0;
   const last = index === total - 1;
   const startNumber = first ? 1 : 8 + (index - 1) * 10;
@@ -69,7 +69,7 @@ function InvoicePage({ data, lines, index, total, title, showCategories }: { dat
             <div><span>工程小計</span><strong>{money(data.subtotalCents / 100)}</strong></div>
             <div><span>折扣／調整</span><strong>{money(data.adjustmentCents / 100)}</strong></div>
             <div className="total"><span>成交總額</span><strong>{money(data.totalCents / 100)}</strong></div>
-            {paymentRows.map(([label, value]) => <div key={label}><span>{label}</span><strong>{money(value / 100)}</strong></div>)}
+            {showPaymentPlan && paymentRows.map(([label, value]) => <div key={label}><span>{label}</span><strong>{money(value / 100)}</strong></div>)}
           </div>
         </div>
       ) : (
@@ -79,7 +79,7 @@ function InvoicePage({ data, lines, index, total, title, showCategories }: { dat
   );
 }
 
-export function InvoiceExcelPreview({ data, title = "Invoice", showCategories = true }: { data: InvoiceDocumentData; title?: string; showCategories?: boolean }) {
+export function InvoiceExcelPreview({ data, title = "Invoice", showCategories = true, showPaymentPlan = true }: { data: InvoiceDocumentData; title?: string; showCategories?: boolean; showPaymentPlan?: boolean }) {
   const pages = splitInvoicePages(data.lines);
-  return <>{pages.map((lines, index) => <InvoicePage key={index} data={data} lines={lines} index={index} total={pages.length} title={title} showCategories={showCategories} />)}</>;
+  return <>{pages.map((lines, index) => <InvoicePage key={index} data={data} lines={lines} index={index} total={pages.length} title={title} showCategories={showCategories} showPaymentPlan={showPaymentPlan} />)}</>;
 }

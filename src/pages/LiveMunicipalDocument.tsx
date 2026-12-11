@@ -52,6 +52,7 @@ export function LiveMunicipalDocument() {
               await exportLiveInvoiceExcel(invoice, {
                 title: "Quotation",
                 showCategories: false,
+                showPaymentPlan: false,
                 number: order.number,
                 filenamePrefix: "好幫手_報價單",
               });
@@ -68,6 +69,7 @@ export function LiveMunicipalDocument() {
         data={{ ...invoiceDocumentFromLive(invoice), number: order.number }}
         title="Quotation"
         showCategories={false}
+        showPaymentPlan={false}
       />
     </div>
   );

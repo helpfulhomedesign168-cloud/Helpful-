@@ -18,6 +18,7 @@ import { requireCapability } from "../guards";
 import { hasCapability } from "../permissions";
 
 const updateSchema = z.object({
+  notes: z.string().trim().max(1000).nullable().optional(),
   lines: z
     .array(
       z.object({
@@ -93,6 +94,7 @@ municipalRoute.get(
           categories: invoices.categories,
           totalCents: invoices.totalCents,
           validPaidCents: invoices.validPaidCents,
+          notes: invoices.notes,
           grantApplicationNumber: invoices.grantApplicationNumber,
           grantApprovedAmountCents: invoices.grantApprovedAmountCents,
           currentVersion: invoices.currentVersion,
@@ -266,6 +268,12 @@ municipalRoute.patch(
           productStyleText: line.productStyleText,
         })),
       );
+      if (parsed.data.notes !== undefined) {
+        await tx
+          .update(invoices)
+          .set({ notes: parsed.data.notes, updatedAt: new Date() })
+          .where(eq(invoices.id, order.invoiceId));
+      }
       await tx
         .update(municipalOrders)
         .set({ updatedAt: new Date() })

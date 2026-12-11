@@ -39101,6 +39101,7 @@ photosRoute.delete(
 
 // server/routes/municipal.ts
 var updateSchema3 = external_exports.object({
+  notes: external_exports.string().trim().max(1e3).nullable().optional(),
   lines: external_exports.array(
     external_exports.object({
       sourceLineId: external_exports.string().uuid().nullable().optional(),
@@ -39163,6 +39164,7 @@ municipalRoute.get(
         categories: invoices.categories,
         totalCents: invoices.totalCents,
         validPaidCents: invoices.validPaidCents,
+        notes: invoices.notes,
         grantApplicationNumber: invoices.grantApplicationNumber,
         grantApprovedAmountCents: invoices.grantApprovedAmountCents,
         currentVersion: invoices.currentVersion
@@ -39282,6 +39284,9 @@ municipalRoute.patch(
           productStyleText: line2.productStyleText
         }))
       );
+      if (parsed.data.notes !== void 0) {
+        await tx.update(invoices).set({ notes: parsed.data.notes, updatedAt: /* @__PURE__ */ new Date() }).where(eq(invoices.id, order2.invoiceId));
+      }
       await tx.update(municipalOrders).set({ updatedAt: /* @__PURE__ */ new Date() }).where(eq(municipalOrders.id, order2.id));
       await tx.insert(auditLogs).values({
         actorId: c2.get("user").id,

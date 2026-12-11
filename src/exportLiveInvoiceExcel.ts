@@ -186,6 +186,7 @@ function addSummary(
   summaryRow: number,
   includeBankTerms: boolean,
   stampId: number | null,
+  showPaymentPlan = true,
 ) {
   const amounts = invoiceAmounts(invoice);
   merge(sheet, summaryRow, 1, 7, "備註：工程項目以現場實際情況及雙方確認圖紙為準。");
@@ -211,14 +212,16 @@ function addSummary(
   const first = amounts.plan[0];
   const payStart = summaryRow + 4;
   const payRows: Array<[string, number]> = [];
-  payRows.push([`來訂（${first.percentage}%）`, first.amountCents / 100]);
-  if (amounts.plan.length === 2) {
-    payRows.push([`餘數（${amounts.plan[1].percentage}%）`, amounts.balanceCents / 100]);
-  } else {
-    for (let index = 1; index < amounts.plan.length; index += 1) {
-      const item = amounts.plan[index];
-      const last = index === amounts.plan.length - 1;
-      payRows.push([last ? `餘數（${item.percentage}%）` : `第${index + 1}期 ${item.percentage}%`, (last ? amounts.balanceCents : item.amountCents) / 100]);
+  if (showPaymentPlan) {
+    payRows.push([`來訂（${first.percentage}%）`, first.amountCents / 100]);
+    if (amounts.plan.length === 2) {
+      payRows.push([`餘數（${amounts.plan[1].percentage}%）`, amounts.balanceCents / 100]);
+    } else {
+      for (let index = 1; index < amounts.plan.length; index += 1) {
+        const item = amounts.plan[index];
+        const last = index === amounts.plan.length - 1;
+        payRows.push([last ? `餘數（${item.percentage}%）` : `第${index + 1}期 ${item.percentage}%`, (last ? amounts.balanceCents : item.amountCents) / 100]);
+      }
     }
   }
   payRows.forEach(([label, value], index) => {
@@ -255,7 +258,7 @@ function addStamp(sheet: import("exceljs").Worksheet, stampId: number | null, ro
   sheet.addImage(stampId, { tl: { col: 7, row }, ext: { width: 100, height: 98 } });
 }
 
-export async function exportLiveInvoiceExcel(invoice: InvoiceDetailData, options?: { title?: string; showCategories?: boolean; number?: string; filenamePrefix?: string }) {
+export async function exportLiveInvoiceExcel(invoice: InvoiceDetailData, options?: { title?: string; showCategories?: boolean; showPaymentPlan?: boolean; number?: string; filenamePrefix?: string }) {
   const ExcelJS = (await import("exceljs")).default;
   const workbook = new ExcelJS.Workbook();
   workbook.creator = "好幫手家居裝修設計有限公司";
@@ -286,7 +289,7 @@ export async function exportLiveInvoiceExcel(invoice: InvoiceDetailData, options
         sheet.getRow(noteRow).height = 28;
       }
       const summaryRow = Math.max(isFirst ? 16 : 9, noteRow + (invoice.notes?.trim() ? 1 : 0));
-      addSummary(sheet, invoice, summaryRow, true, stampId);
+      addSummary(sheet, invoice, summaryRow, true, stampId, options?.showPaymentPlan !== false);
     } else {
       merge(sheet, endRow, 1, 7, "備註：尚有工程項目，請參閱下一頁。");
       style(sheet, endRow, 1, 7, { size: 8.5, color: MUTED });
