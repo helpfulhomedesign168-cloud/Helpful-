@@ -37152,7 +37152,9 @@ invoicesRoute.get(
       parentInvoiceNumber: parentInvoice.number,
       createdAt: invoices.createdAt,
       customerName: customers.name,
-      customerPhone: customers.phone
+      customerPhone: customers.phone,
+      customerAddress: customers.address,
+      customerDistrict: customers.district
     }).from(invoices).innerJoin(customers, eq(invoices.customerId, customers.id)).leftJoin(parentInvoice, eq(invoices.parentInvoiceId, parentInvoice.id)).where(conditions.length ? and(...conditions) : void 0).orderBy(desc(invoices.createdAt)).limit(limit3);
     if (!hasCapability(user.role, "payment.read")) {
       return c2.json(rows.map((row) => ({ ...row, validPaidCents: 0 })));

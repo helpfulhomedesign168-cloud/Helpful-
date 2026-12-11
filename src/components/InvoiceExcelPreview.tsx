@@ -1,5 +1,5 @@
 import type { InvoiceDocumentData, InvoiceDocumentLine } from "../invoiceLayout";
-import { formatQuantity, splitInvoicePages } from "../invoiceLayout";
+import { cleanDocumentDescription, formatQuantity, splitInvoicePages } from "../invoiceLayout";
 import { documentMoney as money } from "../documentMoney";
 
 function InvoicePage({ data, lines, index, total, title, showCategories, showPaymentPlan }: { data: InvoiceDocumentData; lines: InvoiceDocumentLine[]; index: number; total: number; title: string; showCategories: boolean; showPaymentPlan: boolean }) {
@@ -42,13 +42,13 @@ function InvoicePage({ data, lines, index, total, title, showCategories, showPay
           <table className="excel-invoice-table">
             <colgroup><col style={{ width: "6%" }} /><col style={{ width: "51%" }} /><col style={{ width: "12%" }} /><col style={{ width: "15%" }} /><col style={{ width: "16%" }} /></colgroup>
             <thead><tr><th>#</th><th>工程項目</th><th>數量</th><th>價錢</th><th>金額</th></tr></thead>
-            <tbody>{lines.map((line, lineIndex) => <tr key={line.id}><td>{startNumber + lineIndex}</td><td>{line.description}</td><td>{formatQuantity(line.quantity)}</td><td className="numeric">{money(line.unitPriceCents / 100)}</td><td className="numeric">{money(line.amountCents / 100)}</td></tr>)}</tbody>
+            <tbody>{lines.map((line, lineIndex) => <tr key={line.id}><td>{startNumber + lineIndex}</td><td>{cleanDocumentDescription(line.description)}</td><td>{formatQuantity(line.quantity)}</td><td className="numeric">{money(line.unitPriceCents / 100)}</td><td className="numeric">{money(line.amountCents / 100)}</td></tr>)}</tbody>
           </table>
         </>
       ) : (
         <table className="excel-invoice-table excel-continuation-table">
           <colgroup><col style={{ width: "6%" }} /><col style={{ width: "51%" }} /><col style={{ width: "12%" }} /><col style={{ width: "15%" }} /><col style={{ width: "16%" }} /></colgroup>
-          <tbody>{lines.map((line, lineIndex) => <tr key={line.id}><td>{startNumber + lineIndex}</td><td>{line.description}</td><td>{formatQuantity(line.quantity)}</td><td className="numeric">{money(line.unitPriceCents / 100)}</td><td className="numeric">{money(line.amountCents / 100)}</td></tr>)}</tbody>
+          <tbody>{lines.map((line, lineIndex) => <tr key={line.id}><td>{startNumber + lineIndex}</td><td>{cleanDocumentDescription(line.description)}</td><td>{formatQuantity(line.quantity)}</td><td className="numeric">{money(line.unitPriceCents / 100)}</td><td className="numeric">{money(line.amountCents / 100)}</td></tr>)}</tbody>
         </table>
       )}
 

@@ -10,13 +10,22 @@ export function invoiceDate(value: string) {
   return year ? `${day} / ${month} / ${year}` : value;
 }
 
+export function cleanDocumentDescription(value: string) {
+  return value
+    .replace(/按成交金額\s*3%\s*計算/g, "")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .join("\n");
+}
+
 export function invoiceLineDescription(line: InvoiceDetailData["lines"][number]) {
-  return [
+  return cleanDocumentDescription([
     line.name,
     line.notes,
     line.productStyleText,
     line.showReasonOnInvoice ? line.priceAdjustmentReason : null,
-  ].filter((value): value is string => Boolean(value?.trim())).join("\n");
+  ].filter((value): value is string => Boolean(value?.trim())).join("\n"));
 }
 
 export function formatQuantity(value: string | number): string {

@@ -638,6 +638,8 @@ invoicesRoute.get(
         createdAt: invoices.createdAt,
         customerName: customers.name,
         customerPhone: customers.phone,
+        customerAddress: customers.address,
+        customerDistrict: customers.district,
       })
       .from(invoices)
       .innerJoin(customers, eq(invoices.customerId, customers.id))

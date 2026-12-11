@@ -1,6 +1,6 @@
 import type { InvoiceDetailData } from "./api/client";
 import type { InvoiceDocumentData } from "./invoiceLayout";
-import { formatQuantity, invoiceDate } from "./invoiceLayout";
+import { cleanDocumentDescription, formatQuantity, invoiceDate } from "./invoiceLayout";
 
 export type MunicipalDocumentOrder = {
   id: string;
@@ -29,7 +29,7 @@ export type MunicipalDocumentOrder = {
 function documentLines(order: MunicipalDocumentOrder) {
   return order.lines.map((line) => ({
     id: line.id,
-    description: [line.name, line.description].filter((value): value is string => Boolean(value?.trim())).join("\n"),
+    description: cleanDocumentDescription([line.name, line.description].filter((value): value is string => Boolean(value?.trim())).join("\n")),
     quantity: `${formatQuantity(line.quantity)}${line.unit ? ` ${line.unit}` : ""}`,
     unitPriceCents: Number(line.quantity) > 0 ? line.amountCents / Number(line.quantity) : line.unitPriceCents,
     amountCents: line.amountCents,

@@ -88,6 +88,8 @@ export type InvoiceSummary = {
   createdAt: string;
   customerName: string;
   customerPhone: string;
+  customerAddress?: string | null;
+  customerDistrict?: string | null;
 };
 
 export type InvoiceDetailData = InvoiceSummary & {
