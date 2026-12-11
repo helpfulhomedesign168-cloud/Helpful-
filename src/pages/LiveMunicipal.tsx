@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Download, Eye } from "lucide-react";
 import { useAuth } from "../auth";
 import { apiRequest, ApiError } from "../api/client";
 import { Badge, Button, Empty, Field, PageHead } from "../components/ui";
 import { money } from "../domain/types";
+import { exportMunicipalExcel } from "../exportMunicipalExcel";
 
 type MunicipalRow = {
   id: string;
@@ -96,6 +97,7 @@ export function LiveMunicipalOrderDetail() {
   const [lines, setLines] = useState<MunicipalDetail["lines"]>([]);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [notice, setNotice] = useState("");
   const canEdit = ["invoice_clerk", "admin", "admin_staff"].includes(user?.role ?? "");
 
@@ -159,7 +161,14 @@ export function LiveMunicipalOrderDetail() {
           <p className="eyebrow">市政單 · Live API</p>
           <h1>{order.number}</h1>
         </div>
-        <Badge strong>{order.status}</Badge>
+        <div className="invoice-document-actions">
+          <Badge strong>{order.status}</Badge>
+          <Button onClick={() => nav(`/documents/municipal/${id}`)}><Eye size={18} /> 預覽</Button>
+          <Button disabled={exporting} onClick={async () => {
+            setExporting(true);
+            try { await exportMunicipalExcel({ ...order, lines }); } catch (error) { setError(error instanceof Error ? error.message : "匯出失敗。"); } finally { setExporting(false); }
+          }}><Download size={18} /> {exporting ? "匯出中…" : "匯出"}</Button>
+        </div>
       </div>
       <form className="list-panel live-invoice-edit" onSubmit={(event) => { event.preventDefault(); void save(); }}>
         <section className="live-edit-section">
