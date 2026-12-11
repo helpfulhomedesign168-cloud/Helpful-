@@ -112,7 +112,14 @@ export function LiveMunicipalOrderDetail() {
   }, [accessToken, id]);
 
   function updateLine(lineId: string, patch: Partial<MunicipalDetail["lines"][number]>) {
-    setLines((current) => current.map((line) => (line.id === lineId ? { ...line, ...patch } : line)));
+    setLines((current) => current.map((line) => {
+      if (line.id !== lineId) return line;
+      const next = { ...line, ...patch };
+      if (patch.quantity !== undefined || patch.unitPriceCents !== undefined) {
+        next.amountCents = Math.round((Number(next.quantity) || 0) * next.unitPriceCents);
+      }
+      return next;
+    }));
   }
 
   async function save() {
@@ -135,7 +142,7 @@ export function LiveMunicipalOrderDetail() {
             quantity: Number(line.quantity) || 0,
             unit: line.unit,
             unitPriceCents: Math.round((line.unitPriceCents / 100) * 100),
-            amountCents: Math.round((Number(line.quantity) || 0) * line.unitPriceCents),
+            amountCents: line.amountCents,
             productStyleText: line.productStyleText || undefined,
           })),
         }),

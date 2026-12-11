@@ -36544,6 +36544,37 @@ function workOrderReleaseCents(categories, totalCents) {
 }
 
 // server/municipalOrder.ts
+async function copyInvoiceLinesToMunicipal(tx, invoiceId, municipalOrderId) {
+  const [invoice] = await tx.select({ currentVersion: invoices.currentVersion }).from(invoices).where(eq(invoices.id, invoiceId)).limit(1);
+  if (!invoice) return;
+  const [version3] = await tx.select({ id: invoiceVersions.id }).from(invoiceVersions).where(and(
+    eq(invoiceVersions.invoiceId, invoiceId),
+    eq(invoiceVersions.versionNo, invoice.currentVersion)
+  )).limit(1);
+  const versionId = version3?.id;
+  if (!versionId) return;
+  const existing = await tx.select({ id: municipalOrderLines.id }).from(municipalOrderLines).where(eq(municipalOrderLines.municipalOrderId, municipalOrderId)).limit(1);
+  if (existing.length) return;
+  const lines = await tx.select().from(invoiceLines).where(eq(invoiceLines.versionId, versionId)).orderBy(asc(invoiceLines.sortOrder), asc(invoiceLines.id));
+  if (!lines.length) return;
+  await tx.insert(municipalOrderLines).values(lines.map((line2, index2) => ({
+    municipalOrderId,
+    sourceLineId: line2.id,
+    name: line2.name,
+    description: line2.metadata?.notes ?? null,
+    position: line2.position,
+    measure: null,
+    length: null,
+    width: null,
+    dimensionUnit: null,
+    quantity: line2.quantity,
+    unit: line2.unit,
+    unitPriceCents: line2.unitPriceCents,
+    amountCents: line2.amountCents,
+    sortOrder: index2,
+    productStyleText: line2.productStyleText
+  })));
+}
 async function ensureMunicipalOrder(tx, invoice, workOrderId) {
   if (!invoice.categories.includes("grant-80k")) return null;
   const [existing] = await tx.select({ id: municipalOrders.id, workOrderId: municipalOrders.workOrderId }).from(municipalOrders).where(eq(municipalOrders.invoiceId, invoice.id)).limit(1);
@@ -36551,6 +36582,7 @@ async function ensureMunicipalOrder(tx, invoice, workOrderId) {
     if (workOrderId && !existing.workOrderId) {
       await tx.update(municipalOrders).set({ workOrderId, updatedAt: /* @__PURE__ */ new Date() }).where(eq(municipalOrders.id, existing.id));
     }
+    await copyInvoiceLinesToMunicipal(tx, invoice.id, existing.id);
     return existing.id;
   }
   const [created] = await tx.insert(municipalOrders).values({
@@ -36559,6 +36591,7 @@ async function ensureMunicipalOrder(tx, invoice, workOrderId) {
     workOrderId: workOrderId ?? null,
     status: "active"
   }).onConflictDoNothing({ target: municipalOrders.invoiceId }).returning({ id: municipalOrders.id });
+  if (created?.id) await copyInvoiceLinesToMunicipal(tx, invoice.id, created.id);
   return created?.id ?? null;
 }
 

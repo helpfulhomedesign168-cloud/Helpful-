@@ -1,7 +1,55 @@
-import { eq } from "drizzle-orm";
-import { municipalOrders } from "./db/schema";
+import { and, asc, eq } from "drizzle-orm";
+import { invoiceLines, invoiceVersions, invoices, municipalOrderLines, municipalOrders } from "./db/schema";
 
 type Tx = any;
+
+async function copyInvoiceLinesToMunicipal(tx: Tx, invoiceId: string, municipalOrderId: string) {
+  const [invoice] = await tx
+    .select({ currentVersion: invoices.currentVersion })
+    .from(invoices)
+    .where(eq(invoices.id, invoiceId))
+    .limit(1);
+  if (!invoice) return;
+  const [version] = await tx
+    .select({ id: invoiceVersions.id })
+    .from(invoiceVersions)
+    .where(and(
+      eq(invoiceVersions.invoiceId, invoiceId),
+      eq(invoiceVersions.versionNo, invoice.currentVersion),
+    ))
+    .limit(1);
+  const versionId = version?.id;
+  if (!versionId) return;
+  const existing = await tx
+    .select({ id: municipalOrderLines.id })
+    .from(municipalOrderLines)
+    .where(eq(municipalOrderLines.municipalOrderId, municipalOrderId))
+    .limit(1);
+  if (existing.length) return;
+  const lines = await tx
+    .select()
+    .from(invoiceLines)
+    .where(eq(invoiceLines.versionId, versionId))
+    .orderBy(asc(invoiceLines.sortOrder), asc(invoiceLines.id));
+  if (!lines.length) return;
+  await tx.insert(municipalOrderLines).values(lines.map((line: any, index: number) => ({
+    municipalOrderId,
+    sourceLineId: line.id,
+    name: line.name,
+    description: (line.metadata as Record<string, unknown> | null)?.notes as string | undefined ?? null,
+    position: line.position,
+    measure: null,
+    length: null,
+    width: null,
+    dimensionUnit: null,
+    quantity: line.quantity,
+    unit: line.unit,
+    unitPriceCents: line.unitPriceCents,
+    amountCents: line.amountCents,
+    sortOrder: index,
+    productStyleText: line.productStyleText,
+  })));
+}
 
 /** A grant invoice gets its municipal quotation immediately, before payment/work order. */
 export async function ensureMunicipalOrder(
@@ -21,6 +69,7 @@ export async function ensureMunicipalOrder(
         .set({ workOrderId, updatedAt: new Date() })
         .where(eq(municipalOrders.id, existing.id));
     }
+    await copyInvoiceLinesToMunicipal(tx, invoice.id, existing.id);
     return existing.id as string;
   }
   const [created] = await tx
@@ -33,5 +82,6 @@ export async function ensureMunicipalOrder(
     })
     .onConflictDoNothing({ target: municipalOrders.invoiceId })
     .returning({ id: municipalOrders.id });
+  if (created?.id) await copyInvoiceLinesToMunicipal(tx, invoice.id, created.id);
   return created?.id ?? null;
 }
