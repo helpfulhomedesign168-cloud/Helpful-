@@ -1,6 +1,6 @@
 import type { InvoiceDetailData } from "./api/client";
 import type { InvoiceDocumentData } from "./invoiceLayout";
-import { formatQuantity } from "./invoiceLayout";
+import { formatQuantity, invoiceDate } from "./invoiceLayout";
 
 export type MunicipalDocumentOrder = {
   id: string;
@@ -43,7 +43,7 @@ export function municipalDocumentData(order: MunicipalDocumentOrder): InvoiceDoc
   const totalCents = Math.max(0, subtotalCents - discountCents);
   return {
     number: order.number,
-    date: order.createdAt,
+    date: invoiceDate(order.createdAt),
     isoDate: order.createdAt,
     customer: {
       name: order.customerName || "—",
