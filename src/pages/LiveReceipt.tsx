@@ -96,7 +96,6 @@ export function LiveReceipt() {
         <div className="document-terms receipt-statement">
           <h3>收據聲明</h3>
           <p>此收據只代表上述一筆款項已由公司核對為有效收款；並不代表全部工程款已結清。</p>
-          <p>經手人：{receipt.issuedBy}</p>
         </div>
       </article>
     </div>
