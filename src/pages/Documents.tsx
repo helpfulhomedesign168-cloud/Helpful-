@@ -307,15 +307,6 @@ export function Documents() {
                   </strong>
                 </div>
               </div>
-              <div className="document-terms">
-                <h3>市政單用途</h3>
-                <p>
-                  此市政單由正單 {municipal.principalOrderNumber} 分拆，只作政府8萬資助申請用途，不是客戶真實成交單，亦不計入公司會計。
-                </p>
-                <p>
-                  市政單項目及金額可按政府申請要求調整；正單、Invoice及收款紀錄不受影響。
-                </p>
-              </div>
             </>
           ) : receipt ? (
             <>

@@ -80,11 +80,6 @@ export async function exportMunicipalExcel(order: MunicipalExportData) {
   sheet.getCell(row, 7).value = totalCents / 100;
   sheet.getCell(row, 7).numFmt = money;
   sheet.getCell(row, 7).font = { name: "Arial", size: 13, bold: true };
-  row += 2;
-  sheet.mergeCells(row, 1, row + 2, 7);
-  sheet.getCell(row, 1).value = "此報價單只作政府8萬資助申請用途，不作正式會計。\n項目及金額可按政府申請要求調整；正單、Invoice及收款紀錄不受影響。";
-  sheet.getCell(row, 1).alignment = { wrapText: true, vertical: "top" };
-  sheet.getCell(row, 1).font = { name: "Microsoft JhengHei", size: 9, color: { argb: "FF6B7280" } };
 
   const buffer = await workbook.xlsx.writeBuffer();
   downloadBlob(new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), `好幫手_報價單_${order.number}.xlsx`);

@@ -86,11 +86,6 @@ export function LiveMunicipalDocument() {
         <div className="document-totals">
           <div className="total"><span>報價總額</span><strong>{money(totalCents / 100)}</strong></div>
         </div>
-        <div className="document-terms">
-          <h3>報價單用途</h3>
-          <p>此報價單只作政府8萬資助申請用途，不是客戶真實成交單，亦不計入公司會計。</p>
-          <p>報價單項目及金額可按政府申請要求調整；正單、Invoice及收款紀錄不受影響。</p>
-        </div>
       </article>
     </div>
   );
