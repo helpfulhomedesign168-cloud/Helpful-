@@ -16,11 +16,10 @@ const contractorSchema = z.object({
   kind: z.enum(["foreman", "worker"]).nullable().optional(),
   specialty: z.string().trim().max(120).nullable().optional(),
   mainWork: z.string().trim().max(80).nullable().optional(),
+  mainWorks: z.array(z.string().trim().max(80)).max(30).optional(),
   scope: z.string().trim().max(500).nullable().optional(),
   details: z.string().trim().max(1000).nullable().optional(),
   trades: z.array(z.string().trim().max(40)).max(30).optional(),
-  feeMode: z.enum(["project60", "daily", "fixed"]).nullable().optional(),
-  feeAmount: z.number().int().nonnegative().optional(),
   active: z.boolean().optional(),
 });
 

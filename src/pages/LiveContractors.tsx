@@ -5,7 +5,7 @@ import { apiRequest, apiUpload, ApiError } from "../api/client";
 import { Button, Dialog, Empty, Field, PageHead, Pagination, usePagination } from "../components/ui";
 
 type Kind = "foreman" | "worker";
-type FeeMode = "project60" | "daily" | "fixed";
+
 type Contractor = {
   id: string;
   name: string;
@@ -17,16 +17,14 @@ type Contractor = {
   kind: Kind | null;
   specialty: string | null;
   mainWork: string | null;
+  mainWorks: string[];
   scope: string | null;
   details: string | null;
   trades: string[];
-  feeMode: FeeMode | null;
-  feeAmount: number;
   active: boolean;
 };
 const FOREMAN_WORKS = ["判頭","打拆","清泥頭","水喉","電力","泥水","油漆","潔具","搭棚","煤氣","其他"];
 const WORKER_WORKS = ["油漆","傢俬安裝","雜工","水電","潔具","搭棚","煤氣","其他"];
-const FEE_LABELS: Record<FeeMode, string> = { project60: "項目6成", daily: "日薪", fixed: "固定價" };
 const specialtyFor = (kind: Kind, work: string) =>
   kind === "foreman"
     ? work === "判頭" ? "工程判頭" : work === "打拆" || work === "清泥頭" ? "打拆判頭" : `${work}判頭`
@@ -40,7 +38,7 @@ const tradesFor = (kind: Kind, work: string) =>
   : ["水喉","電力","泥水","油漆"].includes(work) ? [work] : ["其他"];
 function newResource(kind: Kind = "foreman"): Contractor {
   const work = kind === "foreman" ? "判頭" : "油漆";
-  return { id: "", name: "", phone: "", phone2: "", workerCertificateUrl: null, workerCertificateFileId: null, type: kind === "foreman" ? "contractor" : "staff", kind, specialty: specialtyFor(kind, work), mainWork: work, scope: work, details: "", trades: tradesFor(kind, work), feeMode: null, feeAmount: 0, active: true };
+  return { id: "", name: "", phone: "", phone2: "", workerCertificateUrl: null, workerCertificateFileId: null, type: kind === "foreman" ? "contractor" : "staff", kind, specialty: specialtyFor(kind, work), mainWork: work, mainWorks: [work], scope: work, details: "", trades: tradesFor(kind, work), active: true };
 }
 
 export function LiveContractors() {
@@ -69,15 +67,18 @@ export function LiveContractors() {
     const work = kind === "foreman" ? "判頭" : "油漆";
     set({ kind, type: kind === "foreman" ? "contractor" : "staff", mainWork: work, specialty: specialtyFor(kind, work), scope: work, trades: tradesFor(kind, work) });
   };
-  const setWork = (work: string) => {
+  function toggleMainWork(work: string) {
     if (!editing?.kind) return;
-    set({ mainWork: work, specialty: specialtyFor(editing.kind, work), scope: work, trades: tradesFor(editing.kind, work) });
-  };
+    const current = editing.mainWorks?.length ? editing.mainWorks : (editing.mainWork ? [editing.mainWork] : []);
+    const next = current.includes(work) ? current.filter((item) => item !== work) : [...current, work];
+    const first = next[0] ?? work;
+    set({ mainWorks: next, mainWork: first, specialty: specialtyFor(editing.kind, first), scope: next.join("、"), trades: tradesFor(editing.kind, first) });
+  }
   async function save() {
     if (!editing) return;
     setSaving(true); setError("");
     try {
-      const body = JSON.stringify({ name: editing.name, phone: editing.phone ?? "", phone2: editing.phone2 ?? "", type: editing.type, kind: editing.kind, specialty: editing.specialty, mainWork: editing.mainWork, scope: editing.scope, trades: editing.trades, feeMode: editing.feeMode, feeAmount: editing.feeAmount });
+      const body = JSON.stringify({ name: editing.name, phone: editing.phone ?? "", phone2: editing.phone2 ?? "", type: editing.type, kind: editing.kind, specialty: editing.specialty, mainWork: editing.mainWork, mainWorks: editing.mainWorks?.length ? editing.mainWorks : editing.mainWork ? [editing.mainWork] : [], scope: editing.scope, trades: editing.trades });
       let contractorId = editing.id;
       if (editing.id) await apiRequest(`/contractors/${editing.id}`, accessToken, { method: "PATCH", body });
       else {
@@ -110,18 +111,17 @@ export function LiveContractors() {
           {canEdit && <Button variant="primary" onClick={() => { setEditing(newResource()); setCertificateFile(null); setCertificatePreview(""); }}><Plus size={20} /> 新增</Button>}
         </div>
         {error ? <Empty title="未能讀取師傅" description={error} /> : filtered.length === 0 ? <Empty title="此分類未有師傅" description="可按右上角新增師傅。" /> : (
-          <div className="table-scroll"><table className="contractor-table"><thead><tr><th>師傅稱呼</th><th>聯絡電話</th><th>收費</th><th>工程範圍</th>{canEdit && <th>編輯</th>}</tr></thead><tbody>{pager.items.map((resource) => <tr key={resource.id}><td><strong>{resource.name}</strong><small>{resource.specialty}</small></td><td>{resource.phone || "—"}{resource.phone2 ? <small>{resource.phone2}</small> : null}</td><td>{resource.feeMode ? FEE_LABELS[resource.feeMode] : "—"}</td><td>{resource.scope || "—"}</td>{canEdit && <td><div className="service-row-actions"><Button variant="ghost" aria-label={`修改${resource.name}`} onClick={() => { setEditing(structuredClone(resource)); setCertificateFile(null); setCertificatePreview(resource.workerCertificateUrl ?? ""); }}><PenLine size={20} /></Button><Button variant="ghost" aria-label={`刪除${resource.name}`} onClick={() => setDeleting(resource)}><Trash2 size={19} /></Button></div></td>}</tr>)}</tbody></table></div>
+          <div className="table-scroll"><table className="contractor-table"><thead><tr><th>師傅稱呼</th><th>聯絡電話</th><th>主項工程</th>{canEdit && <th>編輯</th>}</tr></thead><tbody>{pager.items.map((resource) => <tr key={resource.id}><td><strong>{resource.name}</strong><small>{resource.specialty}</small></td><td>{resource.phone || "—"}{resource.phone2 ? <small>{resource.phone2}</small> : null}</td><td>{resource.mainWorks?.length ? resource.mainWorks.join("、") : resource.scope || "—"}</td>{canEdit && <td><div className="service-row-actions"><Button variant="ghost" aria-label={`修改${resource.name}`} onClick={() => { setEditing({ ...structuredClone(resource), mainWorks: resource.mainWorks?.length ? resource.mainWorks : resource.mainWork ? [resource.mainWork] : [] }); setCertificateFile(null); setCertificatePreview(resource.workerCertificateUrl ?? ""); }}><PenLine size={20} /></Button><Button variant="ghost" aria-label={`刪除${resource.name}`} onClick={() => setDeleting(resource)}><Trash2 size={19} /></Button></div></td>}</tr>)}</tbody></table></div>
         )}
         <Pagination page={pager.page} pages={pager.pages} total={pager.total} onChange={pager.setPage} />
       </div>
       {editing && <Dialog wide title={editing.id ? "修改師傅" : "新增師傅"} onClose={() => setEditing(null)}>
         <div className="contractor-nature"><span className="field-label">師傅性質</span><div className="measure-options"><label className="measure-option"><input type="radio" name="resource-kind" checked={editing.kind==="foreman"} onChange={() => setKind("foreman")} />判頭</label><label className="measure-option"><input type="radio" name="resource-kind" checked={editing.kind==="worker"} onChange={() => setKind("worker")} />師傅</label></div></div>
-        <div className="service-form-top"><Field label="師傅名稱" required><input value={editing.name} onChange={(e) => set({name:e.target.value})} /></Field><Field label="聯絡電話 1"><input value={editing.phone ?? ""} onChange={(e) => set({phone:e.target.value})} /></Field><Field label="聯絡電話 2"><input value={editing.phone2 ?? ""} onChange={(e) => set({phone2:e.target.value})} /></Field><Field label="主項工程"><select value={editing.mainWork ?? ""} onChange={(e) => setWork(e.target.value)}>{works.map((work) => <option key={work}>{work}</option>)}</select></Field></div>
+        <div className="service-form-top"><Field label="師傅名稱" required><input value={editing.name} onChange={(e) => set({name:e.target.value})} /></Field><Field label="聯絡電話 1"><input value={editing.phone ?? ""} onChange={(e) => set({phone:e.target.value})} /></Field><Field label="聯絡電話 2"><input value={editing.phone2 ?? ""} onChange={(e) => set({phone2:e.target.value})} /></Field><Field label="主項工程（可多選）"><div className="category-chips service-picker-chips">{works.map((work) => <button type="button" key={work} className={(editing.mainWorks?.length ? editing.mainWorks : editing.mainWork ? [editing.mainWork] : []).includes(work) ? "selected" : ""} onClick={() => toggleMainWork(work)}>{work}</button>)}</div></Field></div>
         <Field label="工人證圖片（選填）">
           <input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => { const file = event.target.files?.[0] ?? null; setCertificateFile(file); if (file) setCertificatePreview(URL.createObjectURL(file)); }} />
           {certificatePreview && <img src={certificatePreview} alt="工人證" style={{ maxWidth: 220, maxHeight: 160, marginTop: 8, borderRadius: 8 }} />}
         </Field>
-        <div className="contractor-fee"><div className="measure-head"><strong>收費方式（選填）</strong><span>可日後更改。</span></div><div className="measure-options">{([["project60","項目6成"],["daily","日薪"],["fixed","固定價"]] as Array<[FeeMode,string]>).map(([value,label]) => <label className="measure-option" key={value}><input type="radio" name="fee-mode" checked={editing.feeMode===value} onChange={() => set({feeMode:value, feeAmount:0})} />{label}</label>)}<label className="measure-option"><input type="radio" name="fee-mode" checked={!editing.feeMode} onChange={() => set({feeMode:null, feeAmount:0})} />未設定</label></div>{editing.feeMode === "project60" ? <p className="contractor-fee-note">以公司所有工程項目零售價的6成價錢收費。</p> : editing.feeMode ? <div className="contractor-fee-input"><Field label={editing.feeMode === "daily" ? "日工價錢" : "每項工程"}><input type="number" min="0" value={editing.feeAmount / 100} onChange={(e) => set({feeAmount: Math.round((Number(e.target.value)||0)*100)})} /></Field></div> : null}</div>
         {error && <p className="auth-error">{error}</p>}
         <div className="dialog-actions"><Button onClick={() => setEditing(null)}>取消</Button><Button variant="primary" disabled={saving} onClick={() => void save()}><Check size={18} /> {saving ? "儲存中…" : "儲存"}</Button></div>
       </Dialog>}

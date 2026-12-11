@@ -365,6 +365,20 @@
       "when": 1796954350505,
       "tag": "0051_invoice_notes",
       "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1796958081573,
+      "tag": "0052_contractor_main_works",
+      "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1796958081574,
+      "tag": "0053_assignment_fee_commission",
+      "breakpoints": true
     }
   ]
 }
