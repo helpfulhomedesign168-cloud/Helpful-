@@ -24,6 +24,8 @@ type MunicipalRow = {
   principalOrderNumber: string | null;
   customerName: string;
   customerPhone: string;
+  customerAddress: string | null;
+  customerDistrict: string | null;
 };
 
 type MunicipalDetail = Omit<MunicipalRow, "invoiceId" | "invoiceNumber" | "principalOrderId" | "principalOrderNumber" | "customerName" | "customerPhone"> & {
@@ -87,7 +89,7 @@ export function LiveMunicipalOrders() {
                     <td><strong>{row.number}</strong></td>
                     <td>{row.principalOrderNumber || "未出工程單"}</td>
                     <td>{row.invoiceNumber}</td>
-                    <td><strong>{row.customerName}</strong><small>{row.customerPhone}</small></td>
+                    <td><strong>{row.customerName}</strong><small>{row.customerAddress || row.customerDistrict || "—"}</small></td>
                     <td>{row.grantApplicationNumber || "待批核"}</td>
                     <td>{row.grantApprovedAmountCents ? money(row.grantApprovedAmountCents / 100) : "—"}</td>
                     <td><Button variant="ghost" onClick={(event) => { event.stopPropagation(); nav(`/municipal-orders/${row.id}`); }}>查看</Button></td>

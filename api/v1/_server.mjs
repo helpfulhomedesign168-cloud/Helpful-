@@ -39194,7 +39194,9 @@ municipalRoute.get(
       principalOrderId: workOrders.id,
       principalOrderNumber: workOrders.number,
       customerName: customers.name,
-      customerPhone: customers.phone
+      customerPhone: customers.phone,
+      customerAddress: customers.address,
+      customerDistrict: customers.district
     }).from(municipalOrders).innerJoin(invoices, eq(municipalOrders.invoiceId, invoices.id)).innerJoin(customers, eq(invoices.customerId, customers.id)).leftJoin(workOrders, eq(municipalOrders.workOrderId, workOrders.id)).orderBy(desc(municipalOrders.createdAt));
     if (!hasCapability(c2.get("user").role, "payment.read")) {
       return c2.json(rows.map((row) => ({ ...row, validPaidCents: 0, grantApprovedAmountCents: null })));

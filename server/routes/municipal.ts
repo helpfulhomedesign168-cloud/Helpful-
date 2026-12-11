@@ -73,6 +73,8 @@ municipalRoute.get(
         principalOrderNumber: workOrders.number,
         customerName: customers.name,
         customerPhone: customers.phone,
+        customerAddress: customers.address,
+        customerDistrict: customers.district,
       })
       .from(municipalOrders)
       .innerJoin(invoices, eq(municipalOrders.invoiceId, invoices.id))
