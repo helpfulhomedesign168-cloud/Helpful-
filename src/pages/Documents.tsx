@@ -100,7 +100,7 @@ export function Documents() {
           )}
           <span>
             {municipal
-              ? "市政單預覽"
+              ? "市建單預覽"
               : receipt
                 ? "正式收據"
                 : inv
@@ -296,7 +296,7 @@ export function Documents() {
               </table>
               <div className="document-totals">
                 <div className="total">
-                  <span>市政單總額（不作正式會計）</span>
+                  <span>市建單總額（不作正式會計）</span>
                   <strong>
                     {money(
                       municipal.lines.reduce(

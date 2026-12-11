@@ -57,13 +57,13 @@ function DemoMunicipalOrders() {
   );
   return (
     <>
-      <PageHead title="市政單" />
+      <PageHead title="市建單" />
       <div className="list-panel">
         <div className="municipal-toolbar">
-          <span>共 {shown.length} 張市政單</span>
+          <span>共 {shown.length} 張市建單</span>
           <div className="submission-filters">
             <select
-              aria-label="市政單月份"
+              aria-label="市建單月份"
               value={monthFilter}
               onChange={(event) => setMonthFilter(event.target.value)}
             >
@@ -75,7 +75,7 @@ function DemoMunicipalOrders() {
               ))}
             </select>
             <select
-              aria-label="市政單排序"
+              aria-label="市建單排序"
               value={dateOrder}
               onChange={(event) =>
                 setDateOrder(
@@ -90,20 +90,20 @@ function DemoMunicipalOrders() {
         </div>
         {orders.length === 0 ? (
           <Empty
-            title="暫無市政單"
+            title="暫無市建單"
           />
         ) : (
           <div className="table-scroll">
             <table className="municipal-table">
               <thead>
                 <tr>
-                  <th>市政單</th>
+                  <th>市建單</th>
                   <th>正單</th>
                   <th>日期</th>
                   <th>客戶</th>
                   <th>申請編號</th>
                   <th className="numeric">批核金額</th>
-                  <th className="numeric">市政單金額</th>
+                  <th className="numeric">市建單金額</th>
                 </tr>
               </thead>
               <tbody>
@@ -193,9 +193,9 @@ function DemoMunicipalOrderDetail() {
   } catch {
     return (
       <Empty
-        title="找不到市政單"
+        title="找不到市建單"
         action={
-          <Button onClick={() => nav("/municipal-orders")}>返回市政單</Button>
+          <Button onClick={() => nav("/municipal-orders")}>返回市建單</Button>
         }
       />
     );
@@ -238,24 +238,24 @@ function DemoMunicipalOrderDetail() {
   return (
     <>
       <PageHead
-        eyebrow={`${order.principalOrderNumber} 的市政單`}
+        eyebrow={`${order.principalOrderNumber} 的市建單`}
         title={order.number}
         actions={
           <div className="section-actions">
             <Button onClick={() => nav("/municipal-orders")}>
-              <ArrowLeft size={18} /> 返回市政單
+              <ArrowLeft size={18} /> 返回市建單
             </Button>
             <Button
               variant="primary"
               onClick={() => {
                 const saved = run(
                   () => engine.updateMunicipalOrder(actor, order.id, lines),
-                  "市政單已保存。",
+                  "市建單已保存。",
                 );
                 if (saved) setLines(structuredClone(saved.lines));
               }}
             >
-              <Check size={18} /> 儲存市政單
+              <Check size={18} /> 儲存市建單
             </Button>
           </div>
         }
@@ -276,7 +276,7 @@ function DemoMunicipalOrderDetail() {
               <strong>{order.customer.address || "—"}</strong>
             </div>
             <div>
-              <span>市政單用途</span>
+              <span>市建單用途</span>
               <strong>政府8萬資助申請，不作會計</strong>
             </div>
           </div>
@@ -339,7 +339,7 @@ function DemoMunicipalOrderDetail() {
 
         <Section
           number="02"
-          title="市政單項目"
+          title="市建單項目"
           action={
             <Button onClick={addLine}>
               <Plus size={18} /> 新增項目
@@ -347,7 +347,7 @@ function DemoMunicipalOrderDetail() {
           }
         >
           <p className="municipal-section-note">
-            可自由調整項目名稱、數量、單價及金額，只影響市政單。
+            可自由調整項目名稱、數量、單價及金額，只影響市建單。
           </p>
           <div className="quote-category-head">8萬資助</div>
           <div className="municipal-line-cards quote-line-cards">
@@ -496,7 +496,7 @@ function DemoMunicipalOrderDetail() {
                       {line.measure === "area"
                         ? `${line.length ?? 0} × ${line.width ?? 0} × ${line.quantity} ${line.dimensionUnit ?? "呎"}`
                         : `${line.length ?? 0} × ${line.quantity} ${line.dimensionUnit ?? "呎"}`}
-                      <span>（市政單可獨立調整金額）</span>
+                      <span>（市建單可獨立調整金額）</span>
                     </p>
                   )}
                 <details className="line-notes">
@@ -517,24 +517,24 @@ function DemoMunicipalOrderDetail() {
                   </p>
                 )}
                 <div className="line-footer">
-                  <span>市政單項目金額</span>
+                  <span>市建單項目金額</span>
                   <strong>{money(line.amount)}</strong>
                 </div>
               </article>
             ))}
           </div>
           <div className="quote-category-subtotal">
-            <span>市政單小計</span>
+            <span>市建單小計</span>
             <strong>{money(total)}</strong>
           </div>
           <div className="municipal-save-bar">
-            <p>市政單只作政府8萬資助申請，不是客戶真實成交單，亦不計入會計。</p>
+            <p>市建單只作政府8萬資助申請，不是客戶真實成交單，亦不計入會計。</p>
             <div className="municipal-save-actions">
               <Button
                 onClick={() => {
                   const saved = run(
                     () => engine.updateMunicipalOrder(actor, order.id, lines),
-                    "市政單已保存。",
+                    "市建單已保存。",
                   );
                   if (saved) {
                     setLines(structuredClone(saved.lines));
@@ -548,7 +548,7 @@ function DemoMunicipalOrderDetail() {
                 onClick={() => {
                   const saved = run(
                     () => engine.updateMunicipalOrder(actor, order.id, lines),
-                    "市政單已保存。",
+                    "市建單已保存。",
                   );
                   if (saved) {
                     setLines(structuredClone(saved.lines));

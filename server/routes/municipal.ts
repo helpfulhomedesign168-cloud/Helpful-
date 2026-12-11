@@ -117,7 +117,7 @@ municipalRoute.get(
       .limit(1);
     const order = rows[0];
     if (!order) {
-      return c.json({ error: { code: "NOT_FOUND", message: "找不到市政單。" } }, 404);
+      return c.json({ error: { code: "NOT_FOUND", message: "找不到市建單。" } }, 404);
     }
     const currentMunicipalLines = await getDb()
       .select()
@@ -228,7 +228,7 @@ municipalRoute.patch(
         {
           error: {
             code: "VALIDATION_ERROR",
-            message: "市政單項目不正確。",
+            message: "市建單項目不正確。",
             fields: parsed.error.flatten().fieldErrors,
           },
         },
@@ -241,7 +241,7 @@ municipalRoute.patch(
       .where(eq(municipalOrders.id, c.req.param("id")))
       .limit(1);
     if (!order) {
-      return c.json({ error: { code: "NOT_FOUND", message: "找不到市政單。" } }, 404);
+      return c.json({ error: { code: "NOT_FOUND", message: "找不到市建單。" } }, 404);
     }
     await getDb().transaction(async (tx) => {
       await tx

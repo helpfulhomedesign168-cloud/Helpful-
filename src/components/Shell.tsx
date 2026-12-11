@@ -54,7 +54,7 @@ const NAV_ICON: Record<string, string> = {
   工程管理: "nav-engineering",
   工程師傅: "nav-contractors",
   供應商: "nav-suppliers",
-  市政單: "nav-municipal",
+  市建單: "nav-municipal",
   營業單: "nav-business",
   退款: "nav-refund",
   客戶: "nav-customers",
@@ -162,7 +162,7 @@ export function Shell() {
             ["/invoices", "單據管理", Files],
             ["/receipts", "收據登記", FileText],
             ["/customers", "客戶", Users],
-            ["/municipal-orders", "市政單", FileText],
+            ["/municipal-orders", "市建單", FileText],
           ]
       : actor.role === "clerk" || actor.role === "finance_supervisor"
           ? [
@@ -186,7 +186,7 @@ export function Shell() {
               ...(actor.role === "clerk" ? [["/submissions", "提交報價", ArrowRightLeft] as [string, string, typeof Files]] : []),
               ["/invoices", "單據管理", Files],
               ["/cancellation-cases", "退款", FileText],
-              ["/municipal-orders", "市政單", FileText],
+              ["/municipal-orders", "市建單", FileText],
               ["/customers", "客戶", Users],
             ]
           : [
@@ -200,7 +200,7 @@ export function Shell() {
               ["/orders", "工程管理", Hammer],
               ["/contractors", "工程師傅", HardHat],
               ["/suppliers", "供應商", Truck],
-              ["/municipal-orders", "市政單", FileText],
+              ["/municipal-orders", "市建單", FileText],
               ["/business-orders", "營業單", Files],
               ["/cashflow", "現金收入", Receipt],
               ["/receipts", "收據登記", FileText],

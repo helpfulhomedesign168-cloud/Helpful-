@@ -20,7 +20,7 @@ const NAV = [
   ["/orders", "工程管理", "nav-engineering"],
   ["/contractors", "工程師傅", "nav-contractors"],
   ["/suppliers", "供應商", "nav-suppliers"],
-  ["/municipal-orders", "市政單", "nav-municipal"],
+  ["/municipal-orders", "市建單", "nav-municipal"],
   ["/business-orders", "營業單", "nav-business"],
   ["/cancellation-cases", "退款", "nav-refund"],
   ["/customers", "客戶", "nav-customers"],

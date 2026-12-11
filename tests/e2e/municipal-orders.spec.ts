@@ -5,7 +5,7 @@ async function switchRole(page: import("@playwright/test").Page, name: string) {
   await page.locator(".role-option").filter({ hasText: name }).first().click();
 }
 
-test("8萬資助開Invoice會建立正單A及可修改市政單B", async ({ page }) => {
+test("8萬資助開Invoice會建立正單A及可修改市建單B", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (event) => errors.push(event.message));
   await page.goto("/");
@@ -23,21 +23,21 @@ test("8萬資助開Invoice會建立正單A及可修改市政單B", async ({ page
     .trim();
   expect(invoiceNumber).toMatch(/A$/);
 
-  await page.getByRole("link", { name: "市政單", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "市政單", exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "市建單", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "市建單", exact: true })).toBeVisible();
   await expect(
     page.locator(".municipal-table thead th"),
   ).toHaveText([
-    "市政單",
+    "市建單",
     "正單",
     "日期",
     "客戶",
     "申請編號",
     "批核金額",
-    "市政單金額",
+    "市建單金額",
   ]);
-  await expect(page.getByLabel("市政單排序")).toHaveValue("newest");
-  await expect(page.getByLabel("市政單月份")).toBeVisible();
+  await expect(page.getByLabel("市建單排序")).toHaveValue("newest");
+  await expect(page.getByLabel("市建單月份")).toBeVisible();
   const municipalRow = page.locator(".municipal-table tbody tr").first();
   const municipalNumber = (await municipalRow.locator("strong").first().innerText()).trim();
   const principalNumber = (await municipalRow.locator("td").nth(1).innerText()).trim();
@@ -55,7 +55,7 @@ test("8萬資助開Invoice會建立正單A及可修改市政單B", async ({ page
   await page.getByLabel("第1項名稱").fill("市政測試項目");
   await page.getByLabel("第1項金額").fill("1234");
   await page
-    .getByRole("button", { name: "儲存市政單", exact: true })
+    .getByRole("button", { name: "儲存市建單", exact: true })
     .first()
     .click();
   await page.reload();
@@ -68,7 +68,7 @@ test("8萬資助開Invoice會建立正單A及可修改市政單B", async ({ page
     .click();
   await expect(page).toHaveURL(/\/documents\/municipal\//);
   await expect(
-    page.getByRole("heading", { name: "市政單", exact: true }),
+    page.getByRole("heading", { name: "市建單", exact: true }),
   ).toBeVisible();
   await expect(
     page.getByRole("button", { name: "列印／另存PDF", exact: true }),
@@ -79,10 +79,10 @@ test("8萬資助開Invoice會建立正單A及可修改市政單B", async ({ page
   await expect(page.locator(".municipal-sheet .quotation-head")).toHaveCount(1);
   await expect(
     page.locator(".municipal-sheet .quotation-title h1"),
-  ).toHaveText("市政單");
+  ).toHaveText("市建單");
   await expect(
     page.locator(".municipal-sheet .document-totals"),
-  ).toContainText("市政單總額");
+  ).toContainText("市建單總額");
 
   await page.goto("/handoff");
   await expect(

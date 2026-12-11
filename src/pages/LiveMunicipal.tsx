@@ -52,23 +52,23 @@ export function LiveMunicipalOrders() {
     let cancelled = false;
     apiRequest<MunicipalRow[]>("/municipal-orders", accessToken)
       .then((data) => { if (!cancelled) setRows(data); })
-      .catch((e) => { if (!cancelled) setError(e instanceof ApiError ? e.message : "未能讀取市政單。"); })
+      .catch((e) => { if (!cancelled) setError(e instanceof ApiError ? e.message : "未能讀取市建單。"); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
   }, [accessToken]);
 
   return (
     <>
-      <PageHead title="市政單" />
+      <PageHead title="市建單" />
       <div className="list-panel">
-        {loading ? <p className="muted">正在讀取市政單…</p> : error ? (
-          <Empty title="未能讀取市政單" description={error} />
+        {loading ? <p className="muted">正在讀取市建單…</p> : error ? (
+          <Empty title="未能讀取市建單" description={error} />
         ) : rows.length === 0 ? (
-          <Empty title="暫無市政單" description="8萬資助 Invoice 收足 50% 後會自動建立市政單。" />
+          <Empty title="暫無市建單" description="8萬資助 Invoice 收足 50% 後會自動建立市建單。" />
         ) : (
           <div className="table-scroll">
             <table className="invoice-list-table live-work-table">
-              <thead><tr><th>市政單</th><th>正單</th><th>Invoice</th><th>客戶</th><th>申請編號</th><th>批核金額</th><th /></tr></thead>
+              <thead><tr><th>市建單</th><th>正單</th><th>Invoice</th><th>客戶</th><th>申請編號</th><th>批核金額</th><th /></tr></thead>
               <tbody>
                 {rows.map((row) => (
                   <tr key={row.id} className="invoice-clickable-row" onClick={() => nav(`/municipal-orders/${row.id}`)}>
@@ -108,7 +108,7 @@ export function LiveMunicipalOrderDetail() {
         setOrder(data);
         setLines(data.lines);
       })
-      .catch((e) => setError(e instanceof ApiError ? e.message : "未能讀取市政單。"));
+      .catch((e) => setError(e instanceof ApiError ? e.message : "未能讀取市建單。"));
   }, [accessToken, id]);
 
   function updateLine(lineId: string, patch: Partial<MunicipalDetail["lines"][number]>) {
@@ -150,23 +150,23 @@ export function LiveMunicipalOrderDetail() {
       const refreshed = await apiRequest<MunicipalDetail>(`/municipal-orders/${id}`, accessToken);
       setOrder(refreshed);
       setLines(refreshed.lines);
-      setNotice("市政單已更新。");
+      setNotice("市建單已更新。");
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : "未能更新市政單。");
+      setError(e instanceof ApiError ? e.message : "未能更新市建單。");
     } finally {
       setSaving(false);
     }
   }
 
-  if (error) return <Empty title="未能讀取市政單" description={error} />;
-  if (!order) return <p className="muted">正在讀取市政單…</p>;
+  if (error) return <Empty title="未能讀取市建單" description={error} />;
+  if (!order) return <p className="muted">正在讀取市建單…</p>;
 
   return (
     <>
       <div className="page-head">
         <div>
-          <button className="icon-button" onClick={() => nav("/municipal-orders")} aria-label="返回市政單"><ArrowLeft size={20} /></button>
-          <p className="eyebrow">市政單 · Live API</p>
+          <button className="icon-button" onClick={() => nav("/municipal-orders")} aria-label="返回市建單"><ArrowLeft size={20} /></button>
+          <p className="eyebrow">市建單 · Live API</p>
           <h1>{order.number}</h1>
         </div>
         <div className="invoice-document-actions">
@@ -180,9 +180,9 @@ export function LiveMunicipalOrderDetail() {
       </div>
       <form className="list-panel live-invoice-edit" onSubmit={(event) => { event.preventDefault(); void save(); }}>
         <section className="live-edit-section">
-          <div className="live-edit-section-head"><div><h2>市政單資料</h2><p>8萬資助申請用報價單；不影響 Invoice、會計及正單。</p></div><Badge>{order.status === "active" ? "生效中" : order.status}</Badge></div>
+          <div className="live-edit-section-head"><div><h2>市建單資料</h2><p>8萬資助申請用報價單；不影響 Invoice、會計及正單。</p></div><Badge>{order.status === "active" ? "生效中" : order.status}</Badge></div>
           <div className="form-grid three">
-            <Field label="市政單號碼"><input value={order.number} readOnly /></Field>
+            <Field label="市建單號碼"><input value={order.number} readOnly /></Field>
             <Field label="Invoice"><input value={order.invoice.number} readOnly /></Field>
             <Field label="正單工程單"><input value={order.principal?.number ?? "未出工程單"} readOnly /></Field>
           </div>
@@ -205,7 +205,7 @@ export function LiveMunicipalOrderDetail() {
 
         <section className="live-edit-section">
           <div className="live-edit-section-head">
-            <div><h2>工程項目</h2><p>可調整市政單項目、數量及單價；只影響此報價單。</p></div>
+            <div><h2>工程項目</h2><p>可調整市建單項目、數量及單價；只影響此報價單。</p></div>
             {canEdit && <Button type="button" onClick={() => setLines((current) => [...current, { id: crypto.randomUUID(), sourceLineId: null, name: "", description: null, position: "", measure: null, length: null, width: null, dimensionUnit: "呎", quantity: "1", unit: "項", unitPriceCents: 0, amountCents: 0, productStyleText: null }])}><span aria-hidden>＋</span> 新增項目</Button>}
           </div>
           <div className="table-scroll">

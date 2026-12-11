@@ -39181,7 +39181,7 @@ municipalRoute.get(
     }).from(municipalOrders).innerJoin(invoices, eq(municipalOrders.invoiceId, invoices.id)).innerJoin(customers, eq(invoices.customerId, customers.id)).leftJoin(workOrders, eq(municipalOrders.workOrderId, workOrders.id)).where(eq(municipalOrders.id, c2.req.param("id"))).limit(1);
     const order2 = rows[0];
     if (!order2) {
-      return c2.json({ error: { code: "NOT_FOUND", message: "\u627E\u4E0D\u5230\u5E02\u653F\u55AE\u3002" } }, 404);
+      return c2.json({ error: { code: "NOT_FOUND", message: "\u627E\u4E0D\u5230\u5E02\u5EFA\u55AE\u3002" } }, 404);
     }
     const currentMunicipalLines = await getDb().select().from(municipalOrderLines).where(eq(municipalOrderLines.municipalOrderId, order2.id)).orderBy(municipalOrderLines.sortOrder, municipalOrderLines.id);
     let lines;
@@ -39250,7 +39250,7 @@ municipalRoute.patch(
         {
           error: {
             code: "VALIDATION_ERROR",
-            message: "\u5E02\u653F\u55AE\u9805\u76EE\u4E0D\u6B63\u78BA\u3002",
+            message: "\u5E02\u5EFA\u55AE\u9805\u76EE\u4E0D\u6B63\u78BA\u3002",
             fields: parsed.error.flatten().fieldErrors
           }
         },
@@ -39259,7 +39259,7 @@ municipalRoute.patch(
     }
     const [order2] = await getDb().select().from(municipalOrders).where(eq(municipalOrders.id, c2.req.param("id"))).limit(1);
     if (!order2) {
-      return c2.json({ error: { code: "NOT_FOUND", message: "\u627E\u4E0D\u5230\u5E02\u653F\u55AE\u3002" } }, 404);
+      return c2.json({ error: { code: "NOT_FOUND", message: "\u627E\u4E0D\u5230\u5E02\u5EFA\u55AE\u3002" } }, 404);
     }
     await getDb().transaction(async (tx) => {
       await tx.delete(municipalOrderLines).where(eq(municipalOrderLines.municipalOrderId, order2.id));

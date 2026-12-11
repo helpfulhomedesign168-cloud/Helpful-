@@ -28,7 +28,7 @@ export async function exportMunicipalExcel(order: MunicipalExportData) {
   const thin = { style: "thin" as const, color: { argb: "FFB8C0CC" } };
   const border = { top: thin, left: thin, bottom: thin, right: thin };
   sheet.columns = [{ width: 6 }, { width: 34 }, { width: 28 }, { width: 12 }, { width: 10 }, { width: 14 }, { width: 14 }];
-  sheet.pageSetup = { paperSize: 9, orientation: "portrait", fitToPage: true, fitToWidth: 1, fitToHeight: 0, margins: { left: 0.3, right: 0.3, top: 0.3, bottom: 0.3, header: 0.1, footer: 0.1 } };
+  sheet.pageSetup = { paperSize: 9, orientation: "portrait", fitToPage: true, fitToWidth: 1, fitToHeight: 1, margins: { left: 0.3, right: 0.3, top: 0.3, bottom: 0.3, header: 0.1, footer: 0.1 } };
 
   sheet.mergeCells("A1:G1");
   sheet.getCell("A1").value = "好幫手家居裝修設計有限公司";

@@ -1422,7 +1422,7 @@ export class Engine {
       workOrderId: principal.id,
       actorId,
       action: "grant_orders_created",
-      detail: `8萬資助建立正單 ${principal.number} 及市政單 ${base}B`,
+      detail: `8萬資助建立正單 ${principal.number} 及市建單 ${base}B`,
     });
   }
   private makeMunicipalOrder(
@@ -2660,7 +2660,7 @@ export class Engine {
   listMunicipalOrders(actorInput: Actor): MunicipalOrder[] {
     const actor = this.actor(actorInput);
     if (!(this.isClerk(actor) || this.isAdmin(actor)))
-      fail("只有開單員或Super Admin可查看市政單。");
+      fail("只有開單員或Super Admin可查看市建單。");
     return deepCopy(
       this.state.municipalOrders.sort((a, b) =>
         b.createdAt.localeCompare(a.createdAt),
@@ -2670,10 +2670,10 @@ export class Engine {
   getMunicipalOrder(actorInput: Actor, id: string): MunicipalOrder {
     const actor = this.actor(actorInput);
     if (!(this.isClerk(actor) || this.isAdmin(actor)))
-      fail("只有開單員或Super Admin可查看市政單。");
+      fail("只有開單員或Super Admin可查看市建單。");
     const order =
       this.state.municipalOrders.find((item) => item.id === id) ??
-      fail("找不到市政單。");
+      fail("找不到市建單。");
     return deepCopy(order);
   }
   updateMunicipalOrder(
@@ -2683,8 +2683,8 @@ export class Engine {
   ): MunicipalOrder {
     const actor = this.actor(actorInput);
     if (!(this.isClerk(actor) || this.isAdmin(actor)))
-      fail("只有開單員或Super Admin可修改市政單。");
-    if (!lines.length) fail("市政單最少要有一個項目。");
+      fail("只有開單員或Super Admin可修改市建單。");
+    if (!lines.length) fail("市建單最少要有一個項目。");
     const clean = lines.map((line, index) => {
       if (!line.name?.trim()) fail(`第 ${index + 1} 項請填寫項目名稱。`);
       if (
@@ -2719,7 +2719,7 @@ export class Engine {
     this.mutate((state) => {
       const order =
         state.municipalOrders.find((item) => item.id === id) ??
-        fail("找不到市政單。");
+        fail("找不到市建單。");
       order.lines = deepCopy(clean);
       order.updatedAt = NOW;
       output = deepCopy(order);
@@ -2727,7 +2727,7 @@ export class Engine {
         quoteId: order.quoteId,
         actorId: actor.id,
         action: "municipal_order_updated",
-        detail: `修改市政單 ${order.number}`,
+        detail: `修改市建單 ${order.number}`,
       });
     });
     return output;

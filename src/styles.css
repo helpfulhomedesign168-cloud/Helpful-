@@ -13665,3 +13665,41 @@ textarea::placeholder {
   .handoff-quote-preview.direct-preview { max-height: none !important; overflow: visible !important; }
   .excel-invoice-page { width: auto !important; }
 }
+
+
+/* Municipal quotation: force a compact single A4 page in print. */
+@media print {
+  .municipal-document-page {
+    padding: 0 !important;
+    min-height: 0 !important;
+    background: #fff !important;
+  }
+  .municipal-document-page .document-sheet {
+    max-width: none !important;
+    width: auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+    page-break-after: avoid;
+    page-break-inside: avoid;
+  }
+  .municipal-document-page .quotation-head {
+    padding: 4px 0 8px;
+    border-top-width: 3px;
+  }
+  .municipal-document-page .quotation-brand img { width: 220px; }
+  .municipal-document-page .quotation-contact { font-size: 7.5pt; line-height: 1.3; }
+  .municipal-document-page .quotation-title { margin: 6px 0 2px; }
+  .municipal-document-page .quotation-title h1 { font-size: 20pt; }
+  .municipal-document-page .quotation-title span { font-size: 10pt; }
+  .municipal-document-page .quotation-meta-line { margin: 4px 0; padding: 5px 0; font-size: 9pt; }
+  .municipal-document-page .quotation-customer-lines { margin: 4px 0; padding: 5px 0; font-size: 9pt; }
+  .municipal-document-page .municipal-document-table { margin-top: 5px; }
+  .municipal-document-page .document-table th { padding: 3px 4px; font-size: 8.5pt; }
+  .municipal-document-page .document-table td { padding: 4px; font-size: 8.5pt; line-height: 1.3; }
+  .municipal-document-page .document-table strong { font-size: 8.5pt; }
+  .municipal-document-page .document-totals { margin: 6px 0 0 auto; }
+  .municipal-document-page .document-totals > div { padding: 3px 0; font-size: 9pt; }
+  .municipal-document-page .document-totals .total { padding: 5px 0; font-size: 12pt; }
+  @page { size: A4 portrait; margin: 8mm; }
+}

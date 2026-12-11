@@ -132,7 +132,7 @@ test("Admin角色沒有用戶管理功能", async ({ page }) => {
   ).toBeVisible();
 });
 
-test("會計主管Vinson有開單員工作台及市政單", async ({ page }) => {
+test("會計主管Vinson有開單員工作台及市建單", async ({ page }) => {
   await page.goto("/");
   await switchRole(page, "Vinson");
   await expect(
@@ -142,7 +142,7 @@ test("會計主管Vinson有開單員工作台及市政單", async ({ page }) => 
     page.locator("nav").getByRole("link", { name: "單據管理", exact: true }),
   ).toBeVisible();
   await expect(
-    page.locator("nav").getByRole("link", { name: "市政單", exact: true }),
+    page.locator("nav").getByRole("link", { name: "市建單", exact: true }),
   ).toBeVisible();
   await page
     .locator("nav")
