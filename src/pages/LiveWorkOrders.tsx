@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { ArrowLeft, CalendarDays, Check, ChevronLeft, ChevronRight, PenLine, Plus, Printer, UserRound } from "lucide-react";
+import { ArrowLeft, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, PenLine, Plus, Printer, UserRound } from "lucide-react";
 import { useAuth } from "../auth";
 import { apiRequest, apiUpload, ApiError } from "../api/client";
 import { Badge, Button, CategoryChips, Dialog, Empty, Field, PageHead, Search, Section } from "../components/ui";
@@ -207,9 +207,9 @@ export function LiveWorkOrders({ mode }: { mode: "handoff" | "orders" }) {
         <div className="orders-filter-bar">
           <h2>工程單</h2>
           <div className="orders-filter-controls">
-            {["cs_supervisor", "admin", "admin_staff"].includes(user?.role ?? "") && <label className="orders-filter-select"><select aria-label="跟進同事" value={csFilter} onChange={(e) => setCsFilter(e.target.value)}><option value="all">全部同事</option><option value="unassigned">未安排</option>{staff.map((member) => <option key={member.id} value={member.name}>{member.name}</option>)}</select></label>}
-            <label className="orders-filter-select"><select aria-label="工程單月份" value={monthFilter} onChange={(e) => setMonthFilter(e.target.value)}><option value="all">全部月份</option>{orderMonths.map((month) => <option key={month} value={month}>{month}</option>)}</select></label>
-            <label className="orders-filter-select"><select aria-label="工程類別" value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)}><option value="all">全部類別</option><option value="self-pay">自費</option><option value="group-buy">團購</option><option value="grant-80k">8萬資助</option></select></label>
+            {["cs_supervisor", "admin", "admin_staff"].includes(user?.role ?? "") && <label className="orders-filter-select"><select aria-label="跟進同事" value={csFilter} onChange={(e) => setCsFilter(e.target.value)}><option value="all">全部同事</option><option value="unassigned">未安排</option>{staff.map((member) => <option key={member.id} value={member.name}>{member.name}</option>)}</select><ChevronDown size={18} /></label>}
+            <label className="orders-filter-select"><select aria-label="工程單月份" value={monthFilter} onChange={(e) => setMonthFilter(e.target.value)}><option value="all">全部月份</option>{orderMonths.map((month) => <option key={month} value={month}>{month}</option>)}</select><ChevronDown size={18} /></label>
+            <label className="orders-filter-select"><select aria-label="工程類別" value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)}><option value="all">全部類別</option><option value="self-pay">自費</option><option value="group-buy">團購</option><option value="grant-80k">8萬資助</option></select><ChevronDown size={18} /></label>
           </div>
         </div>
         <div className="orders-workspace">
