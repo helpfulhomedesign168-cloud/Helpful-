@@ -3,7 +3,7 @@ import { invoiceLines, invoiceVersions, invoices, municipalOrderLines, municipal
 
 type Tx = any;
 
-async function copyInvoiceLinesToMunicipal(tx: Tx, invoiceId: string, municipalOrderId: string) {
+async function copyInvoiceLinesToMunicipal(tx: Tx, invoiceId: string, municipalOrderId: string, replace = false) {
   const [invoice] = await tx
     .select({ currentVersion: invoices.currentVersion })
     .from(invoices)
@@ -25,7 +25,10 @@ async function copyInvoiceLinesToMunicipal(tx: Tx, invoiceId: string, municipalO
     .from(municipalOrderLines)
     .where(eq(municipalOrderLines.municipalOrderId, municipalOrderId))
     .limit(1);
-  if (existing.length) return;
+  if (existing.length && !replace) return;
+  if (existing.length) {
+    await tx.delete(municipalOrderLines).where(eq(municipalOrderLines.municipalOrderId, municipalOrderId));
+  }
   const lines = await tx
     .select()
     .from(invoiceLines)
@@ -56,6 +59,7 @@ export async function ensureMunicipalOrder(
   tx: Tx,
   invoice: { id: string; number: string; categories: string[] },
   workOrderId?: string | null,
+  options?: { syncLines?: boolean },
 ) {
   if (!invoice.categories.includes("grant-80k")) return null;
   const [existing] = await tx
@@ -69,7 +73,7 @@ export async function ensureMunicipalOrder(
         .set({ workOrderId, updatedAt: new Date() })
         .where(eq(municipalOrders.id, existing.id));
     }
-    await copyInvoiceLinesToMunicipal(tx, invoice.id, existing.id);
+    await copyInvoiceLinesToMunicipal(tx, invoice.id, existing.id, Boolean(options?.syncLines));
     return existing.id as string;
   }
   const [created] = await tx

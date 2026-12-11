@@ -954,6 +954,7 @@ invoicesRoute.post(
         tx,
         { id: invoiceId, number: current.number, categories: input.categories },
         existingOrder?.id ?? null,
+        { syncLines: true },
       );
       await tx.insert(auditLogs).values({
         actorId,

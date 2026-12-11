@@ -36544,7 +36544,7 @@ function workOrderReleaseCents(categories, totalCents) {
 }
 
 // server/municipalOrder.ts
-async function copyInvoiceLinesToMunicipal(tx, invoiceId, municipalOrderId) {
+async function copyInvoiceLinesToMunicipal(tx, invoiceId, municipalOrderId, replace = false) {
   const [invoice] = await tx.select({ currentVersion: invoices.currentVersion }).from(invoices).where(eq(invoices.id, invoiceId)).limit(1);
   if (!invoice) return;
   const [version3] = await tx.select({ id: invoiceVersions.id }).from(invoiceVersions).where(and(
@@ -36554,7 +36554,10 @@ async function copyInvoiceLinesToMunicipal(tx, invoiceId, municipalOrderId) {
   const versionId = version3?.id;
   if (!versionId) return;
   const existing = await tx.select({ id: municipalOrderLines.id }).from(municipalOrderLines).where(eq(municipalOrderLines.municipalOrderId, municipalOrderId)).limit(1);
-  if (existing.length) return;
+  if (existing.length && !replace) return;
+  if (existing.length) {
+    await tx.delete(municipalOrderLines).where(eq(municipalOrderLines.municipalOrderId, municipalOrderId));
+  }
   const lines = await tx.select().from(invoiceLines).where(eq(invoiceLines.versionId, versionId)).orderBy(asc(invoiceLines.sortOrder), asc(invoiceLines.id));
   if (!lines.length) return;
   await tx.insert(municipalOrderLines).values(lines.map((line2, index2) => ({
@@ -36575,14 +36578,14 @@ async function copyInvoiceLinesToMunicipal(tx, invoiceId, municipalOrderId) {
     productStyleText: line2.productStyleText
   })));
 }
-async function ensureMunicipalOrder(tx, invoice, workOrderId) {
+async function ensureMunicipalOrder(tx, invoice, workOrderId, options) {
   if (!invoice.categories.includes("grant-80k")) return null;
   const [existing] = await tx.select({ id: municipalOrders.id, workOrderId: municipalOrders.workOrderId }).from(municipalOrders).where(eq(municipalOrders.invoiceId, invoice.id)).limit(1);
   if (existing) {
     if (workOrderId && !existing.workOrderId) {
       await tx.update(municipalOrders).set({ workOrderId, updatedAt: /* @__PURE__ */ new Date() }).where(eq(municipalOrders.id, existing.id));
     }
-    await copyInvoiceLinesToMunicipal(tx, invoice.id, existing.id);
+    await copyInvoiceLinesToMunicipal(tx, invoice.id, existing.id, Boolean(options?.syncLines));
     return existing.id;
   }
   const [created] = await tx.insert(municipalOrders).values({
@@ -37349,7 +37352,8 @@ invoicesRoute.post(
         await ensureMunicipalOrder(
           tx,
           { id: invoiceId, number: current.number, categories: input2.categories },
-          existingOrder?.id ?? null
+          existingOrder?.id ?? null,
+          { syncLines: true }
         );
         await tx.insert(auditLogs).values({
           actorId,
