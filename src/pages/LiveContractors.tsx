@@ -64,7 +64,8 @@ export function LiveContractors() {
       setRows(data.map((row) => {
         const kind = row.kind ?? "foreman";
         const mainWorks = normalizeWorks(kind, row.mainWorks?.length ? row.mainWorks : row.mainWork ? [row.mainWork] : []);
-        return { ...row, mainWorks, mainWork: mainWorks[0] ?? row.mainWork, scope: mainWorks.length ? mainWorks.join("、") : row.scope };
+        const firstWork = mainWorks[0] ?? row.mainWork ?? "";
+        return { ...row, mainWorks, mainWork: firstWork, specialty: firstWork ? specialtyFor(kind, firstWork) : row.specialty, scope: mainWorks.length ? mainWorks.join("、") : row.scope };
       }));
       setError("");
     } catch (e) { setError(e instanceof ApiError ? e.message : "未能讀取師傅。"); }
