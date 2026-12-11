@@ -13705,3 +13705,17 @@ textarea::placeholder {
   .municipal-document-page .document-totals .total { padding: 5px 0; font-size: 12pt; }
   @page { size: A4 portrait; margin: 8mm; }
 }
+
+
+.dialog.assignment-dialog {
+  width: 760px;
+}
+.assignment-dialog .dialog-body {
+  padding: 24px 28px 28px;
+}
+.assignment-dialog .form-grid {
+  gap: 16px 20px;
+}
+@media (max-width: 820px) {
+  .dialog.assignment-dialog { width: 100%; }
+}

@@ -1078,10 +1078,42 @@ export function LiveWorkOrderDetail() {
         </form>
       </Dialog>}
 
-      {assignmentOpen && <Dialog title={editingAssignmentId ? "更改安排" : "安排施工"} onClose={() => setAssignmentOpen(false)}>
+      {assignmentOpen && <Dialog className="assignment-dialog" title={editingAssignmentId ? "更改安排" : "安排施工"} onClose={() => setAssignmentOpen(false)}>
         <form onSubmit={addAssignment}>
           <p className="dialog-intro">正在安排：{assignmentLineIds.length ? order.lines.find((line) => line.id === assignmentLineIds[0])?.name : "整個工程"}</p>
-          <div className="form-grid two"><Field label="師傅資料"><select value={assignmentContractorId} onChange={(e) => { const selected = resourceOptions.find((item) => item.id === e.target.value); setAssignmentContractorId(e.target.value); if (selected) { setWorkerName(selected.name); setTrade(selected.specialty ?? ""); } }}><option value="">自由輸入</option>{resourceOptions.map((resource) => <option key={resource.id} value={resource.id}>{resource.name}（{resource.specialty || "師傅"}）</option>)}</select></Field><Field label="執行師傅" required><input value={workerName} onChange={(e) => setWorkerName(e.target.value)} required /></Field><Field label="工種"><input value={trade} onChange={(e) => setTrade(e.target.value)} /></Field><Field label="師傅收費"><select value={assignmentFeeMode} onChange={(e) => setAssignmentFeeMode(e.target.value as typeof assignmentFeeMode)}><option value="project60">項目6成</option><option value="daily">日薪</option><option value="fixed">固定價</option><option value="custom">自訂</option></select></Field>{assignmentFeeMode === "project60" ? <Field label="項目6成收費"><input readOnly value={fee} /></Field> : <Field label={assignmentFeeMode === "daily" ? "日薪（HKD）" : assignmentFeeMode === "fixed" ? "固定價（HKD）" : "自訂收費（HKD）"}><input type="number" min="0" value={fee} onChange={(e) => setFee(e.target.value)} /></Field>}<Field label="項目佣金"><label className="checkbox-label"><input type="checkbox" checked={projectCommissionEnabled} onChange={(e) => setProjectCommissionEnabled(e.target.checked)} /> 啟用項目佣金</label></Field>{projectCommissionEnabled && <Field label="項目佣金金額（HKD）"><input type="number" min="0" value={projectCommissionAmount} onChange={(e) => setProjectCommissionAmount(e.target.value)} /></Field>}<Field label="開工日期"><input type="date" value={assignmentStart} onChange={(e) => setAssignmentStart(e.target.value)} /></Field><Field label="完工日期"><input type="date" value={assignmentEnd} onChange={(e) => setAssignmentEnd(e.target.value)} /></Field><Field label="時段"><select value={assignmentTime} onChange={(e) => setAssignmentTime(e.target.value)}><option value="">未定</option><option>上午</option><option>下午</option><option>全天</option></select></Field><Field label="施工項目"><select multiple value={assignmentLineIds} onChange={(e) => setAssignmentLineIds(Array.from(e.target.selectedOptions).map((option) => option.value))}>{order.lines.map((line) => <option key={line.id} value={line.id}>{line.name}</option>)}</select></Field><Field label="扣減材料"><input value={materialItem} onChange={(e) => setMaterialItem(e.target.value)} /></Field><Field label="扣減材料金額"><input type="number" min="0" value={materialAmount} onChange={(e) => setMaterialAmount(e.target.value)} /></Field></div>
+          <div className="form-grid two">
+            <Field label="執行師傅" required>
+              <select value={assignmentContractorId} onChange={(event) => {
+                const selected = resourceOptions.find((item) => item.id === event.target.value);
+                setAssignmentContractorId(event.target.value);
+                if (selected) setWorkerName(selected.name);
+                if (!event.target.value) setWorkerName("");
+              }}>
+                <option value="">自由輸入</option>
+                {resourceOptions.map((resource) => <option key={resource.id} value={resource.id}>{resource.name}（{resource.specialty || "師傅"}）</option>)}
+              </select>
+            </Field>
+            <Field label="開工日期" required><input type="date" required value={assignmentStart} onChange={(event) => setAssignmentStart(event.target.value)} /></Field>
+          </div>
+          {!assignmentContractorId && <Field label="師傅名稱" required><input value={workerName} onChange={(event) => setWorkerName(event.target.value)} placeholder="輸入師傅名稱" required /></Field>}
+          <div className="form-grid two">
+            <Field label="完工日期" required><input type="date" required min={assignmentStart} value={assignmentEnd} onChange={(event) => setAssignmentEnd(event.target.value)} /></Field>
+            <Field label="時段"><select value={assignmentTime} onChange={(event) => setAssignmentTime(event.target.value)}><option value="">未定</option><option>上午</option><option>下午</option><option>全天</option></select></Field>
+          </div>
+          <div className="form-grid two">
+            <Field label="師傅收費模式"><select value={assignmentFeeMode} onChange={(event) => setAssignmentFeeMode(event.target.value as typeof assignmentFeeMode)}><option value="project60">項目6成</option><option value="daily">日薪</option><option value="fixed">固定價</option><option value="custom">自訂</option></select></Field>
+            <Field label="師傅收費（可修改）" required><input type="number" min="0" value={fee} readOnly={assignmentFeeMode === "project60"} onChange={(event) => setFee(event.target.value)} placeholder={assignmentFeeMode === "project60" ? "項目6成自動計算" : "輸入師傅收費"} /></Field>
+          </div>
+          <div className="form-grid two">
+            <Field label="工種"><input value={trade} onChange={(event) => setTrade(event.target.value)} /></Field>
+            <Field label="項目佣金"><label className="checkbox-label"><input type="checkbox" checked={projectCommissionEnabled} onChange={(event) => setProjectCommissionEnabled(event.target.checked)} /> 啟用項目佣金</label></Field>
+          </div>
+          {projectCommissionEnabled && <Field label="項目佣金金額（HKD）"><input type="number" min="0" value={projectCommissionAmount} onChange={(event) => setProjectCommissionAmount(event.target.value)} /></Field>}
+          <div className="form-grid two">
+            <Field label="扣減材料"><select value={materialItem} onChange={(event) => setMaterialItem(event.target.value)}><option value="">沒有</option>{["瓷磚", "浴屏", "馬桶", "龍頭", "吸咀", "隔器", "制面", "新增項目"].map((item) => <option key={item} value={item}>{item}</option>)}</select></Field>
+            <Field label="扣減材料金額"><input type="number" min="0" value={materialAmount} onChange={(event) => setMaterialAmount(event.target.value)} placeholder="0" /></Field>
+          </div>
+          <Field label="施工項目"><select multiple value={assignmentLineIds} onChange={(event) => setAssignmentLineIds(Array.from(event.target.selectedOptions).map((option) => option.value))}>{order.lines.map((line) => <option key={line.id} value={line.id}>{line.name}</option>)}</select></Field>
           <div className="dialog-actions"><Button type="button" onClick={() => setAssignmentOpen(false)}>取消</Button><Button type="submit" variant="primary" disabled={assignmentSaving}>{assignmentSaving ? "儲存中…" : "儲存安排"}</Button></div>
         </form>
       </Dialog>}

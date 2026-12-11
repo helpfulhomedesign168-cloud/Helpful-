@@ -151,11 +151,13 @@ export function Dialog({
   onClose,
   children,
   wide = false,
+  className = "",
 }: {
   title: string;
   onClose: () => void;
   children: React.ReactNode;
   wide?: boolean;
+  className?: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
@@ -204,7 +206,7 @@ export function Dialog({
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className={`dialog ${wide ? "dialog-wide" : ""}`}
+        className={`dialog ${wide ? "dialog-wide" : ""} ${className}`}
       >
         <div className="dialog-head">
           <h2>{title}</h2>
