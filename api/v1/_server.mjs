@@ -36569,7 +36569,7 @@ async function copyInvoiceLinesToMunicipal(tx, invoiceId, municipalOrderId) {
     dimensionUnit: null,
     quantity: line2.quantity,
     unit: line2.unit,
-    unitPriceCents: line2.unitPriceCents,
+    unitPriceCents: Number(line2.quantity) > 0 ? Math.round(line2.amountCents / Number(line2.quantity)) : line2.unitPriceCents,
     amountCents: line2.amountCents,
     sortOrder: index2,
     productStyleText: line2.productStyleText

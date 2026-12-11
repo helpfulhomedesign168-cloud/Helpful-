@@ -104,10 +104,10 @@ function configureSheet(sheet: import("exceljs").Worksheet) {
   sheet.getRow(9).height = 29;
 }
 
-function addHeader(sheet: import("exceljs").Worksheet, invoice: InvoiceDetailData, logoId: number | null) {
+function addHeader(sheet: import("exceljs").Worksheet, invoice: InvoiceDetailData, logoId: number | null, options?: { title?: string; showCategories?: boolean; number?: string }) {
   if (logoId !== null) sheet.addImage(logoId, { tl: { col: 1, row: 1 }, ext: { width: 330, height: 59 } });
   sheet.mergeCells("B2:F3");
-  const number = mergeRows(sheet, 2, 8, 2, 9, invoice.number);
+  const number = mergeRows(sheet, 2, 8, 2, 9, options?.number ?? invoice.number);
   style(sheet, 2, 8, 9, { size: 20, bold: true, color: "FFC00000", align: "right" });
   const dateLabel = sheet.getCell(3, 8);
   dateLabel.value = "日期 :";
@@ -118,17 +118,19 @@ function addHeader(sheet: import("exceljs").Worksheet, invoice: InvoiceDetailDat
   style(sheet, 3, 9, 9, { size: 11, align: "center", numFmt: "dd / mm / yyyy" });
   mergeRows(sheet, 4, 2, 4, 9, "九龍荔枝角長義街 2-4 號新昌工業大廈 2 樓 202A 室\ninfo@helpfulhomedesign.com.hk   |   +852 6600 2878   |   +852 3615 0180");
   style(sheet, 4, 2, 9, { size: 9, color: MUTED });
-  const flags: Array<[string, string, number, number]> = [
-    ["group-buy", "團購", 2, 3],
-    ["grant-80k", "8萬資助", 4, 5],
-    ["self-pay", "自費", 6, 7],
-  ];
-  for (const [key, label, from, to] of flags) {
-    sheet.mergeCells(5, from, 5, to);
-    sheet.getCell(5, from).value = `${invoice.categories.includes(key) ? "✓ " : ""}${label}`;
-    style(sheet, 5, from, to, { size: 10, bold: invoice.categories.includes(key), align: "left" });
+  if (options?.showCategories !== false) {
+    const flags: Array<[string, string, number, number]> = [
+      ["group-buy", "團購", 2, 3],
+      ["grant-80k", "8萬資助", 4, 5],
+      ["self-pay", "自費", 6, 7],
+    ];
+    for (const [key, label, from, to] of flags) {
+      sheet.mergeCells(5, from, 5, to);
+      sheet.getCell(5, from).value = `${invoice.categories.includes(key) ? "✓ " : ""}${label}`;
+      style(sheet, 5, from, to, { size: 10, bold: invoice.categories.includes(key), align: "left" });
+    }
   }
-  const title = mergeRows(sheet, 6, 2, 6, 9, "Invoice / INVOICE");
+  const title = mergeRows(sheet, 6, 2, 6, 9, options?.title ?? "Invoice / INVOICE");
   style(sheet, 6, 2, 9, { size: 22, bold: true, align: "center", wrap: false });
   return number;
 }
@@ -253,7 +255,7 @@ function addStamp(sheet: import("exceljs").Worksheet, stampId: number | null, ro
   sheet.addImage(stampId, { tl: { col: 7, row }, ext: { width: 100, height: 98 } });
 }
 
-export async function exportLiveInvoiceExcel(invoice: InvoiceDetailData) {
+export async function exportLiveInvoiceExcel(invoice: InvoiceDetailData, options?: { title?: string; showCategories?: boolean; number?: string }) {
   const ExcelJS = (await import("exceljs")).default;
   const workbook = new ExcelJS.Workbook();
   workbook.creator = "好幫手家居裝修設計有限公司";
@@ -269,7 +271,7 @@ export async function exportLiveInvoiceExcel(invoice: InvoiceDetailData) {
     const sheet = workbook.addWorksheet(pageIndex === 0 ? "Invoice" : `續頁${pageIndex > 1 ? ` ${pageIndex}` : ""}`);
     configureSheet(sheet);
     if (isFirst) {
-      addHeader(sheet, invoice, logoId);
+      addHeader(sheet, invoice, logoId, options);
       addCustomer(sheet, invoice);
       addTableHeader(sheet);
     }
@@ -294,5 +296,5 @@ export async function exportLiveInvoiceExcel(invoice: InvoiceDetailData) {
   });
 
   const buffer = await workbook.xlsx.writeBuffer();
-  downloadBlob(new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), `好幫手_Invoice_${invoice.number}.xlsx`);
+  downloadBlob(new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), `好幫手_Invoice_${options?.number ?? invoice.number}.xlsx`);
 }

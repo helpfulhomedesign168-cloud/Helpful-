@@ -5,7 +5,7 @@ function money(value: number) {
   return new Intl.NumberFormat("zh-HK", { style: "currency", currency: "HKD", minimumFractionDigits: 2 }).format(value);
 }
 
-function InvoicePage({ data, lines, index, total }: { data: InvoiceDocumentData; lines: InvoiceDocumentLine[]; index: number; total: number }) {
+function InvoicePage({ data, lines, index, total, title, showCategories }: { data: InvoiceDocumentData; lines: InvoiceDocumentLine[]; index: number; total: number; title: string; showCategories: boolean }) {
   const first = index === 0;
   const last = index === total - 1;
   const startNumber = first ? 1 : 8 + (index - 1) * 10;
@@ -31,12 +31,12 @@ function InvoicePage({ data, lines, index, total }: { data: InvoiceDocumentData;
             <div className="excel-invoice-no"><strong>{data.number}</strong><span>日期 : <b>{data.date}</b></span></div>
           </header>
           <div className="excel-company-line">九龍荔枝角長義街 2-4 號新昌工業大廈 2 樓 202A 室<br />info@helpfulhomedesign.com.hk　|　+852 6600 2878　|　+852 3615 0180</div>
-          <div className="excel-category-flags" aria-label="發票分類">
+          {showCategories && <div className="excel-category-flags" aria-label="發票分類">
             <span className={data.categories.includes("group-buy") ? "active" : ""}><b>{data.categories.includes("group-buy") ? "✓" : ""}</b>團購</span>
             <span className={data.categories.includes("grant-80k") ? "active" : ""}><b>{data.categories.includes("grant-80k") ? "✓" : ""}</b>8萬資助</span>
             <span className={data.categories.includes("self-pay") ? "active" : ""}><b>{data.categories.includes("self-pay") ? "✓" : ""}</b>自費</span>
-          </div>
-          <h1 className="excel-invoice-title">Invoice / INVOICE</h1>
+          </div>}
+          <h1 className="excel-invoice-title">{title}</h1>
           <div className="excel-customer">
             <div><span>客戶姓名</span><strong>{data.customer.name}</strong></div>
             <div><span>客戶電話</span><strong>{data.customer.phone}</strong></div>
@@ -77,7 +77,7 @@ function InvoicePage({ data, lines, index, total }: { data: InvoiceDocumentData;
   );
 }
 
-export function InvoiceExcelPreview({ data }: { data: InvoiceDocumentData }) {
+export function InvoiceExcelPreview({ data, title = "Invoice / INVOICE", showCategories = true }: { data: InvoiceDocumentData; title?: string; showCategories?: boolean }) {
   const pages = splitInvoicePages(data.lines);
-  return <>{pages.map((lines, index) => <InvoicePage key={index} data={data} lines={lines} index={index} total={pages.length} />)}</>;
+  return <>{pages.map((lines, index) => <InvoicePage key={index} data={data} lines={lines} index={index} total={pages.length} title={title} showCategories={showCategories} />)}</>;
 }

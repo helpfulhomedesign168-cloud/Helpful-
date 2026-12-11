@@ -44,7 +44,7 @@ async function copyInvoiceLinesToMunicipal(tx: Tx, invoiceId: string, municipalO
     dimensionUnit: null,
     quantity: line.quantity,
     unit: line.unit,
-    unitPriceCents: line.unitPriceCents,
+    unitPriceCents: Number(line.quantity) > 0 ? Math.round(line.amountCents / Number(line.quantity)) : line.unitPriceCents,
     amountCents: line.amountCents,
     sortOrder: index,
     productStyleText: line.productStyleText,

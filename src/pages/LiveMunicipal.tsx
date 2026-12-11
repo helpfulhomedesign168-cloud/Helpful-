@@ -5,7 +5,8 @@ import { useAuth } from "../auth";
 import { apiRequest, ApiError } from "../api/client";
 import { Badge, Button, Empty, Field, PageHead } from "../components/ui";
 import { money } from "../domain/types";
-import { exportMunicipalExcel } from "../exportMunicipalExcel";
+import { exportLiveInvoiceExcel } from "../exportLiveInvoiceExcel";
+import type { InvoiceDetailData } from "../api/client";
 import { formatQuantity } from "../invoiceLayout";
 
 type MunicipalRow = {
@@ -174,7 +175,14 @@ export function LiveMunicipalOrderDetail() {
           <Button onClick={() => nav(`/documents/municipal/${id}`)}><Eye size={18} /> 預覽</Button>
           <Button disabled={exporting} onClick={async () => {
             setExporting(true);
-            try { await exportMunicipalExcel({ ...order, lines }); } catch (error) { setError(error instanceof Error ? error.message : "匯出失敗。"); } finally { setExporting(false); }
+            try {
+              const invoice = await apiRequest<InvoiceDetailData>(`/invoices/${order.invoice.id}`, accessToken);
+              await exportLiveInvoiceExcel(invoice, {
+                title: "Quotation / QUOTATION",
+                showCategories: false,
+                number: order.number,
+              });
+            } catch (error) { setError(error instanceof Error ? error.message : "匯出失敗。"); } finally { setExporting(false); }
           }}><Download size={18} /> {exporting ? "匯出中…" : "匯出"}</Button>
         </div>
       </div>
