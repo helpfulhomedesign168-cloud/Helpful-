@@ -13719,3 +13719,31 @@ textarea::placeholder {
 @media (max-width: 820px) {
   .dialog.assignment-dialog { width: 100%; }
 }
+
+
+.assignment-line-picker {
+  display: grid;
+  gap: 6px;
+  max-height: 190px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 8px;
+  background: #fafbf7;
+}
+.assignment-line-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 9px 10px;
+  border-radius: 7px;
+  cursor: pointer;
+  font-weight: 500;
+  color: #26301f;
+}
+.assignment-line-option:hover { background: #eef3e7; }
+.assignment-line-option.selected { background: #e4efd7; }
+.assignment-line-option input { width: 18px; height: 18px; margin-top: 2px; accent-color: #ef7d1a; flex: none; }
+.assignment-line-option span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.assignment-line-option strong { font-size: 14px; font-weight: 600; line-height: 1.35; }
+.assignment-line-option small { color: #6b7560; font-size: 12px; }

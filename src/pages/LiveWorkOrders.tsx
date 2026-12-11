@@ -1121,7 +1121,19 @@ export function LiveWorkOrderDetail() {
             <Field label="扣減材料金額"><input type="number" min="0" value={materialAmount} onChange={(event) => setMaterialAmount(event.target.value)} placeholder="0" /></Field>
           </div>
           {materialItem === "新增項目" && <Field label="新增材料名稱" required><input value={materialCustom} onChange={(event) => setMaterialCustom(event.target.value)} placeholder="例如：特色玻璃" /></Field>}
-          <Field label="施工項目"><select multiple value={assignmentLineIds} onChange={(event) => setAssignmentLineIds(Array.from(event.target.selectedOptions).map((option) => option.value))}>{order.lines.map((line) => <option key={line.id} value={line.id}>{line.name}</option>)}</select></Field>
+          <Field label={`施工項目（已選 ${assignmentLineIds.length} 項）`}>
+            <div className="assignment-line-picker">
+              {order.lines.map((line) => {
+                const checked = assignmentLineIds.includes(line.id);
+                return (
+                  <label key={line.id} className={checked ? "assignment-line-option selected" : "assignment-line-option"}>
+                    <input type="checkbox" checked={checked} onChange={() => setAssignmentLineIds((current) => checked ? current.filter((id) => id !== line.id) : [...current, line.id])} />
+                    <span><strong>{line.name}</strong>{line.position ? <small>{line.position}</small> : null}</span>
+                  </label>
+                );
+              })}
+            </div>
+          </Field>
           <Field label="安排備註"><input value={assignmentNotes} onChange={(event) => setAssignmentNotes(event.target.value)} placeholder="檔期或現場注意事項" /></Field>
           <div className="dialog-actions"><Button type="button" onClick={() => setAssignmentOpen(false)}>取消</Button><Button type="submit" variant="primary" disabled={assignmentSaving}>{assignmentSaving ? "儲存中…" : "儲存安排"}</Button></div>
         </form>
