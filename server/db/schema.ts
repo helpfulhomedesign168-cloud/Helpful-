@@ -526,6 +526,16 @@ export const municipalOrders = pgTable("municipal_orders", {
     .unique()
     .references(() => workOrders.id),
   status: text("status").default("active").notNull(),
+  discountCents: integer("discount_cents").default(0).notNull(),
+  notes: text("notes"),
+  salesName: text("sales_name"),
+  supervisorName: text("supervisor_name"),
+  team: text("team"),
+  customerName: text("customer_name"),
+  customerPhone: text("customer_phone"),
+  customerWhatsapp: text("customer_whatsapp"),
+  customerAddress: text("customer_address"),
+  customerDistrict: text("customer_district"),
   ...timestamps,
 });
 

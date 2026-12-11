@@ -34222,6 +34222,16 @@ var municipalOrders = pgTable("municipal_orders", {
   invoiceId: uuid("invoice_id").notNull().unique().references(() => invoices.id),
   workOrderId: uuid("work_order_id").unique().references(() => workOrders.id),
   status: text("status").default("active").notNull(),
+  discountCents: integer("discount_cents").default(0).notNull(),
+  notes: text("notes"),
+  salesName: text("sales_name"),
+  supervisorName: text("supervisor_name"),
+  team: text("team"),
+  customerName: text("customer_name"),
+  customerPhone: text("customer_phone"),
+  customerWhatsapp: text("customer_whatsapp"),
+  customerAddress: text("customer_address"),
+  customerDistrict: text("customer_district"),
   ...timestamps
 });
 var municipalOrderLines = pgTable("municipal_order_lines", {
@@ -36578,6 +36588,33 @@ async function copyInvoiceLinesToMunicipal(tx, invoiceId, municipalOrderId, repl
     productStyleText: line2.productStyleText
   })));
 }
+async function fillMunicipalHeader(tx, invoiceId, municipalOrderId) {
+  const [row] = await tx.select({
+    salesName: invoices.salesName,
+    supervisorName: invoices.supervisorName,
+    team: invoices.team,
+    notes: invoices.notes,
+    customerName: customers.name,
+    customerPhone: customers.phone,
+    customerWhatsapp: customers.whatsapp,
+    customerAddress: customers.address,
+    customerDistrict: customers.district
+  }).from(invoices).leftJoin(customers, eq(customers.id, invoices.customerId)).where(eq(invoices.id, invoiceId)).limit(1);
+  if (!row) return;
+  const [existing] = await tx.select({ customerName: municipalOrders.customerName }).from(municipalOrders).where(eq(municipalOrders.id, municipalOrderId)).limit(1);
+  if (existing?.customerName) return;
+  await tx.update(municipalOrders).set({
+    salesName: row.salesName,
+    supervisorName: row.supervisorName,
+    team: row.team,
+    notes: row.notes,
+    customerName: row.customerName,
+    customerPhone: row.customerPhone,
+    customerWhatsapp: row.customerWhatsapp,
+    customerAddress: row.customerAddress,
+    customerDistrict: row.customerDistrict
+  }).where(eq(municipalOrders.id, municipalOrderId));
+}
 async function ensureMunicipalOrder(tx, invoice, workOrderId, options) {
   if (!invoice.categories.includes("grant-80k")) return null;
   const [existing] = await tx.select({ id: municipalOrders.id, workOrderId: municipalOrders.workOrderId }).from(municipalOrders).where(eq(municipalOrders.invoiceId, invoice.id)).limit(1);
@@ -36586,6 +36623,7 @@ async function ensureMunicipalOrder(tx, invoice, workOrderId, options) {
       await tx.update(municipalOrders).set({ workOrderId, updatedAt: /* @__PURE__ */ new Date() }).where(eq(municipalOrders.id, existing.id));
     }
     await copyInvoiceLinesToMunicipal(tx, invoice.id, existing.id, Boolean(options?.syncLines));
+    await fillMunicipalHeader(tx, invoice.id, existing.id);
     return existing.id;
   }
   const [created] = await tx.insert(municipalOrders).values({
@@ -36594,7 +36632,10 @@ async function ensureMunicipalOrder(tx, invoice, workOrderId, options) {
     workOrderId: workOrderId ?? null,
     status: "active"
   }).onConflictDoNothing({ target: municipalOrders.invoiceId }).returning({ id: municipalOrders.id });
-  if (created?.id) await copyInvoiceLinesToMunicipal(tx, invoice.id, created.id);
+  if (created?.id) {
+    await copyInvoiceLinesToMunicipal(tx, invoice.id, created.id);
+    await fillMunicipalHeader(tx, invoice.id, created.id);
+  }
   return created?.id ?? null;
 }
 
@@ -39106,6 +39147,15 @@ photosRoute.delete(
 // server/routes/municipal.ts
 var updateSchema3 = external_exports.object({
   notes: external_exports.string().trim().max(1e3).nullable().optional(),
+  discountCents: external_exports.number().int().nonnegative().optional(),
+  salesName: external_exports.string().trim().max(120).nullable().optional(),
+  supervisorName: external_exports.string().trim().max(120).nullable().optional(),
+  team: external_exports.string().trim().max(20).nullable().optional(),
+  customerName: external_exports.string().trim().min(1).max(120).optional(),
+  customerPhone: external_exports.string().trim().min(1).max(40).optional(),
+  customerWhatsapp: external_exports.string().trim().max(40).nullable().optional(),
+  customerAddress: external_exports.string().trim().max(500).nullable().optional(),
+  customerDistrict: external_exports.string().trim().max(120).nullable().optional(),
   lines: external_exports.array(
     external_exports.object({
       sourceLineId: external_exports.string().uuid().nullable().optional(),
@@ -39288,10 +39338,19 @@ municipalRoute.patch(
           productStyleText: line2.productStyleText
         }))
       );
-      if (parsed.data.notes !== void 0) {
-        await tx.update(invoices).set({ notes: parsed.data.notes, updatedAt: /* @__PURE__ */ new Date() }).where(eq(invoices.id, order2.invoiceId));
-      }
-      await tx.update(municipalOrders).set({ updatedAt: /* @__PURE__ */ new Date() }).where(eq(municipalOrders.id, order2.id));
+      await tx.update(municipalOrders).set({
+        notes: parsed.data.notes,
+        discountCents: parsed.data.discountCents,
+        salesName: parsed.data.salesName,
+        supervisorName: parsed.data.supervisorName,
+        team: parsed.data.team,
+        customerName: parsed.data.customerName,
+        customerPhone: parsed.data.customerPhone,
+        customerWhatsapp: parsed.data.customerWhatsapp,
+        customerAddress: parsed.data.customerAddress,
+        customerDistrict: parsed.data.customerDistrict,
+        updatedAt: /* @__PURE__ */ new Date()
+      }).where(eq(municipalOrders.id, order2.id));
       await tx.insert(auditLogs).values({
         actorId: c2.get("user").id,
         action: "municipal_order_updated",

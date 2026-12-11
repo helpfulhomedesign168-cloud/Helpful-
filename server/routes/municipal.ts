@@ -19,6 +19,15 @@ import { hasCapability } from "../permissions";
 
 const updateSchema = z.object({
   notes: z.string().trim().max(1000).nullable().optional(),
+  discountCents: z.number().int().nonnegative().optional(),
+  salesName: z.string().trim().max(120).nullable().optional(),
+  supervisorName: z.string().trim().max(120).nullable().optional(),
+  team: z.string().trim().max(20).nullable().optional(),
+  customerName: z.string().trim().min(1).max(120).optional(),
+  customerPhone: z.string().trim().min(1).max(40).optional(),
+  customerWhatsapp: z.string().trim().max(40).nullable().optional(),
+  customerAddress: z.string().trim().max(500).nullable().optional(),
+  customerDistrict: z.string().trim().max(120).nullable().optional(),
   lines: z
     .array(
       z.object({
@@ -268,15 +277,21 @@ municipalRoute.patch(
           productStyleText: line.productStyleText,
         })),
       );
-      if (parsed.data.notes !== undefined) {
-        await tx
-          .update(invoices)
-          .set({ notes: parsed.data.notes, updatedAt: new Date() })
-          .where(eq(invoices.id, order.invoiceId));
-      }
       await tx
         .update(municipalOrders)
-        .set({ updatedAt: new Date() })
+        .set({
+          notes: parsed.data.notes,
+          discountCents: parsed.data.discountCents,
+          salesName: parsed.data.salesName,
+          supervisorName: parsed.data.supervisorName,
+          team: parsed.data.team,
+          customerName: parsed.data.customerName,
+          customerPhone: parsed.data.customerPhone,
+          customerWhatsapp: parsed.data.customerWhatsapp,
+          customerAddress: parsed.data.customerAddress,
+          customerDistrict: parsed.data.customerDistrict,
+          updatedAt: new Date(),
+        })
         .where(eq(municipalOrders.id, order.id));
       await tx.insert(auditLogs).values({
         actorId: c.get("user").id,

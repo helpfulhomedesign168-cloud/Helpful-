@@ -386,6 +386,13 @@
       "when": 1796962661100,
       "tag": "0054_municipal_orders_before_payment",
       "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "7",
+      "when": 1796974059531,
+      "tag": "0055_municipal_local_fields",
+      "breakpoints": true
     }
   ]
 }

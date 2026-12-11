@@ -6,7 +6,7 @@ import { apiRequest, ApiError } from "../api/client";
 import { Badge, Button, Empty, Field, PageHead } from "../components/ui";
 import { money } from "../domain/types";
 import { exportLiveInvoiceExcel } from "../exportLiveInvoiceExcel";
-import type { InvoiceDetailData } from "../api/client";
+import { municipalExportInvoice } from "../municipalDocument";
 import { formatQuantity } from "../invoiceLayout";
 
 type MunicipalRow = {
@@ -27,6 +27,16 @@ type MunicipalRow = {
 };
 
 type MunicipalDetail = Omit<MunicipalRow, "invoiceId" | "invoiceNumber" | "principalOrderId" | "principalOrderNumber" | "customerName" | "customerPhone"> & {
+  discountCents: number;
+  notes: string | null;
+  salesName: string | null;
+  supervisorName: string | null;
+  team: string | null;
+  customerName: string | null;
+  customerPhone: string | null;
+  customerWhatsapp: string | null;
+  customerAddress: string | null;
+  customerDistrict: string | null;
   invoice: {
     id: string;
     number: string;
@@ -103,15 +113,9 @@ export function LiveMunicipalOrderDetail() {
   const [exporting, setExporting] = useState(false);
   const [notice, setNotice] = useState("");
   const [invoiceNote, setInvoiceNote] = useState("");
-  const [invoiceData, setInvoiceData] = useState<InvoiceDetailData | null>(null);
   const [salesName, setSalesName] = useState("");
   const [supervisorName, setSupervisorName] = useState("");
   const [team, setTeam] = useState<"" | "A" | "B" | "C">("");
-  const [isAdditional, setIsAdditional] = useState(false);
-  const [reason, setReason] = useState("修改市建單");
-  const [categories, setCategories] = useState<string[]>([]);
-  const [grantApplicationNumber, setGrantApplicationNumber] = useState("");
-  const [grantApprovedAmount, setGrantApprovedAmount] = useState("");
   const [invoiceDiscount, setInvoiceDiscount] = useState("");
   const [staffOptions, setStaffOptions] = useState<Array<{ id: string; name: string; role: string }>>([]);
   const [customerForm, setCustomerForm] = useState({ name: "", phone: "", whatsapp: "", address: "", district: "" });
@@ -123,23 +127,17 @@ export function LiveMunicipalOrderDetail() {
       .then(async (data) => {
         setOrder(data);
         setLines(data.lines);
-        setInvoiceNote(data.invoice.notes ?? "");
-        const invoice = await apiRequest<InvoiceDetailData>(`/invoices/${data.invoice.id}`, accessToken);
-        setInvoiceData(invoice);
-        setSalesName(invoice.salesName ?? "");
-        setSupervisorName(invoice.supervisorName ?? "");
-        setTeam((invoice.team as "" | "A" | "B" | "C") ?? "");
-        setIsAdditional(Boolean(invoice.isAdditional));
-        setCategories(invoice.categories);
-        setGrantApplicationNumber(invoice.grantApplicationNumber ?? "");
-        setGrantApprovedAmount(invoice.grantApprovedAmountCents ? String(invoice.grantApprovedAmountCents / 100) : "");
-        setInvoiceDiscount(invoice.discountCents ? String(invoice.discountCents / 100) : "");
+        setInvoiceNote(data.notes ?? "");
+        setInvoiceDiscount(data.discountCents ? String(data.discountCents / 100) : "");
+        setSalesName(data.salesName ?? "");
+        setSupervisorName(data.supervisorName ?? "");
+        setTeam((data.team as "" | "A" | "B" | "C") ?? "");
         setCustomerForm({
-          name: invoice.customer.name,
-          phone: invoice.customer.phone,
-          whatsapp: invoice.customer.whatsapp ?? "",
-          address: invoice.customer.address ?? "",
-          district: invoice.customer.district ?? "",
+          name: data.customerName ?? data.customer.name,
+          phone: data.customerPhone ?? data.customer.phone,
+          whatsapp: data.customerWhatsapp ?? "",
+          address: data.customerAddress ?? data.customer.address ?? "",
+          district: data.customerDistrict ?? data.customer.district ?? "",
         });
         const staff = await apiRequest<Array<{ id: string; name: string; role: string }>>("/staff?roles=sales,supervisor,head", accessToken).catch(() => []);
         setStaffOptions(staff);
@@ -159,69 +157,56 @@ export function LiveMunicipalOrderDetail() {
   }
 
   async function save() {
-    if (!order || !invoiceData || !canEdit) return;
-    if (reason.trim().length < 3) { setError("請填寫修改原因。"); return; }
+    if (!order || !canEdit) return;
     setSaving(true);
     setError("");
     setNotice("");
     try {
-      const linesPayload = lines.map((line) => {
-        const invoiceLine = invoiceData.lines.find((item) => item.id === line.sourceLineId);
-        const quantity = Number(line.quantity) || 0;
-        const computed = Math.round(quantity * line.unitPriceCents);
-        return {
-          serviceId: invoiceLine?.serviceId ?? undefined,
-          name: line.name,
-          position: line.position || undefined,
-          quantity,
-          unit: line.unit || "項",
-          unitPriceCents: line.unitPriceCents,
-          amountCents: line.amountCents,
-          ...(line.amountCents !== computed ? { manualAmountCents: line.amountCents, manualAmountReason: "市建單" } : {}),
-          notes: line.description || undefined,
-          productStyleText: line.productStyleText || undefined,
-          commissionExcludedForSales: invoiceLine?.commissionExcludedForSales,
-        };
-      });
-      const plan = invoiceData.paymentStatus?.installments.map((stage) => ({ label: stage.label, percentage: stage.percentage }));
-      await apiRequest(`/invoices/${order.invoice.id}/amendments`, accessToken, {
-        method: "POST",
+      await apiRequest(`/municipal-orders/${id}`, accessToken, {
+        method: "PATCH",
         body: JSON.stringify({
-          date: invoiceData.createdAt.slice(0, 10),
-          salesName,
-          supervisorName,
-          team: team || null,
-          isAdditional,
-          parentInvoiceId: invoiceData.parentInvoiceId ?? null,
-          categories,
-          discountCents: Math.round((Number(invoiceDiscount) || 0) * 100),
           notes: invoiceNote.trim() || null,
-          paymentPlan: plan,
-          expectedVersion: invoiceData.currentVersion,
-          discountRate: Number(invoiceData.discountRate ?? 1),
-          grant: categories.includes("grant-80k") ? {
-            applicationNumber: grantApplicationNumber || undefined,
-            approvedAmountCents: Number(grantApprovedAmount) > 0 ? Math.round(Number(grantApprovedAmount) * 100) : undefined,
-          } : undefined,
-          customer: {
-            name: customerForm.name,
-            phone: customerForm.phone,
-            whatsapp: customerForm.whatsapp || undefined,
-            address: customerForm.address || undefined,
-            district: customerForm.district || undefined,
-          },
-          lines: linesPayload,
-          reason: reason.trim(),
+          discountCents: Math.round((Number(invoiceDiscount) || 0) * 100),
+          salesName: salesName || null,
+          supervisorName: supervisorName || null,
+          team: team || null,
+          customerName: customerForm.name,
+          customerPhone: customerForm.phone,
+          customerWhatsapp: customerForm.whatsapp || null,
+          customerAddress: customerForm.address || null,
+          customerDistrict: customerForm.district || null,
+          lines: lines.map((line) => ({
+            sourceLineId: line.sourceLineId || undefined,
+            name: line.name,
+            description: line.description || undefined,
+            position: line.position || undefined,
+            measure: line.measure || undefined,
+            length: line.length === null || line.length === "" ? undefined : Number(line.length),
+            width: line.width === null || line.width === "" ? undefined : Number(line.width),
+            dimensionUnit: line.dimensionUnit || undefined,
+            quantity: Number(line.quantity) || 0,
+            unit: line.unit,
+            unitPriceCents: line.unitPriceCents,
+            amountCents: line.amountCents,
+            productStyleText: line.productStyleText || undefined,
+          })),
         }),
       });
-      const [refreshedOrder, refreshedInvoice] = await Promise.all([
-        apiRequest<MunicipalDetail>(`/municipal-orders/${id}`, accessToken),
-        apiRequest<InvoiceDetailData>(`/invoices/${order.invoice.id}`, accessToken),
-      ]);
-      setOrder(refreshedOrder);
-      setLines(refreshedOrder.lines);
-      setInvoiceData(refreshedInvoice);
-      setInvoiceNote(refreshedInvoice.notes ?? "");
+      const refreshed = await apiRequest<MunicipalDetail>(`/municipal-orders/${id}`, accessToken);
+      setOrder(refreshed);
+      setLines(refreshed.lines);
+      setInvoiceNote(refreshed.notes ?? "");
+      setInvoiceDiscount(refreshed.discountCents ? String(refreshed.discountCents / 100) : "");
+      setSalesName(refreshed.salesName ?? "");
+      setSupervisorName(refreshed.supervisorName ?? "");
+      setTeam((refreshed.team as "" | "A" | "B" | "C") ?? "");
+      setCustomerForm({
+        name: refreshed.customerName ?? refreshed.customer.name,
+        phone: refreshed.customerPhone ?? refreshed.customer.phone,
+        whatsapp: refreshed.customerWhatsapp ?? "",
+        address: refreshed.customerAddress ?? refreshed.customer.address ?? "",
+        district: refreshed.customerDistrict ?? refreshed.customer.district ?? "",
+      });
       setNotice("市建單已更新。");
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "未能更新市建單。");
@@ -247,8 +232,7 @@ export function LiveMunicipalOrderDetail() {
           <Button disabled={exporting} onClick={async () => {
             setExporting(true);
             try {
-              const invoice = await apiRequest<InvoiceDetailData>(`/invoices/${order.invoice.id}`, accessToken);
-              await exportLiveInvoiceExcel(invoice, {
+              await exportLiveInvoiceExcel(municipalExportInvoice(order), {
                 title: "Quotation",
                 showCategories: false,
                 showPaymentPlan: false,
@@ -261,7 +245,7 @@ export function LiveMunicipalOrderDetail() {
       </div>
       <form className="list-panel live-invoice-edit" onSubmit={(event) => { event.preventDefault(); void save(); }}>
         <section className="live-edit-section">
-          <div className="live-edit-section-head"><div><h2>銷售資料</h2><p>更新 Sales、主管、Team、單種及 8萬資料；會同步正單。</p></div><Badge>{isAdditional ? "後加單" : "正式單"}</Badge></div>
+          <div className="live-edit-section-head"><div><h2>銷售資料</h2><p>只更新市建單，不會修改正單。</p></div><Badge>市建單</Badge></div>
           <div className="form-grid three">
             <Field label="Sales">
               <select value={salesName} disabled={!canEdit} onChange={(event) => setSalesName(event.target.value)}>
@@ -279,16 +263,6 @@ export function LiveMunicipalOrderDetail() {
             </Field>
             <Field label="Team"><select value={team} disabled={!canEdit} onChange={(event) => setTeam(event.target.value as "" | "A" | "B" | "C")}><option value="">未指定</option><option value="A">Team A</option><option value="B">Team B</option><option value="C">Team C</option></select></Field>
           </div>
-          <div className="form-grid two">
-            <Field label="單類"><label className="checkbox-label"><input type="checkbox" checked={isAdditional} disabled={!canEdit} onChange={(event) => setIsAdditional(event.target.checked)} /> 後加單</label></Field>
-            <Field label="修改原因" required><input value={reason} readOnly={!canEdit} onChange={(event) => setReason(event.target.value)} placeholder="例如：客戶加項" /></Field>
-          </div>
-          <Field label="單種">
-            <div className="order-category-chips">
-              {[["self-pay", "自費"], ["grant-80k", "8萬資助"], ["group-buy", "團購"]].map(([key, label]) => <button type="button" key={key} className={categories.includes(key) ? "selected" : ""} disabled={!canEdit} onClick={() => setCategories((current) => current.includes(key) ? (current.length === 1 ? current : current.filter((item) => item !== key)) : [...current, key])}>{label}</button>)}
-            </div>
-          </Field>
-          {categories.includes("grant-80k") && <div className="form-grid two"><Field label="8萬申請編號"><input value={grantApplicationNumber} readOnly={!canEdit} onChange={(event) => setGrantApplicationNumber(event.target.value)} /></Field><Field label="批核金額"><input type="number" min="0" step="0.01" value={grantApprovedAmount} readOnly={!canEdit} onChange={(event) => setGrantApprovedAmount(event.target.value)} /></Field></div>}
           <Field label="總價折扣（HKD，選填）"><input type="number" min="0" step="0.01" value={invoiceDiscount} readOnly={!canEdit} onChange={(event) => setInvoiceDiscount(event.target.value)} placeholder="0.00" /></Field>
           <Field label="備註（選填）"><textarea rows={2} maxLength={1000} value={invoiceNote} readOnly={!canEdit} onChange={(event) => setInvoiceNote(event.target.value)} placeholder="輸入會顯示在 Invoice 的備註" /></Field>
         </section>
@@ -301,14 +275,15 @@ export function LiveMunicipalOrderDetail() {
             <Field label="正單工程單"><input value={order.principal?.number ?? "未出工程單"} readOnly /></Field>
           </div>
           <div className="form-grid three">
-            <Field label="Invoice 總額"><input value={money(order.invoice.totalCents / 100)} readOnly /></Field>
+            <Field label="市建單總額"><input value={money(Math.max(0, lines.reduce((sum, line) => sum + line.amountCents, 0) - Math.round((Number(invoiceDiscount) || 0) * 100)) / 100)} readOnly /></Field>
+            <Field label="Invoice 總額（參考）"><input value={money(order.invoice.totalCents / 100)} readOnly /></Field>
             <Field label="Invoice 狀態"><input value={order.invoice.validPaidCents > 0 ? "已收款" : "未收款"} readOnly /></Field>
             <Field label="市建單狀態"><input value={order.status} readOnly /></Field>
           </div>
         </section>
 
         <section className="live-edit-section">
-          <div className="live-edit-section-head"><div><h2>客戶資料</h2><p>客戶聯絡及工程地址；會同步正單。</p></div></div>
+          <div className="live-edit-section-head"><div><h2>客戶資料</h2><p>只更新市建單，不會修改正單。</p></div></div>
           <div className="form-grid two">
             <Field label="客戶姓名"><input value={customerForm.name} readOnly={!canEdit} onChange={(event) => setCustomerForm((current) => ({ ...current, name: event.target.value }))} /></Field>
             <Field label="聯絡電話"><input value={customerForm.phone} readOnly={!canEdit} onChange={(event) => setCustomerForm((current) => ({ ...current, phone: event.target.value }))} /></Field>
@@ -336,7 +311,7 @@ export function LiveMunicipalOrderDetail() {
                       <td>{canEdit ? <input type="number" min="0.01" step="0.01" value={line.quantity} onChange={(event) => updateLine(line.id, { quantity: event.target.value })} /> : formatQuantity(line.quantity)}</td>
                       <td>{canEdit ? <input value={line.unit} onChange={(event) => updateLine(line.id, { unit: event.target.value })} /> : line.unit}</td>
                       <td>{canEdit ? <input type="number" min="0" step="0.01" value={line.unitPriceCents / 100} onChange={(event) => updateLine(line.id, { unitPriceCents: Math.round((Number(event.target.value) || 0) * 100) })} /> : money(line.unitPriceCents / 100)}</td>
-                      <td className="numeric">{money(amount / 100)}</td>
+                      <td className="numeric">{money(line.amountCents / 100)}</td>
                       {canEdit && <td><button type="button" className="icon-button" aria-label="移除項目" onClick={() => setLines((current) => current.filter((item) => item.id !== line.id))}><span aria-hidden>×</span></button></td>}
                     </tr>
                   );

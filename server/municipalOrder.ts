@@ -1,5 +1,5 @@
 import { and, asc, eq } from "drizzle-orm";
-import { invoiceLines, invoiceVersions, invoices, municipalOrderLines, municipalOrders } from "./db/schema";
+import { customers, invoiceLines, invoiceVersions, invoices, municipalOrderLines, municipalOrders } from "./db/schema";
 
 type Tx = any;
 
@@ -54,6 +54,43 @@ async function copyInvoiceLinesToMunicipal(tx: Tx, invoiceId: string, municipalO
   })));
 }
 
+async function fillMunicipalHeader(tx: Tx, invoiceId: string, municipalOrderId: string) {
+  const [row] = await tx
+    .select({
+      salesName: invoices.salesName,
+      supervisorName: invoices.supervisorName,
+      team: invoices.team,
+      notes: invoices.notes,
+      customerName: customers.name,
+      customerPhone: customers.phone,
+      customerWhatsapp: customers.whatsapp,
+      customerAddress: customers.address,
+      customerDistrict: customers.district,
+    })
+    .from(invoices)
+    .leftJoin(customers, eq(customers.id, invoices.customerId))
+    .where(eq(invoices.id, invoiceId))
+    .limit(1);
+  if (!row) return;
+  const [existing] = await tx
+    .select({ customerName: municipalOrders.customerName })
+    .from(municipalOrders)
+    .where(eq(municipalOrders.id, municipalOrderId))
+    .limit(1);
+  if (existing?.customerName) return;
+  await tx.update(municipalOrders).set({
+    salesName: row.salesName,
+    supervisorName: row.supervisorName,
+    team: row.team,
+    notes: row.notes,
+    customerName: row.customerName,
+    customerPhone: row.customerPhone,
+    customerWhatsapp: row.customerWhatsapp,
+    customerAddress: row.customerAddress,
+    customerDistrict: row.customerDistrict,
+  }).where(eq(municipalOrders.id, municipalOrderId));
+}
+
 /** A grant invoice gets its municipal quotation immediately, before payment/work order. */
 export async function ensureMunicipalOrder(
   tx: Tx,
@@ -74,6 +111,7 @@ export async function ensureMunicipalOrder(
         .where(eq(municipalOrders.id, existing.id));
     }
     await copyInvoiceLinesToMunicipal(tx, invoice.id, existing.id, Boolean(options?.syncLines));
+    await fillMunicipalHeader(tx, invoice.id, existing.id);
     return existing.id as string;
   }
   const [created] = await tx
@@ -86,6 +124,9 @@ export async function ensureMunicipalOrder(
     })
     .onConflictDoNothing({ target: municipalOrders.invoiceId })
     .returning({ id: municipalOrders.id });
-  if (created?.id) await copyInvoiceLinesToMunicipal(tx, invoice.id, created.id);
+  if (created?.id) {
+    await copyInvoiceLinesToMunicipal(tx, invoice.id, created.id);
+    await fillMunicipalHeader(tx, invoice.id, created.id);
+  }
   return created?.id ?? null;
 }
