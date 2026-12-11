@@ -1,6 +1,7 @@
 import type { InvoiceDetailData } from "./api/client";
 import { downloadBlob } from "./download";
 import { documentMoney } from "./documentMoney";
+import { documentFilename } from "./documentFilename";
 import {
   invoiceAmounts,
   invoiceDate,
@@ -105,7 +106,7 @@ function configureSheet(sheet: import("exceljs").Worksheet) {
   sheet.getRow(9).height = 29;
 }
 
-function addHeader(sheet: import("exceljs").Worksheet, invoice: InvoiceDetailData, logoId: number | null, options?: { title?: string; showCategories?: boolean; number?: string }) {
+function addHeader(sheet: import("exceljs").Worksheet, invoice: InvoiceDetailData, logoId: number | null, options?: { title?: string; showCategories?: boolean; number?: string; contactPhone?: string }) {
   if (logoId !== null) sheet.addImage(logoId, { tl: { col: 1, row: 1 }, ext: { width: 330, height: 59 } });
   sheet.mergeCells("B2:F3");
   const number = mergeRows(sheet, 2, 8, 2, 9, options?.number ?? invoice.number);
@@ -117,7 +118,7 @@ function addHeader(sheet: import("exceljs").Worksheet, invoice: InvoiceDetailDat
   date.value = invoiceDate(invoice.createdAt);
   date.numFmt = "dd / mm / yyyy";
   style(sheet, 3, 9, 9, { size: 11, align: "center", numFmt: "dd / mm / yyyy" });
-  mergeRows(sheet, 4, 2, 4, 9, "九龍荔枝角長義街 2-4 號新昌工業大廈 2 樓 202A 室\ninfo@helpfulhomedesign.com.hk   |   +852 6600 2878   |   +852 3615 0180");
+  mergeRows(sheet, 4, 2, 4, 9, `九龍荔枝角長義街 2-4 號新昌工業大廈 2 樓 202A 室\ninfo@helpfulhomedesign.com.hk   |   ${options?.contactPhone ?? "+852 6600 2878"}   |   +852 3615 0180`);
   style(sheet, 4, 2, 9, { size: 9, color: MUTED });
   if (options?.showCategories !== false) {
     const flags: Array<[string, string, number, number]> = [
@@ -269,7 +270,7 @@ function addStamp(sheet: import("exceljs").Worksheet, stampId: number | null, ro
   sheet.addImage(stampId, { tl: { col: 7, row }, ext: { width: 100, height: 98 } });
 }
 
-export async function exportLiveInvoiceExcel(invoice: InvoiceDetailData, options?: { title?: string; showCategories?: boolean; showPaymentPlan?: boolean; number?: string; filenamePrefix?: string; depositPayment?: { date: string; method: string } }) {
+export async function exportLiveInvoiceExcel(invoice: InvoiceDetailData, options?: { title?: string; showCategories?: boolean; showPaymentPlan?: boolean; number?: string; filename?: string; contactPhone?: string; depositPayment?: { date: string; method: string } }) {
   const ExcelJS = (await import("exceljs")).default;
   const workbook = new ExcelJS.Workbook();
   workbook.creator = "好幫手家居裝修設計有限公司";
@@ -310,5 +311,5 @@ export async function exportLiveInvoiceExcel(invoice: InvoiceDetailData, options
   });
 
   const buffer = await workbook.xlsx.writeBuffer();
-  downloadBlob(new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), `${options?.filenamePrefix ?? "Invoice"}_${options?.number ?? invoice.number}.xlsx`);
+  downloadBlob(new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), options?.filename ?? documentFilename(options?.number ?? invoice.number, invoice.customer.address || invoice.customer.district || invoice.customer.name));
 }

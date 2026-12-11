@@ -7,6 +7,7 @@ import { Button, Empty } from "../components/ui";
 import { InvoiceExcelPreview } from "../components/InvoiceExcelPreview";
 import { exportLiveInvoiceExcel } from "../exportLiveInvoiceExcel";
 import { depositPaymentFromPayments } from "../invoiceLayout";
+import { documentFilename } from "../documentFilename";
 import { municipalDocumentData, municipalExportInvoice, type MunicipalDocumentOrder } from "../municipalDocument";
 
 export function LiveMunicipalDocument() {
@@ -45,7 +46,8 @@ export function LiveMunicipalDocument() {
                 showCategories: false,
                 showPaymentPlan: false,
                 number: order.number,
-                filenamePrefix: "Quotation",
+                filename: documentFilename(order.number, order.customerAddress || order.customerDistrict),
+                contactPhone: "+852 6111 5338",
                 depositPayment: depositPaymentFromPayments(payments),
               });
             } catch (error) {
@@ -62,6 +64,7 @@ export function LiveMunicipalDocument() {
         title="Quotation"
         showCategories={false}
         showPaymentPlan={false}
+        contactPhone="+852 6111 5338"
       />
     </div>
   );

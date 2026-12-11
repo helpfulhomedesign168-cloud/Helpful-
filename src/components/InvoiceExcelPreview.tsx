@@ -2,7 +2,7 @@ import type { InvoiceDocumentData, InvoiceDocumentLine } from "../invoiceLayout"
 import { cleanDocumentDescription, formatQuantity, splitInvoicePages } from "../invoiceLayout";
 import { documentMoney as money } from "../documentMoney";
 
-function InvoicePage({ data, lines, index, total, title, showCategories, showPaymentPlan }: { data: InvoiceDocumentData; lines: InvoiceDocumentLine[]; index: number; total: number; title: string; showCategories: boolean; showPaymentPlan: boolean }) {
+function InvoicePage({ data, lines, index, total, title, showCategories, showPaymentPlan, contactPhone = "+852 6600 2878" }: { data: InvoiceDocumentData; lines: InvoiceDocumentLine[]; index: number; total: number; title: string; showCategories: boolean; showPaymentPlan: boolean; contactPhone?: string }) {
   const first = index === 0;
   const last = index === total - 1;
   const startNumber = first ? 1 : 8 + (index - 1) * 10;
@@ -27,7 +27,7 @@ function InvoicePage({ data, lines, index, total, title, showCategories, showPay
             <img className="excel-invoice-logo" src="/company-logo.png" alt="好幫手家居裝修設計有限公司" />
             <div className="excel-invoice-no"><strong>{data.number}</strong><span>日期 : <b>{data.date}</b></span></div>
           </header>
-          <div className="excel-company-line">九龍荔枝角長義街 2-4 號新昌工業大廈 2 樓 202A 室<br />info@helpfulhomedesign.com.hk　|　+852 6600 2878　|　+852 3615 0180</div>
+          <div className="excel-company-line">九龍荔枝角長義街 2-4 號新昌工業大廈 2 樓 202A 室<br />info@helpfulhomedesign.com.hk　|　{contactPhone}　|　+852 3615 0180</div>
           {showCategories && <div className="excel-category-flags" aria-label="發票分類">
             <span className={data.categories.includes("group-buy") ? "active" : ""}><b>{data.categories.includes("group-buy") ? "✓" : ""}</b>團購</span>
             <span className={data.categories.includes("grant-80k") ? "active" : ""}><b>{data.categories.includes("grant-80k") ? "✓" : ""}</b>8萬資助</span>
@@ -85,7 +85,7 @@ function InvoicePage({ data, lines, index, total, title, showCategories, showPay
   );
 }
 
-export function InvoiceExcelPreview({ data, title = "Invoice", showCategories = true, showPaymentPlan = true }: { data: InvoiceDocumentData; title?: string; showCategories?: boolean; showPaymentPlan?: boolean }) {
+export function InvoiceExcelPreview({ data, title = "Invoice", showCategories = true, showPaymentPlan = true, contactPhone }: { data: InvoiceDocumentData; title?: string; showCategories?: boolean; showPaymentPlan?: boolean; contactPhone?: string }) {
   const pages = splitInvoicePages(data.lines);
-  return <>{pages.map((lines, index) => <InvoicePage key={index} data={data} lines={lines} index={index} total={pages.length} title={title} showCategories={showCategories} showPaymentPlan={showPaymentPlan} />)}</>;
+  return <>{pages.map((lines, index) => <InvoicePage key={index} data={data} lines={lines} index={index} total={pages.length} title={title} showCategories={showCategories} showPaymentPlan={showPaymentPlan} contactPhone={contactPhone} />)}</>;
 }

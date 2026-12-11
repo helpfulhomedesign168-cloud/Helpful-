@@ -8,6 +8,7 @@ import { money } from "../domain/types";
 import { exportLiveInvoiceExcel } from "../exportLiveInvoiceExcel";
 import { municipalExportInvoice } from "../municipalDocument";
 import { depositPaymentFromPayments, formatQuantity } from "../invoiceLayout";
+import { documentFilename } from "../documentFilename";
 
 type MunicipalRow = {
   id: string;
@@ -240,7 +241,8 @@ export function LiveMunicipalOrderDetail() {
                 showCategories: false,
                 showPaymentPlan: false,
                 number: order.number,
-                filenamePrefix: "Quotation",
+                filename: documentFilename(order.number, order.customerAddress || order.customerDistrict),
+                contactPhone: "+852 6111 5338",
                 depositPayment: depositPaymentFromPayments(payments),
               });
             } catch (error) { setError(error instanceof Error ? error.message : "匯出失敗。"); } finally { setExporting(false); }
