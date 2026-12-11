@@ -316,7 +316,7 @@ municipalRoute.patch(
         action: "municipal_order_updated",
         entityType: "municipal_order",
         entityId: order.id,
-        after: { lines: parsed.data.lines.length },
+        after: { lines: parsed.data.lines?.length ?? 0, sent: parsed.data.sent },
         requestId: c.get("requestId"),
       });
     });
