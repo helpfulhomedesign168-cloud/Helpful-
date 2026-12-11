@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { getDb } from "../db/client";
 import {
   customers,
@@ -71,10 +71,10 @@ municipalRoute.get(
         validPaidCents: invoices.validPaidCents,
         principalOrderId: workOrders.id,
         principalOrderNumber: workOrders.number,
-        customerName: customers.name,
-        customerPhone: customers.phone,
-        customerAddress: customers.address,
-        customerDistrict: customers.district,
+        customerName: sql<string>`coalesce(${municipalOrders.customerName}, ${customers.name})`,
+        customerPhone: sql<string>`coalesce(${municipalOrders.customerPhone}, ${customers.phone})`,
+        customerAddress: sql<string | null>`coalesce(${municipalOrders.customerAddress}, ${customers.address})`,
+        customerDistrict: sql<string | null>`coalesce(${municipalOrders.customerDistrict}, ${customers.district})`,
       })
       .from(municipalOrders)
       .innerJoin(invoices, eq(municipalOrders.invoiceId, invoices.id))
