@@ -255,7 +255,7 @@ function addStamp(sheet: import("exceljs").Worksheet, stampId: number | null, ro
   sheet.addImage(stampId, { tl: { col: 7, row }, ext: { width: 100, height: 98 } });
 }
 
-export async function exportLiveInvoiceExcel(invoice: InvoiceDetailData, options?: { title?: string; showCategories?: boolean; number?: string }) {
+export async function exportLiveInvoiceExcel(invoice: InvoiceDetailData, options?: { title?: string; showCategories?: boolean; number?: string; filenamePrefix?: string }) {
   const ExcelJS = (await import("exceljs")).default;
   const workbook = new ExcelJS.Workbook();
   workbook.creator = "好幫手家居裝修設計有限公司";
@@ -296,5 +296,5 @@ export async function exportLiveInvoiceExcel(invoice: InvoiceDetailData, options
   });
 
   const buffer = await workbook.xlsx.writeBuffer();
-  downloadBlob(new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), `好幫手_Invoice_${options?.number ?? invoice.number}.xlsx`);
+  downloadBlob(new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), `${options?.filenamePrefix ?? "好幫手_Invoice"}_${options?.number ?? invoice.number}.xlsx`);
 }
