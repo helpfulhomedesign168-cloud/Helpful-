@@ -23,8 +23,13 @@ type Contractor = {
   trades: string[];
   active: boolean;
 };
-const FOREMAN_WORKS = ["判頭","打拆","清泥頭","水喉","電力","泥水","油漆","潔具","搭棚","煤氣","其他"];
-const WORKER_WORKS = ["油漆","傢俬安裝","雜工","水電","潔具","搭棚","煤氣","其他"];
+const COMMON_WORKS = ["打拆","清泥頭","水電","泥水","油漆","潔具","搭棚","煤氣","傢俬安裝","雜工","其他"];
+const FOREMAN_WORKS = ["判頭", ...COMMON_WORKS];
+const WORKER_WORKS = [...COMMON_WORKS];
+const WORK_ALIASES: Record<string, string> = { "水喉": "水電", "電力": "水電" };
+const worksFor = (kind: Kind) => kind === "foreman" ? FOREMAN_WORKS : WORKER_WORKS;
+const normalizeWorks = (kind: Kind, values: Array<string | null | undefined>) =>
+  [...new Set(values.filter((value): value is string => Boolean(value)).map((value) => WORK_ALIASES[value] ?? value).filter((value) => worksFor(kind).includes(value)))];
 const specialtyFor = (kind: Kind, work: string) =>
   kind === "foreman"
     ? work === "判頭" ? "工程判頭" : work === "打拆" || work === "清泥頭" ? "打拆判頭" : `${work}判頭`
@@ -61,15 +66,17 @@ export function LiveContractors() {
 
   const filtered = rows.filter((row) => row.active && row.kind && (tab === "all" || row.kind === tab)).sort((a, b) => (b.id || "").localeCompare(a.id || ""));
   const pager = usePagination(filtered, tab);
-  const works = editing?.kind === "worker" ? WORKER_WORKS : FOREMAN_WORKS;
+  const works = editing?.kind ? worksFor(editing.kind) : FOREMAN_WORKS;
   const set = (values: Partial<Contractor>) => setEditing((current) => current ? { ...current, ...values } : null);
   const setKind = (kind: Kind) => {
-    const work = kind === "foreman" ? "判頭" : "油漆";
-    set({ kind, type: kind === "foreman" ? "contractor" : "staff", mainWork: work, specialty: specialtyFor(kind, work), scope: work, trades: tradesFor(kind, work) });
+    const current = editing?.mainWorks?.length ? editing.mainWorks : editing?.mainWork ? [editing.mainWork] : [];
+    const next = normalizeWorks(kind, current);
+    const work = next[0] ?? (kind === "foreman" ? "判頭" : "油漆");
+    set({ kind, type: kind === "foreman" ? "contractor" : "staff", mainWorks: next.length ? next : [work], mainWork: work, specialty: specialtyFor(kind, work), scope: (next.length ? next : [work]).join("、"), trades: tradesFor(kind, work) });
   };
   function toggleMainWork(work: string) {
     if (!editing?.kind) return;
-    const current = editing.mainWorks?.length ? editing.mainWorks : (editing.mainWork ? [editing.mainWork] : []);
+    const current = normalizeWorks(editing.kind, editing.mainWorks?.length ? editing.mainWorks : (editing.mainWork ? [editing.mainWork] : []));
     const next = current.includes(work) ? current.filter((item) => item !== work) : [...current, work];
     const first = next[0] ?? work;
     set({ mainWorks: next, mainWork: first, specialty: specialtyFor(editing.kind, first), scope: next.join("、"), trades: tradesFor(editing.kind, first) });
