@@ -77,7 +77,7 @@ function InvoicePage({ data, lines, index, total, title, showCategories }: { dat
   );
 }
 
-export function InvoiceExcelPreview({ data, title = "Invoice / INVOICE", showCategories = true }: { data: InvoiceDocumentData; title?: string; showCategories?: boolean }) {
+export function InvoiceExcelPreview({ data, title = "Invoice", showCategories = true }: { data: InvoiceDocumentData; title?: string; showCategories?: boolean }) {
   const pages = splitInvoicePages(data.lines);
   return <>{pages.map((lines, index) => <InvoicePage key={index} data={data} lines={lines} index={index} total={pages.length} title={title} showCategories={showCategories} />)}</>;
 }

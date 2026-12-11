@@ -130,7 +130,7 @@ function addHeader(sheet: import("exceljs").Worksheet, invoice: InvoiceDetailDat
       style(sheet, 5, from, to, { size: 10, bold: invoice.categories.includes(key), align: "left" });
     }
   }
-  const title = mergeRows(sheet, 6, 2, 6, 9, options?.title ?? "Invoice / INVOICE");
+  const title = mergeRows(sheet, 6, 2, 6, 9, options?.title ?? "Invoice");
   style(sheet, 6, 2, 9, { size: 22, bold: true, align: "center", wrap: false });
   return number;
 }

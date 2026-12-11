@@ -178,7 +178,7 @@ export function LiveMunicipalOrderDetail() {
             try {
               const invoice = await apiRequest<InvoiceDetailData>(`/invoices/${order.invoice.id}`, accessToken);
               await exportLiveInvoiceExcel(invoice, {
-                title: "Quotation / QUOTATION",
+                title: "Quotation",
                 showCategories: false,
                 number: order.number,
                 filenamePrefix: "好幫手_報價單",
