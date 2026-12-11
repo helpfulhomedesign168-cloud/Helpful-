@@ -198,8 +198,9 @@ function addSummary(
     ["折扣／調整", amounts.adjustmentCents / 100, false],
     ["成交總額", amounts.totalCents / 100, true],
   ];
+  const summaryRowsStart = summaryRow + 1;
   rows.forEach(([label, value, total], index) => {
-    const row = summaryRow + index;
+    const row = summaryRowsStart + index;
     const labelCell = sheet.getCell(row, 8);
     labelCell.value = label;
     style(sheet, row, 8, 8, { size: total ? 12 : 11, bold: total, fill: total ? TOTAL_FILL : undefined, align: "right" });
@@ -210,7 +211,7 @@ function addSummary(
   });
 
   const first = amounts.plan[0];
-  const payStart = summaryRow + 4;
+  const payStart = summaryRowsStart + 3;
   const payRows: Array<[string, number]> = [];
   if (showPaymentPlan) {
     payRows.push([`來訂（${first.percentage}%）`, first.amountCents / 100]);
