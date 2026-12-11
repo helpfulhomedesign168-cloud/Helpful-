@@ -18,6 +18,7 @@ import { requireCapability } from "../guards";
 import { hasCapability } from "../permissions";
 
 const updateSchema = z.object({
+  sent: z.boolean().optional(),
   notes: z.string().trim().max(1000).nullable().optional(),
   discountCents: z.number().int().nonnegative().optional(),
   salesName: z.string().trim().max(120).nullable().optional(),
@@ -47,7 +48,8 @@ const updateSchema = z.object({
       }),
     )
     .min(1)
-    .max(300),
+    .max(300)
+    .optional(),
 });
 
 export const municipalRoute = new Hono<AppEnv>();
@@ -62,6 +64,7 @@ municipalRoute.get(
         id: municipalOrders.id,
         number: municipalOrders.number,
         status: municipalOrders.status,
+        sent: municipalOrders.sent,
         createdAt: municipalOrders.createdAt,
         invoiceId: invoices.id,
         invoiceNumber: invoices.number,
@@ -267,31 +270,34 @@ municipalRoute.patch(
       return c.json({ error: { code: "NOT_FOUND", message: "找不到市建單。" } }, 404);
     }
     await getDb().transaction(async (tx) => {
-      await tx
-        .delete(municipalOrderLines)
-        .where(eq(municipalOrderLines.municipalOrderId, order.id));
-      await tx.insert(municipalOrderLines).values(
-        parsed.data.lines.map((line, index) => ({
-          municipalOrderId: order.id,
-          sortOrder: index,
-          sourceLineId: line.sourceLineId,
-          name: line.name,
-          description: line.description,
-          position: line.position,
-          measure: line.measure,
-          length: line.length === null || line.length === undefined ? null : String(line.length),
-          width: line.width === null || line.width === undefined ? null : String(line.width),
-          dimensionUnit: line.dimensionUnit,
-          quantity: String(line.quantity),
-          unit: line.unit,
-          unitPriceCents: line.unitPriceCents,
-          amountCents: line.amountCents,
-          productStyleText: line.productStyleText,
-        })),
-      );
+      if (parsed.data.lines) {
+        await tx
+          .delete(municipalOrderLines)
+          .where(eq(municipalOrderLines.municipalOrderId, order.id));
+        await tx.insert(municipalOrderLines).values(
+          parsed.data.lines.map((line, index) => ({
+            municipalOrderId: order.id,
+            sortOrder: index,
+            sourceLineId: line.sourceLineId,
+            name: line.name,
+            description: line.description,
+            position: line.position,
+            measure: line.measure,
+            length: line.length === null || line.length === undefined ? null : String(line.length),
+            width: line.width === null || line.width === undefined ? null : String(line.width),
+            dimensionUnit: line.dimensionUnit,
+            quantity: String(line.quantity),
+            unit: line.unit,
+            unitPriceCents: line.unitPriceCents,
+            amountCents: line.amountCents,
+            productStyleText: line.productStyleText,
+          })),
+        );
+      }
       await tx
         .update(municipalOrders)
         .set({
+          sent: parsed.data.sent,
           notes: parsed.data.notes,
           discountCents: parsed.data.discountCents,
           salesName: parsed.data.salesName,

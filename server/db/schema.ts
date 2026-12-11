@@ -526,6 +526,7 @@ export const municipalOrders = pgTable("municipal_orders", {
     .unique()
     .references(() => workOrders.id),
   status: text("status").default("active").notNull(),
+  sent: boolean("sent").default(false).notNull(),
   discountCents: integer("discount_cents").default(0).notNull(),
   notes: text("notes"),
   salesName: text("sales_name"),

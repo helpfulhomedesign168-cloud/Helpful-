@@ -34222,6 +34222,7 @@ var municipalOrders = pgTable("municipal_orders", {
   invoiceId: uuid("invoice_id").notNull().unique().references(() => invoices.id),
   workOrderId: uuid("work_order_id").unique().references(() => workOrders.id),
   status: text("status").default("active").notNull(),
+  sent: boolean("sent").default(false).notNull(),
   discountCents: integer("discount_cents").default(0).notNull(),
   notes: text("notes"),
   salesName: text("sales_name"),
@@ -39148,6 +39149,7 @@ photosRoute.delete(
 
 // server/routes/municipal.ts
 var updateSchema3 = external_exports.object({
+  sent: external_exports.boolean().optional(),
   notes: external_exports.string().trim().max(1e3).nullable().optional(),
   discountCents: external_exports.number().int().nonnegative().optional(),
   salesName: external_exports.string().trim().max(120).nullable().optional(),
@@ -39174,7 +39176,7 @@ var updateSchema3 = external_exports.object({
       amountCents: external_exports.number().int().nonnegative(),
       productStyleText: external_exports.string().trim().max(500).nullable().optional()
     })
-  ).min(1).max(300)
+  ).min(1).max(300).optional()
 });
 var municipalRoute = new Hono3();
 municipalRoute.get(
@@ -39186,6 +39188,7 @@ municipalRoute.get(
       id: municipalOrders.id,
       number: municipalOrders.number,
       status: municipalOrders.status,
+      sent: municipalOrders.sent,
       createdAt: municipalOrders.createdAt,
       invoiceId: invoices.id,
       invoiceNumber: invoices.number,
@@ -39332,27 +39335,30 @@ municipalRoute.patch(
       return c2.json({ error: { code: "NOT_FOUND", message: "\u627E\u4E0D\u5230\u5E02\u5EFA\u55AE\u3002" } }, 404);
     }
     await getDb().transaction(async (tx) => {
-      await tx.delete(municipalOrderLines).where(eq(municipalOrderLines.municipalOrderId, order2.id));
-      await tx.insert(municipalOrderLines).values(
-        parsed.data.lines.map((line2, index2) => ({
-          municipalOrderId: order2.id,
-          sortOrder: index2,
-          sourceLineId: line2.sourceLineId,
-          name: line2.name,
-          description: line2.description,
-          position: line2.position,
-          measure: line2.measure,
-          length: line2.length === null || line2.length === void 0 ? null : String(line2.length),
-          width: line2.width === null || line2.width === void 0 ? null : String(line2.width),
-          dimensionUnit: line2.dimensionUnit,
-          quantity: String(line2.quantity),
-          unit: line2.unit,
-          unitPriceCents: line2.unitPriceCents,
-          amountCents: line2.amountCents,
-          productStyleText: line2.productStyleText
-        }))
-      );
+      if (parsed.data.lines) {
+        await tx.delete(municipalOrderLines).where(eq(municipalOrderLines.municipalOrderId, order2.id));
+        await tx.insert(municipalOrderLines).values(
+          parsed.data.lines.map((line2, index2) => ({
+            municipalOrderId: order2.id,
+            sortOrder: index2,
+            sourceLineId: line2.sourceLineId,
+            name: line2.name,
+            description: line2.description,
+            position: line2.position,
+            measure: line2.measure,
+            length: line2.length === null || line2.length === void 0 ? null : String(line2.length),
+            width: line2.width === null || line2.width === void 0 ? null : String(line2.width),
+            dimensionUnit: line2.dimensionUnit,
+            quantity: String(line2.quantity),
+            unit: line2.unit,
+            unitPriceCents: line2.unitPriceCents,
+            amountCents: line2.amountCents,
+            productStyleText: line2.productStyleText
+          }))
+        );
+      }
       await tx.update(municipalOrders).set({
+        sent: parsed.data.sent,
         notes: parsed.data.notes,
         discountCents: parsed.data.discountCents,
         salesName: parsed.data.salesName,

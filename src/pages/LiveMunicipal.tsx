@@ -14,6 +14,7 @@ type MunicipalRow = {
   id: string;
   number: string;
   status: string;
+  sent: boolean;
   createdAt: string;
   invoiceId: string;
   invoiceNumber: string;
@@ -62,6 +63,7 @@ export function LiveMunicipalOrders() {
   const [rows, setRows] = useState<MunicipalRow[]>([]);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [sentSavingId, setSentSavingId] = useState("");
 
   useEffect(() => {
     let cancelled = false;
@@ -71,6 +73,23 @@ export function LiveMunicipalOrders() {
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
   }, [accessToken]);
+
+  async function toggleSent(row: MunicipalRow) {
+    const next = !row.sent;
+    setSentSavingId(row.id);
+    setRows((current) => current.map((item) => item.id === row.id ? { ...item, sent: next } : item));
+    try {
+      await apiRequest(`/municipal-orders/${row.id}`, accessToken, {
+        method: "PATCH",
+        body: JSON.stringify({ sent: next }),
+      });
+    } catch (e) {
+      setRows((current) => current.map((item) => item.id === row.id ? { ...item, sent: row.sent } : item));
+      setError(e instanceof ApiError ? e.message : "未能更新寄出狀態。");
+    } finally {
+      setSentSavingId("");
+    }
+  }
 
   return (
     <>
@@ -83,7 +102,7 @@ export function LiveMunicipalOrders() {
         ) : (
           <div className="table-scroll">
             <table className="invoice-list-table live-work-table">
-              <thead><tr><th>市建單</th><th>正單</th><th>Invoice</th><th>客戶</th><th>申請編號</th><th>批核金額</th><th /></tr></thead>
+              <thead><tr><th>市建單</th><th>正單</th><th>Invoice</th><th>客戶</th><th>申請編號</th><th>批核金額</th><th>寄出</th><th /></tr></thead>
               <tbody>
                 {rows.map((row) => (
                   <tr key={row.id} className="invoice-clickable-row" onClick={() => nav(`/municipal-orders/${row.id}`)}>
@@ -93,6 +112,7 @@ export function LiveMunicipalOrders() {
                     <td><strong>{row.customerName}</strong><small>{row.customerAddress || row.customerDistrict || "—"}</small></td>
                     <td>{row.grantApplicationNumber || "待批核"}</td>
                     <td>{row.grantApprovedAmountCents ? money(row.grantApprovedAmountCents / 100) : "—"}</td>
+                    <td onClick={(event) => event.stopPropagation()}><input type="checkbox" aria-label={`寄出 ${row.number}`} checked={row.sent} disabled={sentSavingId === row.id} onChange={() => void toggleSent(row)} /></td>
                     <td><Button variant="ghost" onClick={(event) => { event.stopPropagation(); nav(`/municipal-orders/${row.id}`); }}>查看</Button></td>
                   </tr>
                 ))}
