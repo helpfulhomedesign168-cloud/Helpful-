@@ -59,8 +59,15 @@ export function LiveContractors() {
   const canEdit = ["cs_supervisor", "admin", "admin_staff"].includes(user?.role ?? "");
 
   async function load() {
-    try { setRows(await apiRequest<Contractor[]>("/contractors", accessToken)); setError(""); }
-    catch (e) { setError(e instanceof ApiError ? e.message : "未能讀取師傅。"); }
+    try {
+      const data = await apiRequest<Contractor[]>("/contractors", accessToken);
+      setRows(data.map((row) => {
+        const kind = row.kind ?? "foreman";
+        const mainWorks = normalizeWorks(kind, row.mainWorks?.length ? row.mainWorks : row.mainWork ? [row.mainWork] : []);
+        return { ...row, mainWorks, mainWork: mainWorks[0] ?? row.mainWork, scope: mainWorks.length ? mainWorks.join("、") : row.scope };
+      }));
+      setError("");
+    } catch (e) { setError(e instanceof ApiError ? e.message : "未能讀取師傅。"); }
   }
   useEffect(() => { void load(); }, [accessToken]);
 
