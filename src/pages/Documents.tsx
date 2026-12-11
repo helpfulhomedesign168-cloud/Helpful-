@@ -7,7 +7,8 @@ import { LiveReceipt } from "./LiveReceipt";
 import { LiveInvoiceDocument } from "./LiveInvoiceDocument";
 import { LiveMunicipalDocument } from "./LiveMunicipalDocument";
 import { Button, Empty } from "../components/ui";
-import { currentVersion, discountLabel, money } from "../domain/types";
+import { currentVersion, discountLabel } from "../domain/types";
+import { documentMoney as money } from "../documentMoney";
 import { formatQuantity } from "../invoiceLayout";
 export function Documents() {
   const { kind, id = "" } = useParams();

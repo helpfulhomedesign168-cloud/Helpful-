@@ -14,7 +14,7 @@ export type MunicipalDocumentOrder = {
   customerPhone?: string | null;
   customerAddress?: string | null;
   customerDistrict?: string | null;
-  invoice: { number: string };
+  invoice: { id: string; number: string };
   lines: Array<{
     id: string;
     name: string;

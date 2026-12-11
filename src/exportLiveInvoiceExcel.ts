@@ -1,5 +1,6 @@
 import type { InvoiceDetailData } from "./api/client";
 import { downloadBlob } from "./download";
+import { documentMoney } from "./documentMoney";
 import {
   invoiceAmounts,
   invoiceDate,
@@ -11,7 +12,7 @@ import {
 
 const FONT = "Microsoft JhengHei";
 const NUM = "Arial";
-const MONEY = 'HK$#,##0.00;[Red]-HK$#,##0.00';
+const MONEY = 'HK$#,##0.##;[Red]-HK$#,##0.##';
 const INK = "FF1F2937";
 const MUTED = "FF6B7280";
 const LINE = "FFB8C0CC";
@@ -170,12 +171,12 @@ function addItems(sheet: import("exceljs").Worksheet, invoice: InvoiceDetailData
     sheet.mergeCells(row, 2, row, 6);
     sheet.getCell(row, 2).value = description;
     sheet.getCell(row, 7).value = invoiceQuantity(line);
-    sheet.getCell(row, 8).value = invoiceUnitPrice(line) / 100;
-    sheet.getCell(row, 9).value = line.amountCents / 100;
+    sheet.getCell(row, 8).value = documentMoney(invoiceUnitPrice(line) / 100);
+    sheet.getCell(row, 9).value = documentMoney(line.amountCents / 100);
     style(sheet, row, 1, 9, { size: 11.5, valign: "top" });
     style(sheet, row, 1, 1, { size: 11.5, align: "center" });
     style(sheet, row, 7, 7, { size: 11.5, align: "center", wrap: false });
-    style(sheet, row, 8, 9, { size: 11.5, align: "right", wrap: false, numFmt: MONEY });
+    style(sheet, row, 8, 9, { size: 11.5, align: "right", wrap: false });
   });
   return startRow + lines.length;
 }
@@ -187,16 +188,17 @@ function addSummary(
   includeBankTerms: boolean,
   stampId: number | null,
   showPaymentPlan = true,
+  depositPayment?: { date: string; method: string },
 ) {
   const amounts = invoiceAmounts(invoice);
   merge(sheet, summaryRow, 1, 7, "備註：工程項目以現場實際情況及雙方確認圖紙為準。");
   style(sheet, summaryRow, 1, 7, { size: 8.5, color: MUTED, wrap: true });
   sheet.getRow(summaryRow).height = 22;
 
-  const rows: Array<[string, number, boolean]> = [
-    ["工程小計", amounts.subtotalCents / 100, false],
-    ["折扣／調整", amounts.adjustmentCents / 100, false],
-    ["成交總額", amounts.totalCents / 100, true],
+  const rows: Array<[string, string, boolean]> = [
+    ["工程小計", documentMoney(amounts.subtotalCents / 100), false],
+    ["折扣／調整", documentMoney(amounts.adjustmentCents / 100), false],
+    ["成交總額", documentMoney(amounts.totalCents / 100), true],
   ];
   const summaryRowsStart = summaryRow + 1;
   rows.forEach(([label, value, total], index) => {
@@ -206,34 +208,42 @@ function addSummary(
     style(sheet, row, 8, 8, { size: total ? 12 : 11, bold: total, fill: total ? TOTAL_FILL : undefined, align: "right" });
     const valueCell = sheet.getCell(row, 9);
     valueCell.value = value;
-    style(sheet, row, 9, 9, { size: total ? 13 : 11, bold: total, fill: total ? TOTAL_FILL : undefined, align: "right", numFmt: MONEY });
+    style(sheet, row, 9, 9, { size: total ? 13 : 11, bold: total, fill: total ? TOTAL_FILL : undefined, align: "right" });
     sheet.getRow(row).height = total ? 27 : 22;
   });
 
   const first = amounts.plan[0];
   const payStart = summaryRowsStart + 3;
-  const payRows: Array<[string, number]> = [];
+  const payRows: Array<[string, string]> = [];
   if (showPaymentPlan) {
-    payRows.push([`來訂（${first.percentage}%）`, first.amountCents / 100]);
+    payRows.push([`來訂（${first.percentage}%）`, documentMoney(first.amountCents / 100)]);
     if (amounts.plan.length === 2) {
-      payRows.push([`餘數（${amounts.plan[1].percentage}%）`, amounts.balanceCents / 100]);
+      payRows.push([`餘數（${amounts.plan[1].percentage}%）`, documentMoney(amounts.balanceCents / 100)]);
     } else {
       for (let index = 1; index < amounts.plan.length; index += 1) {
         const item = amounts.plan[index];
         const last = index === amounts.plan.length - 1;
-        payRows.push([last ? `餘數（${item.percentage}%）` : `第${index + 1}期 ${item.percentage}%`, (last ? amounts.balanceCents : item.amountCents) / 100]);
+        payRows.push([last ? `餘數（${item.percentage}%）` : `第${index + 1}期 ${item.percentage}%`, documentMoney((last ? amounts.balanceCents : item.amountCents) / 100)]);
       }
     }
   }
+  const payRowsWithMeta: Array<[string, number | string, boolean]> = [];
   payRows.forEach(([label, value], index) => {
+    payRowsWithMeta.push([label, value, false]);
+    if (index === 0 && depositPayment) {
+      payRowsWithMeta.push(["入數日期", depositPayment.date, true]);
+      payRowsWithMeta.push(["入數方式", depositPayment.method, true]);
+    }
+  });
+  payRowsWithMeta.forEach(([label, value, meta], index) => {
     const row = payStart + index;
     const labelCell = sheet.getCell(row, 8);
     labelCell.value = label;
-    style(sheet, row, 8, 8, { size: 10.5, align: "right", fill: HEADER_FILL });
+    style(sheet, row, 8, 8, { size: meta ? 9.5 : 10.5, align: "right", fill: HEADER_FILL });
     const valueCell = sheet.getCell(row, 9);
     valueCell.value = value;
-    style(sheet, row, 9, 9, { size: 10.5, align: "right", numFmt: MONEY });
-    sheet.getRow(row).height = 30;
+    style(sheet, row, 9, 9, { size: meta ? 9.5 : 10.5, align: "right" });
+    sheet.getRow(row).height = meta ? 20 : 30;
   });
 
   if (!includeBankTerms) return;
@@ -259,7 +269,7 @@ function addStamp(sheet: import("exceljs").Worksheet, stampId: number | null, ro
   sheet.addImage(stampId, { tl: { col: 7, row }, ext: { width: 100, height: 98 } });
 }
 
-export async function exportLiveInvoiceExcel(invoice: InvoiceDetailData, options?: { title?: string; showCategories?: boolean; showPaymentPlan?: boolean; number?: string; filenamePrefix?: string }) {
+export async function exportLiveInvoiceExcel(invoice: InvoiceDetailData, options?: { title?: string; showCategories?: boolean; showPaymentPlan?: boolean; number?: string; filenamePrefix?: string; depositPayment?: { date: string; method: string } }) {
   const ExcelJS = (await import("exceljs")).default;
   const workbook = new ExcelJS.Workbook();
   workbook.creator = "好幫手家居裝修設計有限公司";
@@ -290,7 +300,7 @@ export async function exportLiveInvoiceExcel(invoice: InvoiceDetailData, options
         sheet.getRow(noteRow).height = 28;
       }
       const summaryRow = Math.max(isFirst ? 16 : 9, noteRow + (invoice.notes?.trim() ? 1 : 0));
-      addSummary(sheet, invoice, summaryRow, true, stampId, options?.showPaymentPlan !== false);
+      addSummary(sheet, invoice, summaryRow, true, stampId, options?.showPaymentPlan !== false, options?.depositPayment);
     } else {
       merge(sheet, endRow, 1, 7, "備註：尚有工程項目，請參閱下一頁。");
       style(sheet, endRow, 1, 7, { size: 8.5, color: MUTED });

@@ -24,7 +24,7 @@ export async function exportMunicipalExcel(order: MunicipalExportData) {
   const workbook = new ExcelJS.Workbook();
   workbook.creator = "好幫手家居裝修設計有限公司";
   const sheet = workbook.addWorksheet("報價單", { views: [{ showGridLines: false }] });
-  const money = 'HK$#,##0.00';
+  const money = 'HK$#,##0.##';
   const thin = { style: "thin" as const, color: { argb: "FFB8C0CC" } };
   const border = { top: thin, left: thin, bottom: thin, right: thin };
   sheet.columns = [{ width: 6 }, { width: 34 }, { width: 28 }, { width: 12 }, { width: 10 }, { width: 14 }, { width: 14 }];

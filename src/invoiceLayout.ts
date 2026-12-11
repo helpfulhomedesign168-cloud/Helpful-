@@ -1,4 +1,4 @@
-import type { InvoiceDetailData } from "./api/client";
+import type { ApiPayment, InvoiceDetailData } from "./api/client";
 
 export const INVOICE_FIRST_PAGE_ITEMS = 7;
 export const INVOICE_CONTINUATION_ITEMS = 10;
@@ -86,9 +86,22 @@ export type InvoiceDocumentData = {
   adjustmentCents: number;
   plan: InvoicePlanRow[];
   notes?: string | null;
+  depositPayment?: { date: string; method: string };
 };
 
-export function invoiceDocumentFromLive(invoice: InvoiceDetailData): InvoiceDocumentData {
+const PAYMENT_METHOD_NAMES: Record<string, string> = { cash: "現金", fps: "轉數快", transfer: "銀行轉帳", cheque: "支票" };
+
+export function depositPaymentFromPayments(payments: ApiPayment[]) {
+  const deposit = payments
+    .filter((payment) => payment.status === "valid")
+    .sort((a, b) => a.paidAt.localeCompare(b.paidAt))[0];
+  return {
+    date: deposit ? invoiceDate(deposit.paidAt) : "—",
+    method: deposit ? (PAYMENT_METHOD_NAMES[deposit.method] ?? deposit.method) : "—",
+  };
+}
+
+export function invoiceDocumentFromLive(invoice: InvoiceDetailData, payments: ApiPayment[] = []): InvoiceDocumentData {
   const amounts = invoiceAmounts(invoice);
   return {
     number: invoice.number,
@@ -112,5 +125,6 @@ export function invoiceDocumentFromLive(invoice: InvoiceDetailData): InvoiceDocu
     adjustmentCents: amounts.adjustmentCents,
     plan: amounts.plan,
     notes: invoice.notes,
+    depositPayment: depositPaymentFromPayments(payments),
   };
 }

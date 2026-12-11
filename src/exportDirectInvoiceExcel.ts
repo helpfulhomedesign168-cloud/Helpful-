@@ -19,7 +19,7 @@ type Input = {
   document?: InvoiceDocumentData;
 };
 
-const moneyFormat = '"HK$"#,##0.00';
+const moneyFormat = '"HK$"#,##0.##';
 const hkDate = (value: string) => {
   const [y, m, d] = value.split("-");
   return d && m && y ? `${d}/${m}/${y}` : value;
@@ -82,7 +82,7 @@ export async function exportDirectInvoiceExcel(input: Input) {
         })),
       },
     } as unknown as InvoiceDetailData;
-    await exportLiveInvoiceExcel(pseudo);
+    await exportLiveInvoiceExcel(pseudo, { depositPayment: document.depositPayment });
     return;
   }
   const ExcelJS = (await import("exceljs")).default;

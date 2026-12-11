@@ -1219,6 +1219,7 @@ export function QuoteEditor() {
       percentage: stage.percentage,
       amountCents: Math.round(stage.amount * 100),
     })),
+    depositPayment: { date: "—", method: "—" },
   };
   useEffect(() => {
     reservationKeyRef.current = crypto.randomUUID();

@@ -2,10 +2,10 @@ import React, { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, Download, Printer } from "lucide-react";
 import { useAuth } from "../auth";
-import { apiRequest, ApiError, type InvoiceDetailData } from "../api/client";
+import { apiRequest, ApiError, type ApiPayment, type InvoiceDetailData } from "../api/client";
 import { Button, Empty } from "../components/ui";
 import { exportLiveInvoiceExcel } from "../exportLiveInvoiceExcel";
-import { invoiceDocumentFromLive } from "../invoiceLayout";
+import { depositPaymentFromPayments, invoiceDocumentFromLive } from "../invoiceLayout";
 import { InvoiceExcelPreview } from "../components/InvoiceExcelPreview";
 
 export function LiveInvoiceDocument() {
@@ -13,12 +13,16 @@ export function LiveInvoiceDocument() {
   const { accessToken } = useAuth();
   const nav = useNavigate();
   const [invoice, setInvoice] = useState<InvoiceDetailData | null>(null);
+  const [payments, setPayments] = useState<ApiPayment[]>([]);
   const [error, setError] = useState("");
   const [exporting, setExporting] = useState(false);
 
   React.useEffect(() => {
-    apiRequest<InvoiceDetailData>(`/invoices/${id}`, accessToken)
-      .then(setInvoice)
+    Promise.all([
+      apiRequest<InvoiceDetailData>(`/invoices/${id}`, accessToken),
+      apiRequest<ApiPayment[]>(`/invoices/${id}/payments`, accessToken).catch(() => []),
+    ])
+      .then(([detail, rows]) => { setInvoice(detail); setPayments(rows); })
       .catch((e) => setError(e instanceof ApiError ? e.message : "未能讀取發票。"));
   }, [accessToken, id]);
 
@@ -30,13 +34,13 @@ export function LiveInvoiceDocument() {
         <Button onClick={() => nav(-1)}><ArrowLeft size={20} /> 返回</Button>
         <span>Invoice 預覽</span>
         <div className="invoice-document-actions">
-          <Button disabled={exporting} onClick={async () => { setExporting(true); try { await exportLiveInvoiceExcel(invoice); } catch (error) { window.alert(error instanceof Error ? error.message : "Excel 匯出失敗。"); } finally { setExporting(false); } }}>
+          <Button disabled={exporting} onClick={async () => { setExporting(true); try { await exportLiveInvoiceExcel(invoice, { depositPayment: depositPaymentFromPayments(payments) }); } catch (error) { window.alert(error instanceof Error ? error.message : "Excel 匯出失敗。"); } finally { setExporting(false); } }}>
             <Download size={18} /> {exporting ? "匯出中…" : "匯出 Excel"}
           </Button>
           <Button variant="primary" onClick={() => window.print()}><Printer size={20} /> 列印／另存 PDF</Button>
         </div>
       </div>
-      <InvoiceExcelPreview data={invoiceDocumentFromLive(invoice)} />
+      <InvoiceExcelPreview data={invoiceDocumentFromLive(invoice, payments)} />
     </div>
   );
 }

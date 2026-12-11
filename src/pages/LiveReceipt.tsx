@@ -4,7 +4,8 @@ import { ArrowLeft, Printer } from "lucide-react";
 import { useAuth } from "../auth";
 import { apiRequest, ApiError } from "../api/client";
 import { Button, Empty } from "../components/ui";
-import { METHOD_NAMES, money } from "../domain/types";
+import { METHOD_NAMES } from "../domain/types";
+import { documentMoney as money } from "../documentMoney";
 
 type ReceiptDetail = {
   id: string;

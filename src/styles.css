@@ -13747,3 +13747,6 @@ textarea::placeholder {
 .assignment-line-option span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .assignment-line-option strong { font-size: 14px; font-weight: 600; line-height: 1.35; }
 .assignment-line-option small { color: #6b7560; font-size: 12px; }
+
+.excel-summary .excel-deposit-meta { font-size: 9px; color: #5f6b7a; padding: 2px 0; }
+.excel-summary .excel-deposit-meta strong { font-weight: 500; }

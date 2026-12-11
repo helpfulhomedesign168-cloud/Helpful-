@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, Download, Printer } from "lucide-react";
-import { apiRequest, ApiError } from "../api/client";
+import { apiRequest, ApiError, type ApiPayment } from "../api/client";
 import { useAuth } from "../auth";
 import { Button, Empty } from "../components/ui";
 import { InvoiceExcelPreview } from "../components/InvoiceExcelPreview";
 import { exportLiveInvoiceExcel } from "../exportLiveInvoiceExcel";
+import { depositPaymentFromPayments } from "../invoiceLayout";
 import { municipalDocumentData, municipalExportInvoice, type MunicipalDocumentOrder } from "../municipalDocument";
 
 export function LiveMunicipalDocument() {
@@ -13,12 +14,17 @@ export function LiveMunicipalDocument() {
   const { accessToken } = useAuth();
   const nav = useNavigate();
   const [order, setOrder] = useState<MunicipalDocumentOrder | null>(null);
+  const [payments, setPayments] = useState<ApiPayment[]>([]);
   const [error, setError] = useState("");
   const [exporting, setExporting] = useState(false);
 
   useEffect(() => {
     apiRequest<MunicipalDocumentOrder>(`/municipal-orders/${id}`, accessToken)
-      .then(setOrder)
+      .then(async (data) => {
+        setOrder(data);
+        const rows = await apiRequest<ApiPayment[]>(`/invoices/${data.invoice.id}/payments`, accessToken).catch(() => []);
+        setPayments(rows);
+      })
       .catch((error) => setError(error instanceof ApiError ? error.message : "未能讀取報價單。"));
   }, [accessToken, id]);
 
@@ -40,6 +46,7 @@ export function LiveMunicipalDocument() {
                 showPaymentPlan: false,
                 number: order.number,
                 filenamePrefix: "Quotation",
+                depositPayment: depositPaymentFromPayments(payments),
               });
             } catch (error) {
               window.alert(error instanceof Error ? error.message : "匯出失敗。");
@@ -51,7 +58,7 @@ export function LiveMunicipalDocument() {
         </div>
       </div>
       <InvoiceExcelPreview
-        data={municipalDocumentData(order)}
+        data={{ ...municipalDocumentData(order), depositPayment: depositPaymentFromPayments(payments) }}
         title="Quotation"
         showCategories={false}
         showPaymentPlan={false}

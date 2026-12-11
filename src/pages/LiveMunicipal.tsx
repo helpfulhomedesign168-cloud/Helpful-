@@ -2,12 +2,12 @@ import React, { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, Download, Eye } from "lucide-react";
 import { useAuth } from "../auth";
-import { apiRequest, ApiError } from "../api/client";
+import { apiRequest, ApiError, type ApiPayment } from "../api/client";
 import { Badge, Button, Empty, Field, PageHead } from "../components/ui";
 import { money } from "../domain/types";
 import { exportLiveInvoiceExcel } from "../exportLiveInvoiceExcel";
 import { municipalExportInvoice } from "../municipalDocument";
-import { formatQuantity } from "../invoiceLayout";
+import { depositPaymentFromPayments, formatQuantity } from "../invoiceLayout";
 
 type MunicipalRow = {
   id: string;
@@ -234,12 +234,14 @@ export function LiveMunicipalOrderDetail() {
           <Button disabled={exporting} onClick={async () => {
             setExporting(true);
             try {
+              const payments = await apiRequest<ApiPayment[]>(`/invoices/${order.invoice.id}/payments`, accessToken).catch(() => []);
               await exportLiveInvoiceExcel(municipalExportInvoice(order), {
                 title: "Quotation",
                 showCategories: false,
                 showPaymentPlan: false,
                 number: order.number,
                 filenamePrefix: "Quotation",
+                depositPayment: depositPaymentFromPayments(payments),
               });
             } catch (error) { setError(error instanceof Error ? error.message : "匯出失敗。"); } finally { setExporting(false); }
           }}><Download size={18} /> {exporting ? "匯出中…" : "匯出"}</Button>

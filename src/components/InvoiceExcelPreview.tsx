@@ -1,9 +1,6 @@
 import type { InvoiceDocumentData, InvoiceDocumentLine } from "../invoiceLayout";
 import { formatQuantity, splitInvoicePages } from "../invoiceLayout";
-
-function money(value: number) {
-  return new Intl.NumberFormat("zh-HK", { style: "currency", currency: "HKD", minimumFractionDigits: 2 }).format(value);
-}
+import { documentMoney as money } from "../documentMoney";
 
 function InvoicePage({ data, lines, index, total, title, showCategories, showPaymentPlan }: { data: InvoiceDocumentData; lines: InvoiceDocumentLine[]; index: number; total: number; title: string; showCategories: boolean; showPaymentPlan: boolean }) {
   const first = index === 0;
@@ -70,7 +67,14 @@ function InvoicePage({ data, lines, index, total, title, showCategories, showPay
             <div><span>工程小計</span><strong>{money(data.subtotalCents / 100)}</strong></div>
             <div><span>折扣／調整</span><strong>{money(data.adjustmentCents / 100)}</strong></div>
             <div className="total"><span>成交總額</span><strong>{money(data.totalCents / 100)}</strong></div>
-            {showPaymentPlan && paymentRows.map(([label, value]) => <div key={label}><span>{label}</span><strong>{money(value / 100)}</strong></div>)}
+            {showPaymentPlan && paymentRows.flatMap(([label, value], index) => {
+              const rows = [<div key={label}><span>{label}</span><strong>{money(value / 100)}</strong></div>];
+              if (index === 0 && data.depositPayment) {
+                rows.push(<div key="deposit-date" className="excel-deposit-meta"><span>入數日期</span><strong>{data.depositPayment.date}</strong></div>);
+                rows.push(<div key="deposit-method" className="excel-deposit-meta"><span>入數方式</span><strong>{data.depositPayment.method}</strong></div>);
+              }
+              return rows;
+            })}
           </div>
         </div>
         </>
