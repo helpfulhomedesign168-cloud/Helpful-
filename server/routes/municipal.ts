@@ -67,7 +67,7 @@ municipalRoute.get(
       .from(municipalOrders)
       .innerJoin(invoices, eq(municipalOrders.invoiceId, invoices.id))
       .innerJoin(customers, eq(invoices.customerId, customers.id))
-      .innerJoin(workOrders, eq(municipalOrders.workOrderId, workOrders.id))
+      .leftJoin(workOrders, eq(municipalOrders.workOrderId, workOrders.id))
       .orderBy(desc(municipalOrders.createdAt));
     if (!hasCapability(c.get("user").role, "payment.read")) {
       return c.json(rows.map((row) => ({ ...row, validPaidCents: 0, grantApprovedAmountCents: null })));
@@ -112,7 +112,7 @@ municipalRoute.get(
       .from(municipalOrders)
       .innerJoin(invoices, eq(municipalOrders.invoiceId, invoices.id))
       .innerJoin(customers, eq(invoices.customerId, customers.id))
-      .innerJoin(workOrders, eq(municipalOrders.workOrderId, workOrders.id))
+      .leftJoin(workOrders, eq(municipalOrders.workOrderId, workOrders.id))
       .where(eq(municipalOrders.id, c.req.param("id")))
       .limit(1);
     const order = rows[0];

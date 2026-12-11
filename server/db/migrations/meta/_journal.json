@@ -379,6 +379,13 @@
       "when": 1796958081574,
       "tag": "0053_assignment_fee_commission",
       "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1796962661100,
+      "tag": "0054_municipal_orders_before_payment",
+      "breakpoints": true
     }
   ]
 }

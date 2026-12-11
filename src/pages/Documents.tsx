@@ -178,14 +178,14 @@ export function Documents() {
               <div className="quotation-title">
                 <h1>
                   {municipal
-                    ? "市政單"
+                    ? "報價單"
                     : receipt
                       ? "正式收據"
                       : "工程Invoice"}
                 </h1>
                 <span>
                   {municipal
-                    ? "MUNICIPAL ORDER"
+                    ? "Quotation"
                     : receipt
                       ? "RECEIPT"
                       : "INVOICE"}
@@ -498,7 +498,7 @@ export function Documents() {
               <span>好幫手家居裝修設計有限公司</span>
               <span>
                 {municipal
-                  ? "市政單"
+                  ? "報價單"
                   : receipt
                     ? "正式收據"
                     : "工程報價單"}{" "}

@@ -17,8 +17,8 @@ type MunicipalRow = {
   grantApprovedAmountCents: number | null;
   totalCents: number;
   validPaidCents: number;
-  principalOrderId: string;
-  principalOrderNumber: string;
+  principalOrderId: string | null;
+  principalOrderNumber: string | null;
   customerName: string;
   customerPhone: string;
 };
@@ -33,7 +33,7 @@ type MunicipalDetail = Omit<MunicipalRow, "invoiceId" | "invoiceNumber" | "princ
     grantApplicationNumber: string | null;
     grantApprovedAmountCents: number | null;
   };
-  principal: { id: string; number: string; status: string };
+  principal: { id: string; number: string; status: string } | null;
   customer: { name: string; phone: string; address: string | null; district: string | null };
   principalLines: Array<{ id: string; name: string; position: string | null; quantity: string; unit: string; unitPriceCents: number; amountCents: number; productStyleText: string | null }>;
   lines: { id: string; sourceLineId: string | null; name: string; description: string | null; position: string | null; measure: string | null; length: string | null; width: string | null; dimensionUnit: string | null; quantity: string; unit: string; unitPriceCents: number; amountCents: number; productStyleText: string | null }[];
@@ -71,7 +71,7 @@ export function LiveMunicipalOrders() {
                 {rows.map((row) => (
                   <tr key={row.id} className="invoice-clickable-row" onClick={() => nav(`/municipal-orders/${row.id}`)}>
                     <td><strong>{row.number}</strong></td>
-                    <td>{row.principalOrderNumber}</td>
+                    <td>{row.principalOrderNumber || "未出工程單"}</td>
                     <td>{row.invoiceNumber}</td>
                     <td><strong>{row.customerName}</strong><small>{row.customerPhone}</small></td>
                     <td>{row.grantApplicationNumber || "待批核"}</td>
@@ -164,7 +164,7 @@ export function LiveMunicipalOrderDetail() {
       <div className="list-panel">
         <h2 className="section-title">正單 A</h2>
         <div className="invoice-summary-grid">
-          <div><span>正單</span><strong>{order.principal.number}</strong><small>{order.principal.status}</small></div>
+          <div><span>正單</span><strong>{order.principal?.number ?? "未出工程單"}</strong><small>{order.principal?.status ?? ""}</small></div>
           <div><span>客戶</span><strong>{order.customer.name}</strong><small>{order.customer.phone}</small></div>
           <div><span>工程地址</span><strong>{order.customer.address || order.customer.district || "—"}</strong></div>
         </div>
@@ -172,7 +172,7 @@ export function LiveMunicipalOrderDetail() {
         <div className="table-scroll"><table className="municipal-principal-table"><thead><tr><th>工程項目</th><th>位置</th><th>數量</th><th>產品款式</th></tr></thead><tbody>{order.principalLines.map((line) => <tr key={line.id}><td><strong>{line.name}</strong></td><td>{line.position || "—"}</td><td>{line.quantity} {line.unit}</td><td>{line.productStyleText || "—"}</td></tr>)}</tbody></table></div>
         <h2 className="section-title">市政單項目</h2>
         <div className="invoice-summary-grid">
-          <div><span>正單工程單</span><strong>{order.principal.number}</strong><small>{order.principal.status}</small></div>
+          <div><span>正單工程單</span><strong>{order.principal?.number ?? "未出工程單"}</strong><small>{order.principal?.status ?? ""}</small></div>
           <div><span>Invoice</span><strong>{order.invoice.number}</strong><small>{money(order.invoice.totalCents / 100)}</small></div>
           <div><span>8萬批核</span><strong>{order.invoice.grantApplicationNumber || "待批核"}</strong><small>{order.invoice.grantApprovedAmountCents ? money(order.invoice.grantApprovedAmountCents / 100) : "—"}</small></div>
         </div>

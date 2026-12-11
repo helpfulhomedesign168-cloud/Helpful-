@@ -523,7 +523,6 @@ export const municipalOrders = pgTable("municipal_orders", {
     .unique()
     .references(() => invoices.id),
   workOrderId: uuid("work_order_id")
-    .notNull()
     .unique()
     .references(() => workOrders.id),
   status: text("status").default("active").notNull(),

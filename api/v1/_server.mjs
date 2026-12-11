@@ -34220,7 +34220,7 @@ var municipalOrders = pgTable("municipal_orders", {
   id: uuid("id").defaultRandom().primaryKey(),
   number: text("number").notNull().unique(),
   invoiceId: uuid("invoice_id").notNull().unique().references(() => invoices.id),
-  workOrderId: uuid("work_order_id").notNull().unique().references(() => workOrders.id),
+  workOrderId: uuid("work_order_id").unique().references(() => workOrders.id),
   status: text("status").default("active").notNull(),
   ...timestamps
 });
@@ -36543,6 +36543,25 @@ function workOrderReleaseCents(categories, totalCents) {
   return Math.ceil(Math.max(0, totalCents) * workOrderReleaseRate(categories));
 }
 
+// server/municipalOrder.ts
+async function ensureMunicipalOrder(tx, invoice, workOrderId) {
+  if (!invoice.categories.includes("grant-80k")) return null;
+  const [existing] = await tx.select({ id: municipalOrders.id, workOrderId: municipalOrders.workOrderId }).from(municipalOrders).where(eq(municipalOrders.invoiceId, invoice.id)).limit(1);
+  if (existing) {
+    if (workOrderId && !existing.workOrderId) {
+      await tx.update(municipalOrders).set({ workOrderId, updatedAt: /* @__PURE__ */ new Date() }).where(eq(municipalOrders.id, existing.id));
+    }
+    return existing.id;
+  }
+  const [created] = await tx.insert(municipalOrders).values({
+    number: `${invoice.number}B`,
+    invoiceId: invoice.id,
+    workOrderId: workOrderId ?? null,
+    status: "active"
+  }).onConflictDoNothing({ target: municipalOrders.invoiceId }).returning({ id: municipalOrders.id });
+  return created?.id ?? null;
+}
+
 // server/routes/invoices.ts
 var categorySchema2 = external_exports.enum(["self-pay", "grant-80k", "group-buy"]);
 var PaymentPlanError = class extends Error {
@@ -37294,6 +37313,11 @@ invoicesRoute.post(
             ...row
           }))
         );
+        await ensureMunicipalOrder(
+          tx,
+          { id: invoiceId, number: current.number, categories: input2.categories },
+          existingOrder?.id ?? null
+        );
         await tx.insert(auditLogs).values({
           actorId,
           action: "invoice_amended",
@@ -37577,6 +37601,7 @@ invoicesRoute.post(
             } : null
           }))
         );
+        await ensureMunicipalOrder(tx, { id: invoiceId, number: number5, categories: input2.categories });
         if (reservation) {
           await tx.update(invoiceNumberReservations).set({
             status: "consumed",
@@ -37757,18 +37782,7 @@ async function applyValidPayment(tx, invoiceId, actorId, requestId) {
     }).returning();
     order2 = createdOrder;
     status = validPaidCents >= invoice.totalCents ? "paid" : "released";
-    if (invoice.categories.includes("grant-80k")) {
-      const municipalNumber = `${invoice.number.replace(/A$/, "")}B`;
-      const existingMunicipal = await tx.select({ id: municipalOrders.id }).from(municipalOrders).where(eq(municipalOrders.invoiceId, invoiceId)).limit(1);
-      if (!existingMunicipal[0]) {
-        await tx.insert(municipalOrders).values({
-          number: municipalNumber,
-          invoiceId,
-          workOrderId: createdOrder.id,
-          status: "active"
-        });
-      }
-    }
+    await ensureMunicipalOrder(tx, invoice, createdOrder.id);
     const supervisors = await tx.select({ id: users.id }).from(users).where(and(eq(users.role, "cs_supervisor"), eq(users.active, true)));
     if (supervisors.length) {
       await tx.insert(notifications).values(
@@ -39093,7 +39107,7 @@ municipalRoute.get(
       principalOrderNumber: workOrders.number,
       customerName: customers.name,
       customerPhone: customers.phone
-    }).from(municipalOrders).innerJoin(invoices, eq(municipalOrders.invoiceId, invoices.id)).innerJoin(customers, eq(invoices.customerId, customers.id)).innerJoin(workOrders, eq(municipalOrders.workOrderId, workOrders.id)).orderBy(desc(municipalOrders.createdAt));
+    }).from(municipalOrders).innerJoin(invoices, eq(municipalOrders.invoiceId, invoices.id)).innerJoin(customers, eq(invoices.customerId, customers.id)).leftJoin(workOrders, eq(municipalOrders.workOrderId, workOrders.id)).orderBy(desc(municipalOrders.createdAt));
     if (!hasCapability(c2.get("user").role, "payment.read")) {
       return c2.json(rows.map((row) => ({ ...row, validPaidCents: 0, grantApprovedAmountCents: null })));
     }
@@ -39131,7 +39145,7 @@ municipalRoute.get(
         address: customers.address,
         district: customers.district
       }
-    }).from(municipalOrders).innerJoin(invoices, eq(municipalOrders.invoiceId, invoices.id)).innerJoin(customers, eq(invoices.customerId, customers.id)).innerJoin(workOrders, eq(municipalOrders.workOrderId, workOrders.id)).where(eq(municipalOrders.id, c2.req.param("id"))).limit(1);
+    }).from(municipalOrders).innerJoin(invoices, eq(municipalOrders.invoiceId, invoices.id)).innerJoin(customers, eq(invoices.customerId, customers.id)).leftJoin(workOrders, eq(municipalOrders.workOrderId, workOrders.id)).where(eq(municipalOrders.id, c2.req.param("id"))).limit(1);
     const order2 = rows[0];
     if (!order2) {
       return c2.json({ error: { code: "NOT_FOUND", message: "\u627E\u4E0D\u5230\u5E02\u653F\u55AE\u3002" } }, 404);

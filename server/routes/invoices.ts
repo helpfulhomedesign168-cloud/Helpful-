@@ -30,6 +30,7 @@ import { hasCapability } from "../permissions";
 import { netCollectedCents, outstandingForStatus, refundStatus } from "../accounting";
 import { allocateInvoiceNumber, invoiceNumberPrefix, InvoiceNumberingError, reserveInvoiceNumber } from "../invoiceNumber";
 import { workOrderReleaseCents, workOrderReleaseRate } from "../releaseThreshold";
+import { ensureMunicipalOrder } from "../municipalOrder";
 import type { Role } from "../roles";
 import { deletePaymentProof, signedPaymentProof } from "../storage";
 
@@ -949,6 +950,11 @@ invoicesRoute.post(
           ...row,
         })),
       );
+      await ensureMunicipalOrder(
+        tx,
+        { id: invoiceId, number: current.number, categories: input.categories },
+        existingOrder?.id ?? null,
+      );
       await tx.insert(auditLogs).values({
         actorId,
         action: "invoice_amended",
@@ -1283,6 +1289,8 @@ invoicesRoute.post(
             : null,
         })),
       );
+
+      await ensureMunicipalOrder(tx, { id: invoiceId, number, categories: input.categories });
 
       if (reservation) {
         await tx.update(invoiceNumberReservations).set({

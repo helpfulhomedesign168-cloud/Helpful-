@@ -23,6 +23,7 @@ import { requireCapability } from "../guards";
 import { signedPaymentProof } from "../storage";
 import { workOrderReleaseCents, workOrderReleaseRate } from "../releaseThreshold";
 import { workOrderNumberFromInvoice } from "../workOrderNumber";
+import { ensureMunicipalOrder } from "../municipalOrder";
 
 const paymentSchema = z.object({
   installment: z.number().int().min(1).max(20),
@@ -126,23 +127,7 @@ async function applyValidPayment(
     order = createdOrder;
     status = validPaidCents >= invoice.totalCents ? "paid" : "released";
 
-    if (invoice.categories.includes("grant-80k")) {
-      const municipalNumber = `${invoice.number.replace(/A$/, "")}B`;
-      const existingMunicipal = await tx
-        .select({ id: municipalOrders.id })
-        .from(municipalOrders)
-        .where(eq(municipalOrders.invoiceId, invoiceId))
-        .limit(1);
-      if (!existingMunicipal[0]) {
-        await tx.insert(municipalOrders).values({
-          number: municipalNumber,
-          invoiceId,
-          workOrderId: createdOrder.id,
-          status: "active",
-        });
-      }
-    }
-
+    await ensureMunicipalOrder(tx, invoice, createdOrder.id);
     const supervisors = await tx
       .select({ id: users.id })
       .from(users)
