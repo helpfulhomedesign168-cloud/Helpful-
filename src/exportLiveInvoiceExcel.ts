@@ -280,7 +280,7 @@ export async function exportLiveInvoiceExcel(invoice: InvoiceDetailData) {
       const noteRow = endRow + 1;
       if (invoice.notes?.trim()) {
         mergeRows(sheet, noteRow, 1, noteRow, 9, `備註：${invoice.notes.trim()}`);
-        style(sheet, noteRow, 1, 9, { size: 9, color: MUTED, wrap: true });
+        style(sheet, noteRow, 1, 9, { size: 11.5, color: INK, wrap: true });
         sheet.getRow(noteRow).height = 28;
       }
       const summaryRow = Math.max(isFirst ? 16 : 9, noteRow + (invoice.notes?.trim() ? 1 : 0));
