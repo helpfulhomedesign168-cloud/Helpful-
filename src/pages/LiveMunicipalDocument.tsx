@@ -5,6 +5,7 @@ import { apiRequest, ApiError } from "../api/client";
 import { useAuth } from "../auth";
 import { Button, Empty } from "../components/ui";
 import { money } from "../domain/types";
+import { formatQuantity } from "../invoiceLayout";
 import { exportMunicipalExcel } from "../exportMunicipalExcel";
 
 type MunicipalDocument = {
@@ -75,7 +76,7 @@ export function LiveMunicipalDocument() {
                 <td>{index + 1}</td>
                 <td><strong>{line.name}</strong>{line.position ? <small>{line.position}</small> : null}</td>
                 <td>{line.description || "—"}</td>
-                <td className="numeric">{line.quantity} {line.unit}</td>
+                <td className="numeric">{formatQuantity(line.quantity)} {line.unit}</td>
                 <td className="numeric">{money(line.unitPriceCents / 100)}</td>
                 <td className="numeric">{money(line.amountCents / 100)}</td>
               </tr>

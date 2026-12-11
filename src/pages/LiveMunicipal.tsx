@@ -6,6 +6,7 @@ import { apiRequest, ApiError } from "../api/client";
 import { Badge, Button, Empty, Field, PageHead } from "../components/ui";
 import { money } from "../domain/types";
 import { exportMunicipalExcel } from "../exportMunicipalExcel";
+import { formatQuantity } from "../invoiceLayout";
 
 type MunicipalRow = {
   id: string;
@@ -210,7 +211,7 @@ export function LiveMunicipalOrderDetail() {
                     <tr key={line.id}>
                       <td>{canEdit ? <input value={line.name} onChange={(event) => updateLine(line.id, { name: event.target.value })} /> : line.name}</td>
                       <td>{canEdit ? <input value={line.position ?? ""} onChange={(event) => updateLine(line.id, { position: event.target.value })} /> : (line.position || "—")}</td>
-                      <td>{canEdit ? <input type="number" min="0.01" step="0.01" value={line.quantity} onChange={(event) => updateLine(line.id, { quantity: event.target.value })} /> : line.quantity}</td>
+                      <td>{canEdit ? <input type="number" min="0.01" step="0.01" value={line.quantity} onChange={(event) => updateLine(line.id, { quantity: event.target.value })} /> : formatQuantity(line.quantity)}</td>
                       <td>{canEdit ? <input value={line.unit} onChange={(event) => updateLine(line.id, { unit: event.target.value })} /> : line.unit}</td>
                       <td>{canEdit ? <input type="number" min="0" step="0.01" value={line.unitPriceCents / 100} onChange={(event) => updateLine(line.id, { unitPriceCents: Math.round((Number(event.target.value) || 0) * 100) })} /> : money(line.unitPriceCents / 100)}</td>
                       <td className="numeric">{money(amount / 100)}</td>

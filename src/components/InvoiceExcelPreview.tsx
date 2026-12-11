@@ -1,5 +1,5 @@
 import type { InvoiceDocumentData, InvoiceDocumentLine } from "../invoiceLayout";
-import { splitInvoicePages } from "../invoiceLayout";
+import { formatQuantity, splitInvoicePages } from "../invoiceLayout";
 
 function money(value: number) {
   return new Intl.NumberFormat("zh-HK", { style: "currency", currency: "HKD", minimumFractionDigits: 2 }).format(value);
@@ -44,12 +44,12 @@ function InvoicePage({ data, lines, index, total }: { data: InvoiceDocumentData;
           </div>
           <table className="excel-invoice-table">
             <thead><tr><th>#</th><th>工程項目</th><th>數量</th><th>價錢</th><th>金額</th></tr></thead>
-            <tbody>{lines.map((line, lineIndex) => <tr key={line.id}><td>{startNumber + lineIndex}</td><td>{line.description}</td><td>{line.quantity}</td><td className="numeric">{money(line.unitPriceCents / 100)}</td><td className="numeric">{money(line.amountCents / 100)}</td></tr>)}</tbody>
+            <tbody>{lines.map((line, lineIndex) => <tr key={line.id}><td>{startNumber + lineIndex}</td><td>{line.description}</td><td>{formatQuantity(line.quantity)}</td><td className="numeric">{money(line.unitPriceCents / 100)}</td><td className="numeric">{money(line.amountCents / 100)}</td></tr>)}</tbody>
           </table>
         </>
       ) : (
         <table className="excel-invoice-table excel-continuation-table">
-          <tbody>{lines.map((line, lineIndex) => <tr key={line.id}><td>{startNumber + lineIndex}</td><td>{line.description}</td><td>{line.quantity}</td><td className="numeric">{money(line.unitPriceCents / 100)}</td><td className="numeric">{money(line.amountCents / 100)}</td></tr>)}</tbody>
+          <tbody>{lines.map((line, lineIndex) => <tr key={line.id}><td>{startNumber + lineIndex}</td><td>{line.description}</td><td>{formatQuantity(line.quantity)}</td><td className="numeric">{money(line.unitPriceCents / 100)}</td><td className="numeric">{money(line.amountCents / 100)}</td></tr>)}</tbody>
         </table>
       )}
 

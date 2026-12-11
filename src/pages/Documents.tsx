@@ -8,6 +8,7 @@ import { LiveInvoiceDocument } from "./LiveInvoiceDocument";
 import { LiveMunicipalDocument } from "./LiveMunicipalDocument";
 import { Button, Empty } from "../components/ui";
 import { currentVersion, discountLabel, money } from "../domain/types";
+import { formatQuantity } from "../invoiceLayout";
 export function Documents() {
   const { kind, id = "" } = useParams();
   const { engine, actor } = useApp();
@@ -285,7 +286,7 @@ export function Documents() {
                       </td>
                       <td>{line.description || "—"}</td>
                       <td className="numeric">
-                        {line.quantity} {line.unit}
+                        {formatQuantity(line.quantity)} {line.unit}
                       </td>
                       <td className="numeric">{money(line.unitPrice)}</td>
                       <td className="numeric">{money(line.amount)}</td>
@@ -397,7 +398,7 @@ export function Documents() {
                             ? `${l.length} ${l.dimensionUnit}`
                             : l.itemSnapshot.measure === "fixed"
                               ? "1項"
-                              : `${l.quantity} ${l.itemSnapshot.unit}`}
+                              : `${formatQuantity(l.quantity)} ${l.itemSnapshot.unit}`}
                         {a?.minApplied && <small>按最低收費計算</small>}
                       </td>
                       <td className="numeric">

@@ -1,4 +1,5 @@
 import { downloadBlob } from "./download";
+import { formatQuantity } from "./invoiceLayout";
 
 export type MunicipalExportLine = {
   name: string;
@@ -59,7 +60,7 @@ export async function exportMunicipalExcel(order: MunicipalExportData) {
   });
   let row = header + 1;
   order.lines.forEach((line, index) => {
-    const values = [index + 1, line.name, line.description || "", line.position || "", `${line.quantity} ${line.unit}`, line.unitPriceCents / 100, line.amountCents / 100];
+    const values = [index + 1, line.name, line.description || "", line.position || "", `${formatQuantity(line.quantity)} ${line.unit}`, line.unitPriceCents / 100, line.amountCents / 100];
     values.forEach((value, column) => {
       const cell = sheet.getCell(row, column + 1);
       cell.value = value;

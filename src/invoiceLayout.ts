@@ -19,9 +19,16 @@ export function invoiceLineDescription(line: InvoiceDetailData["lines"][number])
   ].filter((value): value is string => Boolean(value?.trim())).join("\n");
 }
 
+export function formatQuantity(value: string | number): string {
+  const text = String(value).trim();
+  const match = text.match(/^(-?\d+(?:\.\d+)?)(.*)$/);
+  if (!match) return text;
+  const number = Number(match[1]);
+  return Number.isFinite(number) ? `${String(number)}${match[2]}` : text;
+}
+
 export function invoiceQuantity(line: InvoiceDetailData["lines"][number]) {
-  const quantity = Number(line.quantity);
-  const value = Number.isFinite(quantity) ? String(quantity) : line.quantity;
+  const value = formatQuantity(line.quantity);
   return line.unit ? `${value} ${line.unit}` : value;
 }
 
