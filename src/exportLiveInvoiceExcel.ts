@@ -300,5 +300,5 @@ export async function exportLiveInvoiceExcel(invoice: InvoiceDetailData, options
   });
 
   const buffer = await workbook.xlsx.writeBuffer();
-  downloadBlob(new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), `${options?.filenamePrefix ?? "好幫手_Invoice"}_${options?.number ?? invoice.number}.xlsx`);
+  downloadBlob(new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), `${options?.filenamePrefix ?? "Invoice"}_${options?.number ?? invoice.number}.xlsx`);
 }

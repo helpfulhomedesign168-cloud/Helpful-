@@ -39,7 +39,7 @@ export function LiveMunicipalDocument() {
                 showCategories: false,
                 showPaymentPlan: false,
                 number: order.number,
-                filenamePrefix: "好幫手_報價單",
+                filenamePrefix: "Quotation",
               });
             } catch (error) {
               window.alert(error instanceof Error ? error.message : "匯出失敗。");

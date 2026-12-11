@@ -82,5 +82,5 @@ export async function exportMunicipalExcel(order: MunicipalExportData) {
   sheet.getCell(row, 7).font = { name: "Arial", size: 13, bold: true };
 
   const buffer = await workbook.xlsx.writeBuffer();
-  downloadBlob(new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), `好幫手_報價單_${order.number}.xlsx`);
+  downloadBlob(new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), `Quotation_${order.number}.xlsx`);
 }

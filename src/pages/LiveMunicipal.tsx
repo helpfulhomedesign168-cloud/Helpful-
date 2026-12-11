@@ -239,7 +239,7 @@ export function LiveMunicipalOrderDetail() {
                 showCategories: false,
                 showPaymentPlan: false,
                 number: order.number,
-                filenamePrefix: "好幫手_報價單",
+                filenamePrefix: "Quotation",
               });
             } catch (error) { setError(error instanceof Error ? error.message : "匯出失敗。"); } finally { setExporting(false); }
           }}><Download size={18} /> {exporting ? "匯出中…" : "匯出"}</Button>
