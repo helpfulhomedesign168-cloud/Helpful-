@@ -794,6 +794,15 @@ export function LiveWorkOrderDetail() {
     }
   }
 
+  useEffect(() => {
+    if (!assignmentOpen || assignmentFeeMode !== "project60" || !order) return;
+    const selected = assignmentLineIds.length
+      ? order.lines.filter((line) => assignmentLineIds.includes(line.id))
+      : [];
+    const baseCents = selected.reduce((sum, line) => sum + line.amountCents, 0);
+    setFee(String(Math.round(baseCents * 0.6) / 100));
+  }, [assignmentOpen, assignmentFeeMode, assignmentLineIds, order]);
+
   if (!order) return <p className="muted">正在讀取工程單…</p>;
   const canAddInvoiceLine = ["admin", "invoice_clerk", "cs", "cs_supervisor"].includes(user?.role ?? "");
   const canEdit = ["cs", "cs_supervisor", "admin", "admin_staff"].includes(user?.role ?? "");
@@ -958,15 +967,6 @@ export function LiveWorkOrderDetail() {
     setExtraNotes(extra?.notes ?? "");
     setExtraOpen(true);
   }
-
-  useEffect(() => {
-    if (!assignmentOpen || assignmentFeeMode !== "project60" || !order) return;
-    const selected = assignmentLineIds.length
-      ? order.lines.filter((line) => assignmentLineIds.includes(line.id))
-      : [];
-    const baseCents = selected.reduce((sum, line) => sum + line.amountCents, 0);
-    setFee(String(Math.round(baseCents * 0.6) / 100));
-  }, [assignmentOpen, assignmentFeeMode, assignmentLineIds, order]);
 
   if (error) return <Empty title="未能讀取工程單" description={error} />;
   return (
