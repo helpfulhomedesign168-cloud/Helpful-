@@ -619,7 +619,7 @@ function ensureDemoCsActors(state: AppState): void {
 }
 const DIRECT_INVOICE_CLERK: Actor = {
   id: "invoice-clerk",
-  name: "直接開單員",
+  name: "公司命脈",
   code: "DINV",
   role: "invoice_clerk",
   grants: ["invoice.write", "finance.read", "handoff.read"],
@@ -5456,7 +5456,7 @@ export class Engine {
   createDirectInvoice(actorInput: Actor, input: DirectInvoiceInput): Invoice {
     const actor = this.actor(actorInput);
     if (actor.role !== "invoice_clerk" && !this.isAdmin(actor))
-      fail("只有直接開單員或Super Admin可以直接開Invoice。");
+      fail("只有公司命脈或Super Admin可以直接開Invoice。");
     let output!: Invoice;
     this.mutate((state) => {
       if (!Object.hasOwn(INVOICE_CATEGORY_NAMES, input.category))
@@ -5479,7 +5479,7 @@ export class Engine {
           name: item.name.trim(),
           category: "直接開單項目",
           scope: "",
-          details: "直接開單員輸入",
+          details: "公司命脈輸入",
           unit,
           price: moneyValue(amount / quantity),
           measure: "quantity",
@@ -5609,7 +5609,7 @@ export class Engine {
   ): Invoice {
     const actor = this.actor(actorInput);
     if (actor.role !== "invoice_clerk" && !this.isAdmin(actor))
-      fail("只有直接開單員或Super Admin可以直接開Invoice。");
+      fail("只有公司命脈或Super Admin可以直接開Invoice。");
     let output!: Invoice;
     this.mutate((state) => {
       if (!Object.hasOwn(INVOICE_CATEGORY_NAMES, input.category))
@@ -5753,7 +5753,7 @@ export class Engine {
   ): Invoice {
     const actor = this.actor(actorInput);
     if (actor.role !== "invoice_clerk" && !this.isAdmin(actor))
-      fail("只有直接開單員或Super Admin可以修改Invoice。");
+      fail("只有公司命脈或Super Admin可以修改Invoice。");
     let output!: Invoice;
     this.mutate((state) => {
       const invoice =

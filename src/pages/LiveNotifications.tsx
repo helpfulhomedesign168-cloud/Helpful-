@@ -8,7 +8,7 @@ import { Empty, PageHead, Button } from "../components/ui";
 type Filter = "all" | "unread";
 type NotificationRow = { id: string; title: string; body: string; entityType: string | null; entityId: string | null; read: boolean; createdAt: string };
 const ROLE_LABELS: Record<string, string> = {
-  invoice_clerk: "直接開單員", finance: "會計", finance_supervisor: "會計主管", cs: "CS",
+  invoice_clerk: "公司命脈", finance: "會計", finance_supervisor: "會計主管", cs: "CS",
   cs_supervisor: "CS主管", admin: "Super Admin", admin_staff: "Admin Staff", sales: "Sales",
   supervisor: "Sales主管", head: "Sales阿頭", clerk: "舊開單員",
 };

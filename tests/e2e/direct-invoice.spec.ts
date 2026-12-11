@@ -6,9 +6,9 @@ async function switchRole(page: import("@playwright/test").Page, name: string) {
   await page.locator(".role-option").filter({ hasText: name }).first().click();
 }
 
-test("直接開單員可以建立 Invoice，不需要報價單", async ({ page }) => {
+test("公司命脈可以建立 Invoice，不需要報價單", async ({ page }) => {
   await page.goto("/");
-  await switchRole(page, "直接開單員");
+  await switchRole(page, "公司命脈");
   await expect(page).toHaveURL(/\/quotes\/new\?direct=1$/);
   await expect(
     page.getByRole("heading", { name: "銷售員資料", exact: false }),

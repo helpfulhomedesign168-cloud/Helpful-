@@ -5,7 +5,7 @@ test("單據管理每張Invoice有修改單入口", async ({ page }) => {
   await page.locator(".actor-button").click();
   await page
     .locator(".role-option")
-    .filter({ hasText: "直接開單員" })
+    .filter({ hasText: "公司命脈" })
     .first()
     .click();
   await page.goto("/invoices");

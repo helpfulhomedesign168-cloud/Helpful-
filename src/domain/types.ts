@@ -1040,7 +1040,7 @@ export const ROLE_NAMES: Record<Role, string> = {
   finance: "會計",
   finance_supervisor: "會計主管",
   clerk: "開單員",
-  invoice_clerk: "直接開單員",
+  invoice_clerk: "公司命脈",
   cs: "CS",
   cs_supervisor: "CS主管",
   admin: "Super Admin",
