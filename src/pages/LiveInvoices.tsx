@@ -18,8 +18,22 @@ import { METHOD_NAMES, money } from "../domain/types";
 import { exportLiveInvoiceExcel } from "../exportLiveInvoiceExcel";
 
 function todayLocal() {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  // Business date must follow Hong Kong time, not the browser/OS timezone.
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Hong_Kong",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+}
+
+function hktDateInput(value: string) {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Hong_Kong",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date(value));
 }
 
 const STATUS_LABELS: Record<string, string> = {
@@ -366,7 +380,7 @@ export function LiveInvoiceDetail() {
   function openReceiptDialog(payment: ApiPayment) {
     const existing = receipts[payment.id];
     setReceiptDialog({ payment, existing });
-    setReceiptDate(existing ? existing.issuedAt.slice(0, 10) : todayLocal());
+    setReceiptDate(existing ? hktDateInput(existing.issuedAt) : todayLocal());
   }
 
   async function saveReceiptDate(event: React.FormEvent) {
@@ -397,7 +411,7 @@ export function LiveInvoiceDetail() {
     setEditPaymentDate(payment.paidAt);
     setEditPaymentMethod(payment.method);
     setEditPaymentAccount(payment.paymentAccount ?? accountOptions(payment.method)[0]);
-    setEditReceiptDate(receipts[payment.id]?.issuedAt.slice(0, 10) ?? "");
+    setEditReceiptDate(receipts[payment.id] ? hktDateInput(receipts[payment.id].issuedAt) : "");
     setEditPaymentReference(payment.reference ?? "");
     setEditPaymentNotes(payment.notes ?? "");
     setEditProofFileId("");
