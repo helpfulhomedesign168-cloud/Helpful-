@@ -67,6 +67,7 @@ const BANK_ACCOUNTS = {
 } as const;
 
 function accountOptions(method: string) {
+  if (method === "na") return [];
   return method === "fps" ? BANK_ACCOUNTS.fps : BANK_ACCOUNTS.bank;
 }
 
@@ -357,7 +358,7 @@ export function LiveInvoiceDetail() {
           installment: paymentStage,
           amountCents: Math.round(Number(paymentAmount) * 100),
           method: paymentMethod,
-          paymentAccount,
+          paymentAccount: paymentAccount || undefined,
           custody: paymentCustody,
           cleared: confirm,
           paidAt: paymentDate,
@@ -420,7 +421,7 @@ export function LiveInvoiceDetail() {
     setEditingPayment(payment);
     setEditPaymentDate(payment.paidAt);
     setEditPaymentMethod(payment.method);
-    setEditPaymentAccount(payment.paymentAccount ?? accountOptions(payment.method)[0]);
+    setEditPaymentAccount(payment.paymentAccount ?? accountOptions(payment.method)[0] ?? "");
     setEditReceiptDate(receipts[payment.id] ? hktDateInput(receipts[payment.id].issuedAt) : "");
     setEditPaymentReference(payment.reference ?? "");
     setEditPaymentNotes(payment.notes ?? "");
@@ -440,7 +441,7 @@ export function LiveInvoiceDetail() {
         body: JSON.stringify({
           paidAt: editPaymentDate,
           method: editPaymentMethod,
-          paymentAccount: editPaymentAccount,
+          paymentAccount: editPaymentAccount || null,
           reference: editPaymentReference.trim() || null,
           notes: editPaymentNotes.trim() || null,
           ...(editProofFileId ? { proofFileId: editProofFileId } : {}),
@@ -682,13 +683,13 @@ export function LiveInvoiceDetail() {
             {paymentNotice && <p className="form-error">{paymentNotice}</p>}
             <div className="form-grid two">
               <Field label="入數日期" required><input type="date" value={editPaymentDate} onChange={(event) => setEditPaymentDate(event.target.value)} required /></Field>
-              <Field label="入數方式" required><select value={editPaymentMethod} onChange={(event) => { const next = event.target.value; setEditPaymentMethod(next); setEditPaymentAccount(accountOptions(next)[0]); }}><option value="fps">FPS</option><option value="transfer">銀行轉賬</option><option value="cash">現金</option><option value="cheque">支票</option></select></Field>
+              <Field label="入數方式" required><select value={editPaymentMethod} onChange={(event) => { const next = event.target.value; setEditPaymentMethod(next); setEditPaymentAccount(accountOptions(next)[0] ?? ""); }}><option value="fps">FPS</option><option value="transfer">銀行轉賬</option><option value="cash">現金</option><option value="cheque">支票</option><option value="na">N/A</option></select></Field>
             </div>
-            <Field label="入數戶口" required>
+            {accountOptions(editPaymentMethod).length > 0 && <Field label="入數戶口" required>
               <div className="payment-account-options">
                 {accountOptions(editPaymentMethod).map((account) => <label key={account}><input type="radio" name="edit-payment-account" checked={editPaymentAccount === account} onChange={() => setEditPaymentAccount(account)} /> {account}</label>)}
               </div>
-            </Field>
+            </Field>}
             {receipts[editingPayment.id] && <Field label="出收據日期" required><input type="date" value={editReceiptDate} onChange={(event) => setEditReceiptDate(event.target.value)} required /></Field>}
             <Field label="參考編號"><input value={editPaymentReference} onChange={(event) => setEditPaymentReference(event.target.value)} placeholder="例如：轉數快參考編號" /></Field>
             <Field label="備註"><input value={editPaymentNotes} onChange={(event) => setEditPaymentNotes(event.target.value)} placeholder="付款備註" /></Field>
@@ -763,19 +764,20 @@ export function LiveInvoiceDetail() {
                   />
                 </Field>
                 <Field label="入數方式" required>
-                  <select value={paymentMethod} onChange={(e) => { const next = e.target.value; setPaymentMethod(next); setPaymentAccount(accountOptions(next)[0]); }}>
+                  <select value={paymentMethod} onChange={(e) => { const next = e.target.value; setPaymentMethod(next); setPaymentAccount(accountOptions(next)[0] ?? ""); }}>
                     <option value="fps">FPS</option>
                     <option value="transfer">銀行轉賬</option>
                     <option value="cash">現金</option>
                     <option value="cheque">支票</option>
+                    <option value="na">N/A</option>
                   </select>
                 </Field>
               </div>
-              <Field label="入數戶口" required>
+              {accountOptions(paymentMethod).length > 0 && <Field label="入數戶口" required>
                 <div className="payment-account-options">
                   {accountOptions(paymentMethod).map((account) => <label key={account}><input type="radio" name="payment-account" checked={paymentAccount === account} onChange={() => setPaymentAccount(account)} /> {account}</label>)}
                 </div>
-              </Field>
+              </Field>}
               <Field label="收款位置">
                 <select value={paymentCustody} onChange={(event) => setPaymentCustody(event.target.value as "company" | "sales")}>
                   <option value="company">公司戶口／公司</option>

@@ -28,7 +28,7 @@ import { ensureMunicipalOrder } from "../municipalOrder";
 const paymentSchema = z.object({
   installment: z.number().int().min(1).max(20),
   amountCents: z.number().int().positive(),
-  method: z.enum(["cash", "fps", "transfer", "cheque"]),
+  method: z.enum(["cash", "fps", "transfer", "cheque", "na"]),
   paymentAccount: z.string().trim().max(120).optional(),
   custody: z.enum(["company", "sales"]).default("company"),
   cleared: z.boolean().optional().default(false),
@@ -41,7 +41,7 @@ const paymentSchema = z.object({
 
 const paymentUpdateSchema = z.object({
   paidAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-  method: z.enum(["cash", "fps", "transfer", "cheque"]).optional(),
+  method: z.enum(["cash", "fps", "transfer", "cheque", "na"]).optional(),
   paymentAccount: z.string().trim().max(120).nullable().optional(),
   reference: z.string().trim().max(200).nullable().optional(),
   notes: z.string().trim().max(1000).nullable().optional(),

@@ -38,6 +38,7 @@ export const paymentMethodEnum = pgEnum("payment_method", [
   "fps",
   "transfer",
   "cheque",
+  "na",
 ]);
 export const paymentCustodyEnum = pgEnum("payment_custody", [
   "company",

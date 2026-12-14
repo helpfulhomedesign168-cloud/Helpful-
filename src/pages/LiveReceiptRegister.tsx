@@ -11,7 +11,7 @@ type ReceiptRow = {
   issuedByName: string; method: string; paymentAccount: string | null; paidAt: string;
 };
 type ReceiptPage = { items: ReceiptRow[]; page: number; pageSize: number; total: number; totalAmountCents: number };
-const METHOD_LABELS: Record<string, string> = { cash: "現金", fps: "FPS", bank_transfer: "銀行轉賬", cheque: "支票", transfer: "轉賬" };
+const METHOD_LABELS: Record<string, string> = { cash: "現金", fps: "FPS", bank_transfer: "銀行轉賬", cheque: "支票", transfer: "轉賬", na: "NA" };
 
 export function LiveReceiptRegister() {
   const { accessToken } = useAuth();

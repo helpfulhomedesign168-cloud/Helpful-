@@ -33828,7 +33828,8 @@ var paymentMethodEnum = pgEnum("payment_method", [
   "cash",
   "fps",
   "transfer",
-  "cheque"
+  "cheque",
+  "na"
 ]);
 var paymentCustodyEnum = pgEnum("payment_custody", [
   "company",
@@ -37807,7 +37808,7 @@ function workOrderNumberFromInvoice(invoiceNumber) {
 var paymentSchema = external_exports.object({
   installment: external_exports.number().int().min(1).max(20),
   amountCents: external_exports.number().int().positive(),
-  method: external_exports.enum(["cash", "fps", "transfer", "cheque"]),
+  method: external_exports.enum(["cash", "fps", "transfer", "cheque", "na"]),
   paymentAccount: external_exports.string().trim().max(120).optional(),
   custody: external_exports.enum(["company", "sales"]).default("company"),
   cleared: external_exports.boolean().optional().default(false),
@@ -37819,7 +37820,7 @@ var paymentSchema = external_exports.object({
 });
 var paymentUpdateSchema = external_exports.object({
   paidAt: external_exports.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-  method: external_exports.enum(["cash", "fps", "transfer", "cheque"]).optional(),
+  method: external_exports.enum(["cash", "fps", "transfer", "cheque", "na"]).optional(),
   paymentAccount: external_exports.string().trim().max(120).nullable().optional(),
   reference: external_exports.string().trim().max(200).nullable().optional(),
   notes: external_exports.string().trim().max(1e3).nullable().optional(),

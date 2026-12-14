@@ -98,7 +98,7 @@ export type InvoiceDocumentData = {
   depositPayment?: { date: string; method: string };
 };
 
-const PAYMENT_METHOD_NAMES: Record<string, string> = { cash: "現金", fps: "轉數快", transfer: "銀行轉帳", cheque: "支票" };
+const PAYMENT_METHOD_NAMES: Record<string, string> = { cash: "現金", fps: "轉數快", transfer: "銀行轉帳", cheque: "支票", na: "NA" };
 
 export function depositPaymentFromPayments(payments: ApiPayment[]) {
   const deposit = payments

@@ -285,7 +285,7 @@ export interface Payment {
   /** 開Invoice後的期款必須指向唯一Invoice；Sales交Office前付款可暫未綁定。 */
   invoiceId?: string;
   amount: number;
-  method: "cash" | "fps" | "transfer" | "cheque";
+  method: "cash" | "fps" | "transfer" | "cheque" | "na";
   date: string;
   custody: "sales" | "company";
   reference: string;
@@ -1053,6 +1053,7 @@ export const METHOD_NAMES: Record<Payment["method"], string> = {
   fps: "轉數快 FPS",
   transfer: "銀行轉帳",
   cheque: "支票",
+  na: "NA",
 };
 export const DEMO_TODAY = "2026-10-22";
 export const currentVersion = (q: Quote): QuoteVersion =>

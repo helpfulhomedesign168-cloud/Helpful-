@@ -10,7 +10,7 @@ type PaymentRow = {
   paidAt: string; reference: string | null; notes: string | null; createdAt: string;
   customerName: string; customerPhone: string; proofFilename: string | null; proofUrl: string | null;
 };
-const METHOD_LABELS: Record<string, string> = { cash: "現金", fps: "FPS", bank_transfer: "銀行轉賬", cheque: "支票", transfer: "轉賬" };
+const METHOD_LABELS: Record<string, string> = { cash: "現金", fps: "FPS", bank_transfer: "銀行轉賬", cheque: "支票", transfer: "轉賬", na: "NA" };
 const STATUS: Record<string, string> = { pending: "待核對", valid: "已核對", rejected: "退回補資料" };
 
 export function LiveFinance() {
