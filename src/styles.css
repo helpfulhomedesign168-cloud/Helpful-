@@ -13767,3 +13767,11 @@ textarea::placeholder {
   font-weight: 500;
 }
 .payment-account-options input { accent-color: var(--orange); width: 17px; height: 17px; }
+
+.receipt-payment-account {
+  display: block;
+  margin-top: 4px;
+  color: #5d6878;
+  font-size: 12px;
+  font-weight: 500;
+}

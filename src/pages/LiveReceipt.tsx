@@ -15,6 +15,7 @@ type ReceiptDetail = {
   installment: number;
   paidAt: string;
   method: string;
+  paymentAccount: string | null;
   reference: string | null;
   invoiceId: string;
   invoiceNumber: string;
@@ -87,7 +88,7 @@ export function LiveReceipt() {
             <tr><td>對應 Invoice</td><td><strong>{receipt.invoiceNumber}</strong></td></tr>
             <tr><td>收款期數</td><td><strong>第{receipt.installment}期</strong></td></tr>
             <tr><td>收款日期</td><td><strong>{dateDisplay(receipt.paidAt)}</strong></td></tr>
-            <tr><td>付款方式</td><td><strong>{METHOD_NAMES[receipt.method as keyof typeof METHOD_NAMES] || receipt.method}{receipt.reference ? ` · ${receipt.reference}` : ""}</strong></td></tr>
+            <tr><td>付款方式</td><td><strong>{METHOD_NAMES[receipt.method as keyof typeof METHOD_NAMES] || receipt.method}{receipt.reference ? ` · ${receipt.reference}` : ""}</strong>{receipt.paymentAccount && <small className="receipt-payment-account">{receipt.paymentAccount}</small>}</td></tr>
           </tbody>
         </table>
         <div className="document-totals receipt-totals">

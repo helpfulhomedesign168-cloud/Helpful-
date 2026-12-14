@@ -38965,6 +38965,7 @@ receiptsRoute.get(
       customerName: customers.name,
       issuedByName: users.name,
       method: payments.method,
+      paymentAccount: payments.paymentAccount,
       paidAt: payments.paidAt
     }).from(receipts).innerJoin(payments, eq(receipts.paymentId, payments.id)).innerJoin(invoices, eq(payments.invoiceId, invoices.id)).innerJoin(customers, eq(invoices.customerId, customers.id)).innerJoin(users, eq(receipts.issuedBy, users.id));
     const where = conditions.length ? and(...conditions) : void 0;
@@ -38996,6 +38997,7 @@ receiptsRoute.get(
       installment: payments.installment,
       paidAt: payments.paidAt,
       method: payments.method,
+      paymentAccount: payments.paymentAccount,
       reference: payments.reference,
       invoiceId: invoices.id,
       invoiceNumber: invoices.number,

@@ -8,7 +8,7 @@ import { money } from "../domain/types";
 type ReceiptRow = {
   id: string; number: string; issuedAt: string; amountCents: number;
   paymentId: string; invoiceId: string; invoiceNumber: string; customerName: string;
-  issuedByName: string; method: string; paidAt: string;
+  issuedByName: string; method: string; paymentAccount: string | null; paidAt: string;
 };
 type ReceiptPage = { items: ReceiptRow[]; page: number; pageSize: number; total: number; totalAmountCents: number };
 const METHOD_LABELS: Record<string, string> = { cash: "現金", fps: "FPS", bank_transfer: "銀行轉賬", cheque: "支票", transfer: "轉賬" };
@@ -54,7 +54,7 @@ export function LiveReceiptRegister() {
               <tbody>{data.items.map((row) => <tr key={row.id}>
                 <td><button type="button" className="text-button" onClick={() => nav(`/documents/receipt/${row.id}`)}><strong>{row.number}</strong></button></td>
                 <td>{row.issuedAt.slice(0, 10)}</td><td>{row.customerName}</td><td>{row.invoiceNumber}</td>
-                <td className="numeric">{money(row.amountCents / 100)}</td><td>{METHOD_LABELS[row.method] ?? row.method}</td><td>{row.issuedByName}</td>
+                <td className="numeric">{money(row.amountCents / 100)}</td><td>{METHOD_LABELS[row.method] ?? row.method}{row.paymentAccount && <small className="receipt-payment-account">{row.paymentAccount}</small>}</td><td>{row.issuedByName}</td>
               </tr>)}</tbody>
             </table></div>}
             <Pagination page={page} pages={totalPages} total={data.total} onChange={setPage} />

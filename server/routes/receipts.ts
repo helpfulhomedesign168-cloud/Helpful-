@@ -58,6 +58,7 @@ receiptsRoute.get(
         customerName: customers.name,
         issuedByName: users.name,
         method: payments.method,
+        paymentAccount: payments.paymentAccount,
         paidAt: payments.paidAt,
       })
       .from(receipts)
@@ -106,6 +107,7 @@ receiptsRoute.get(
         installment: payments.installment,
         paidAt: payments.paidAt,
         method: payments.method,
+        paymentAccount: payments.paymentAccount,
         reference: payments.reference,
         invoiceId: invoices.id,
         invoiceNumber: invoices.number,
