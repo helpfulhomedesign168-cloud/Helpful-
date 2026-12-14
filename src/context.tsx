@@ -5,7 +5,7 @@ import React, {
   useSyncExternalStore,
 } from "react";
 import { Engine } from "./domain/engine";
-import { Actor, Attachment } from "./domain/types";
+import { Actor, Attachment, Role } from "./domain/types";
 import { isRoleVisible } from "./features";
 import { useAuth } from "./auth";
 export const engine = new Engine(window.localStorage);
@@ -37,9 +37,19 @@ export function Provider({ children }: { children: React.ReactNode }) {
   const visibleActors = allActors.filter((candidate) =>
     isRoleVisible(candidate.role),
   );
-  const authActor =
+  // In live mode the authenticated user's role is authoritative. Do not fall
+  // back to a demo actor just because its role is not present in demo data.
+  const authActor: Actor | undefined =
     live && authUser
-      ? visibleActors.find((candidate) => candidate.role === authUser.role)
+      ? {
+          id: authUser.id,
+          name: authUser.name,
+          email: authUser.email,
+          code: authUser.email?.split("@")[0] ?? authUser.name,
+          role: authUser.role as Role,
+          grants: [],
+          active: true,
+        }
       : undefined;
   const actor =
     authActor ||
