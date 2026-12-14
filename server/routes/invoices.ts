@@ -651,7 +651,7 @@ invoicesRoute.get(
       .where(conditions.length ? and(...conditions) : undefined)
       .orderBy(desc(invoices.createdAt))
       .limit(limit);
-    if (!hasCapability(user.role, "payment.read")) {
+    if (!hasCapability(user.role, "payment.read") && !hasCapability(user.role, "payment.progress.read")) {
       return c.json(rows.map((row) => ({ ...row, validPaidCents: 0 })));
     }
     return c.json(rows);

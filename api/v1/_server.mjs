@@ -35214,6 +35214,7 @@ var CAPABILITIES = [
   "customer.write",
   "invoice.read",
   "payment.read",
+  "payment.progress.read",
   "invoice.create",
   "invoice.amend",
   "invoice.delete",
@@ -35274,6 +35275,7 @@ var financeSupervisor = [
 var cs = [
   "customer.read",
   "invoice.read",
+  "payment.progress.read",
   "invoice.amend",
   "workorder.read",
   "workorder.update",
@@ -37162,7 +37164,7 @@ invoicesRoute.get(
       customerDistrict: customers.district,
       workOrderCsOwnerRole: users.role
     }).from(invoices).innerJoin(customers, eq(invoices.customerId, customers.id)).leftJoin(parentInvoice, eq(invoices.parentInvoiceId, parentInvoice.id)).leftJoin(workOrders, eq(workOrders.invoiceId, invoices.id)).leftJoin(users, eq(users.id, workOrders.csOwnerId)).where(conditions.length ? and(...conditions) : void 0).orderBy(desc(invoices.createdAt)).limit(limit3);
-    if (!hasCapability(user.role, "payment.read")) {
+    if (!hasCapability(user.role, "payment.read") && !hasCapability(user.role, "payment.progress.read")) {
       return c2.json(rows.map((row) => ({ ...row, validPaidCents: 0 })));
     }
     return c2.json(rows);
