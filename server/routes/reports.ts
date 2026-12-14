@@ -151,7 +151,7 @@ reportsRoute.get(
     const [head] = await db
       .select({ name: users.name })
       .from(users)
-      .where(and(eq(users.role, "head"), eq(users.active, true)))
+      .where(and(eq(users.role, "supervisor"), eq(users.team, "A"), eq(users.active, true)))
       .limit(1);
     const rows = invoiceRows.map((invoice) => {
       const order = orderByInvoice.get(invoice.id);
@@ -479,7 +479,7 @@ reportsRoute.get(
     const [head] = await db
       .select({ name: users.name })
       .from(users)
-      .where(and(eq(users.role, "head"), eq(users.active, true)))
+      .where(and(eq(users.role, "supervisor"), eq(users.team, "A"), eq(users.active, true)))
       .limit(1);
     const rows = invoiceRows
       .filter((invoice) => invoice.status !== "voided")
@@ -666,7 +666,7 @@ reportsRoute.get(
     const [head] = await db
       .select({ name: users.name })
       .from(users)
-      .where(and(eq(users.role, "head"), eq(users.active, true)))
+      .where(and(eq(users.role, "supervisor"), eq(users.team, "A"), eq(users.active, true)))
       .limit(1);
     const jobs = monthInvoices
       .filter((invoice) => hktPeriod(invoice.createdAt, "month") === month)

@@ -30,5 +30,8 @@ describe("commission rates", () => {
     expect(commissionRates({ ...base, team: "A" }).supervisor).toBe(0.04);
     expect(commissionRates({ ...base, team: "B" }).head).toBe(0.01);
     expect(commissionRates({ ...base, team: "B", discountRate: "0.9" }).supervisor).toBe(0.02);
+    expect(commissionRates({ ...base, team: "C" }).supervisor).toBe(0.03);
+    expect(commissionRates({ ...base, team: "C" }).head).toBe(0.01);
+    expect(commissionRates({ ...base, team: "C", discountRate: "0.9" }).supervisor).toBe(0.02);
   });
 });

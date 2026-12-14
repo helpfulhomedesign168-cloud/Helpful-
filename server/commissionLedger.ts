@@ -86,7 +86,7 @@ export async function commissionRowsForMonth(
   const [head] = await db
     .select({ name: users.name })
     .from(users)
-    .where(and(eq(users.role, "head"), eq(users.active, true)))
+    .where(and(eq(users.role, "supervisor"), eq(users.team, "A"), eq(users.active, true)))
     .limit(1);
   const rows = invoiceRows
     .filter((invoice) => invoice.status !== "voided")

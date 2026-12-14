@@ -9,13 +9,13 @@ type InvoiceCommissionInput = {
 export function commissionRates(invoice: InvoiceCommissionInput) {
   const rate = Number(invoice.discountRate ?? 1);
   const low = Number.isFinite(rate) && rate < 0.95;
-  const hasTeam = invoice.team === "A" || invoice.team === "B";
+  const hasTeam = ["A", "B", "C"].includes(invoice.team ?? "");
   return {
     low,
     missingTeam: !hasTeam,
     sales: low ? 0.06 : 0.08,
     supervisor: !hasTeam ? 0 : invoice.team === "A" ? (low ? 0.03 : 0.04) : (low ? 0.02 : 0.03),
-    head: invoice.team === "B" ? 0.01 : 0,
+    head: invoice.team === "B" || invoice.team === "C" ? 0.01 : 0,
   };
 }
 

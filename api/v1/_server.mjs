@@ -39643,13 +39643,13 @@ suppliersRoute.post(
 function commissionRates(invoice) {
   const rate = Number(invoice.discountRate ?? 1);
   const low = Number.isFinite(rate) && rate < 0.95;
-  const hasTeam = invoice.team === "A" || invoice.team === "B";
+  const hasTeam = ["A", "B", "C"].includes(invoice.team ?? "");
   return {
     low,
     missingTeam: !hasTeam,
     sales: low ? 0.06 : 0.08,
     supervisor: !hasTeam ? 0 : invoice.team === "A" ? low ? 0.03 : 0.04 : low ? 0.02 : 0.03,
-    head: invoice.team === "B" ? 0.01 : 0
+    head: invoice.team === "B" || invoice.team === "C" ? 0.01 : 0
   };
 }
 function commissionShares(invoice, headName) {
@@ -39868,7 +39868,7 @@ reportsRoute.get(
     for (const extra of extraRows) {
       expenseByOrder.set(extra.workOrderId, (expenseByOrder.get(extra.workOrderId) ?? 0) + extra.priceCents);
     }
-    const [head] = await db.select({ name: users.name }).from(users).where(and(eq(users.role, "head"), eq(users.active, true))).limit(1);
+    const [head] = await db.select({ name: users.name }).from(users).where(and(eq(users.role, "supervisor"), eq(users.team, "A"), eq(users.active, true))).limit(1);
     const rows = invoiceRows.map((invoice) => {
       const order2 = orderByInvoice.get(invoice.id);
       const expensesCents = order2 ? expenseByOrder.get(order2.id) ?? 0 : 0;
@@ -40147,7 +40147,7 @@ reportsRoute.get(
       }
       reversalsByInvoice.set(row.invoiceId, entries);
     }
-    const [head] = await db.select({ name: users.name }).from(users).where(and(eq(users.role, "head"), eq(users.active, true))).limit(1);
+    const [head] = await db.select({ name: users.name }).from(users).where(and(eq(users.role, "supervisor"), eq(users.team, "A"), eq(users.active, true))).limit(1);
     const rows = invoiceRows.filter((invoice) => invoice.status !== "voided").flatMap((invoice) => {
       const rates = commissionRates(invoice);
       const refunded = refundByInvoice.get(invoice.id) ?? 0;
@@ -40294,7 +40294,7 @@ reportsRoute.get(
       expenseByOrder.set(extra.workOrderId, (expenseByOrder.get(extra.workOrderId) ?? 0) + extra.priceCents);
     }
     const categoryName = (categories) => categories.includes("grant-80k") ? "8\u842C\u8CC7\u52A9" : categories.includes("group-buy") ? "\u5718\u8CFC" : "\u81EA\u8CBB";
-    const [head] = await db.select({ name: users.name }).from(users).where(and(eq(users.role, "head"), eq(users.active, true))).limit(1);
+    const [head] = await db.select({ name: users.name }).from(users).where(and(eq(users.role, "supervisor"), eq(users.team, "A"), eq(users.active, true))).limit(1);
     const jobs = monthInvoices.filter((invoice) => hktPeriod(invoice.createdAt, "month") === month).filter((invoice) => invoice.status !== "voided").map((invoice) => {
       const order2 = orderByInvoice.get(invoice.id);
       const expensesCents2 = order2 ? expenseByOrder.get(order2.id) ?? 0 : 0;
@@ -40495,7 +40495,7 @@ async function commissionRowsForMonth(db, month, basis) {
     reversalsByInvoice.set(row.invoiceId, entries);
   }
   const saleExclusions = await saleCommissionExclusionsByInvoice(db);
-  const [head] = await db.select({ name: users.name }).from(users).where(and(eq(users.role, "head"), eq(users.active, true))).limit(1);
+  const [head] = await db.select({ name: users.name }).from(users).where(and(eq(users.role, "supervisor"), eq(users.team, "A"), eq(users.active, true))).limit(1);
   const rows = invoiceRows.filter((invoice) => invoice.status !== "voided").flatMap((invoice) => {
     const rates = commissionRates(invoice);
     const refundedCents = refundByInvoice.get(invoice.id) ?? 0;
