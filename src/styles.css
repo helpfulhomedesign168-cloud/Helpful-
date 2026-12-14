@@ -13775,3 +13775,28 @@ textarea::placeholder {
   font-size: 12px;
   font-weight: 500;
 }
+
+.discount-rate-preview {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin: -4px 0 12px;
+  padding: 10px 14px;
+  border: 1px solid #d8e0e8;
+  border-radius: 8px;
+  background: #f7f9fc;
+  color: #455164;
+}
+.discount-rate-preview span { font-size: 14px; }
+.discount-rate-preview strong { font-size: 20px; color: #1f2937; }
+.discount-rate-warning {
+  margin: -4px 0 14px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  border: 1px solid #efb4ad;
+  background: #fff2f0;
+  color: #b42318;
+  font-size: 14px;
+  font-weight: 600;
+}

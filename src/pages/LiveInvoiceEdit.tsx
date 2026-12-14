@@ -143,6 +143,9 @@ export function LiveInvoiceEdit() {
   );
   const invoiceDiscountCents = Math.max(0, Math.round((Number(invoiceDiscount) || 0) * 100));
   const totalCents = Math.max(0, lineTotalCents - invoiceDiscountCents);
+  const discountPercent = lineTotalCents > 0 ? Math.max(0, Math.min(100, (totalCents / lineTotalCents) * 100)) : 100;
+  const discountPercentLabel = `${discountPercent.toFixed(1).replace(/\.0$/, "")}%`;
+  const discountCommissionWarning = lineTotalCents > 0 && invoiceDiscountCents > 0 && invoiceDiscountCents / lineTotalCents >= 0.05;
   const manualLineReason = manualLineReasonType === "其他" ? manualLineReasonOther.trim() : manualLineReasonType;
 
   function toggleCategory(value: string) {
@@ -340,6 +343,8 @@ export function LiveInvoiceEdit() {
         </section>
         <section className="live-edit-section">
           <Field label="總價折扣（HKD，選填）"><input type="number" min="0" step="0.01" value={invoiceDiscount} onChange={(e) => setInvoiceDiscount(e.target.value)} placeholder="0.00" /><small className="field-help">在工程總額上加扣，print 會顯示總折扣金額，不顯示原因。</small></Field>
+          <div className="discount-rate-preview"><span>實收比例</span><strong>{discountPercentLabel}</strong></div>
+          {discountCommissionWarning && <p className="discount-rate-warning">折扣已達 5% 或以上，Sale 佣金會按實收價減少。</p>}
           <Field label="備註（選填）"><textarea rows={2} maxLength={1000} value={invoiceNote} onChange={(e) => setInvoiceNote(e.target.value)} placeholder="輸入會顯示在 Invoice 的備註" /></Field>
           <div className="live-edit-section-head"><div><h2>客戶資料</h2><p>客戶聯絡及工程地址。</p></div></div>
           <div className="form-grid two">
