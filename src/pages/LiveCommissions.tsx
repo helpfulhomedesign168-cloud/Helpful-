@@ -155,6 +155,7 @@ export function LiveCommissions() {
             </div>
             {data.dataQualityWarning && <p className="commission-flash error">{data.dataQualityWarning}</p>}
             {groups.length === 0 ? <Empty title="本月未有佣金" /> : <div className="table-scroll"><table className="report-table commission-breakdown-table">
+              <colgroup><col style={{ width: "10%" }} /><col style={{ width: "9%" }} /><col style={{ width: "11%" }} /><col style={{ width: "5%" }} /><col style={{ width: "9%" }} /><col style={{ width: "15%" }} /><col style={{ width: "15%" }} /><col style={{ width: "14%" }} /><col style={{ width: "12%" }} /></colgroup>
               <thead><tr><th>Invoice</th><th>開單日</th><th>客戶</th><th>Team</th><th className="numeric">成交額</th><th className="numeric">Sale 比例／佣金</th><th className="numeric">Supervisor 比例／佣金</th><th className="numeric">Head 比例／佣金</th><th className="numeric">合計</th></tr></thead>
               <tbody>{groups.map((group) => <tr key={group.invoiceId}>
                 <td><strong>{group.invoiceNumber}</strong></td>
