@@ -132,23 +132,27 @@ export function LiveAccountingDashboard() {
       </section>
       <section className="list-panel accounting-sales">
         <div className="accounting-section-head">
-          <div><h2>每個 Sales 應計佣金</h2><p>點擊 Sales 可查看該同事本月的 Invoice 佣金明細。</p></div>
+          <div>
+            <h2>{selectedSales ? `${selectedSales} · 佣金明細` : "每個 Sales 應計佣金"}</h2>
+            <p>{selectedSales ? "按 Invoice 逐張列出比例及佣金。" : "點擊 Sales 可查看該同事本月的 Invoice 佣金明細。"}</p>
+          </div>
           <div className="accounting-section-actions">
-            {data.sales.some((row) => row.missingTeamCount > 0) && <Badge>未設定 Team：{data.sales.reduce((sum, row) => sum + row.missingTeamCount, 0)} 張</Badge>}
-            <Link className="btn" to="/commissions">查看更多</Link>
+            {!selectedSales && data.sales.some((row) => row.missingTeamCount > 0) && <Badge>未設定 Team：{data.sales.reduce((sum, row) => sum + row.missingTeamCount, 0)} 張</Badge>}
+            {!selectedSales && <label className="accounting-month-field"><span>月份</span><input type="month" value={month} onChange={(event) => setMonth(event.target.value)} /></label>}
+            {!selectedSales && <Link className="btn" to="/commissions">查看更多</Link>}
+            {selectedSales && <Button variant="ghost" onClick={() => setSelectedSales(null)}>返回</Button>}
           </div>
         </div>
-        {data.sales.length === 0 ? <Empty title="本月未有 Sales 佣金" /> : (
-          <div className="table-scroll"><table className="accounting-sales-table"><thead><tr><th>Sales</th><th className="numeric">單數</th><th className="numeric">營業額</th><th className="numeric">Sales 佣金</th><th className="numeric">Supervisor 佣金</th><th className="numeric">Head 佣金</th><th className="numeric">合計</th></tr></thead><tbody>{data.sales.map((row) => <tr key={row.name} className={selectedSales === row.name ? "sales-row-selected" : "sales-row-clickable"} onClick={() => setSelectedSales((current) => current === row.name ? null : row.name)} tabIndex={0} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setSelectedSales((current) => current === row.name ? null : row.name); } }}><td><strong>{row.name}</strong><small className="sales-row-hint">查看明細</small></td><td className="numeric">{row.jobCount}</td><td className="numeric">{money(row.revenueCents / 100)}</td><td className="numeric">{money(row.salesCommissionCents / 100)}</td><td className="numeric">{money(row.supervisorCommissionCents / 100)}</td><td className="numeric">{money(row.headCommissionCents / 100)}</td><td className="numeric"><strong>{money(row.commissionCents / 100)}</strong></td></tr>)}</tbody><tfoot><tr><td colSpan={3}>佣金合計</td><td className="numeric">{money(data.sales.reduce((sum, row) => sum + row.salesCommissionCents, 0) / 100)}</td><td className="numeric">{money(data.sales.reduce((sum, row) => sum + row.supervisorCommissionCents, 0) / 100)}</td><td className="numeric">{money(data.sales.reduce((sum, row) => sum + row.headCommissionCents, 0) / 100)}</td><td className="numeric">{money(data.commissionsCents / 100)}</td></tr></tfoot></table></div>
-        )}
-        {selectedSales && (() => {
+        {selectedSales ? (() => {
           const breakdown = data.jobs.filter((job) => (job.salesName?.trim() || "未指定 Sales") === selectedSales);
           const total = breakdown.reduce((sum, job) => sum + job.commissionCents, 0);
-          return <div className="sales-breakdown">
-            <div className="accounting-section-head"><div><h2>{selectedSales} · 佣金明細</h2><p>{breakdown.length} 張 Invoice；佣金合計 {money(total / 100)}</p></div><Button variant="ghost" onClick={() => setSelectedSales(null)}>收起</Button></div>
-            {breakdown.length === 0 ? <p className="muted">沒有可顯示的 Invoice。</p> : <div className="table-scroll"><table className="report-table sales-breakdown-table"><thead><tr><th>Invoice</th><th>開單日</th><th>客戶</th><th>Team</th><th className="numeric">成交額</th><th className="numeric">Sale 比例／佣金</th><th className="numeric">Supervisor 比例／佣金</th><th className="numeric">Head 比例／佣金</th><th className="numeric">合計</th></tr></thead><tbody>{breakdown.map((job) => <tr key={job.invoiceId}><td><button type="button" className="text-button" onClick={() => navigate(`/invoices/${job.invoiceId}`)}><strong>{job.invoiceNumber}</strong></button></td><td>{job.createdAt.slice(0, 10)}</td><td>{job.customerName}</td><td>{job.team || "—"}</td><td className="numeric">{money(job.revenueCents / 100)}</td><td className="numeric">{Math.round(job.salesRate * 100)}% · {money(job.salesCommissionCents / 100)}</td><td className="numeric">{Math.round(job.supervisorRate * 100)}% · {money(job.supervisorCommissionCents / 100)}</td><td className="numeric">{Math.round(job.headRate * 100)}% · {money(job.headCommissionCents / 100)}</td><td className="numeric"><strong>{money(job.commissionCents / 100)}</strong></td></tr>)}</tbody></table></div>}
-          </div>;
-        })()}
+          return <>
+            <p className="muted">{breakdown.length} 張 Invoice；佣金合計 {money(total / 100)}</p>
+            {breakdown.length === 0 ? <p className="muted">沒有可顯示的 Invoice。</p> : <div className="table-scroll"><table className="report-table sales-breakdown-table"><thead><tr><th>Invoice</th><th>開單日</th><th>工程單號</th><th>Team</th><th className="numeric">成交額</th><th className="numeric">Sale 比例／佣金</th><th className="numeric">Supervisor 比例／佣金</th><th className="numeric">Head 比例／佣金</th><th className="numeric">合計</th></tr></thead><tbody>{breakdown.map((job) => <tr key={job.invoiceId}><td><button type="button" className="text-button" onClick={() => navigate(`/invoices/${job.invoiceId}`)}><strong>{job.invoiceNumber}</strong></button></td><td>{job.createdAt.slice(0, 10)}</td><td>{job.orderNumber || "未出工程單"}</td><td>{job.team || "—"}</td><td className="numeric">{money(job.revenueCents / 100)}</td><td className="numeric">{Math.round(job.salesRate * 100)}% · {money(job.salesCommissionCents / 100)}</td><td className="numeric">{Math.round(job.supervisorRate * 100)}% · {money(job.supervisorCommissionCents / 100)}</td><td className="numeric">{Math.round(job.headRate * 100)}% · {money(job.headCommissionCents / 100)}</td><td className="numeric"><strong>{money(job.commissionCents / 100)}</strong></td></tr>)}</tbody></table></div>}
+          </>;
+        })() : data.sales.length === 0 ? <Empty title="本月未有 Sales 佣金" /> : (
+          <div className="table-scroll"><table className="accounting-sales-table"><thead><tr><th>Sales</th><th className="numeric">單數</th><th className="numeric">營業額</th><th className="numeric">Sales 佣金</th><th className="numeric">Supervisor 佣金</th><th className="numeric">Head 佣金</th><th className="numeric">合計</th></tr></thead><tbody>{data.sales.map((row) => <tr key={row.name} className="sales-row-clickable" onClick={() => setSelectedSales(row.name)} tabIndex={0} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setSelectedSales(row.name); } }}><td><strong>{row.name}</strong><small className="sales-row-hint">查看明細</small></td><td className="numeric">{row.jobCount}</td><td className="numeric">{money(row.revenueCents / 100)}</td><td className="numeric">{money(row.salesCommissionCents / 100)}</td><td className="numeric">{money(row.supervisorCommissionCents / 100)}</td><td className="numeric">{money(row.headCommissionCents / 100)}</td><td className="numeric"><strong>{money(row.commissionCents / 100)}</strong></td></tr>)}</tbody><tfoot><tr><td colSpan={3}>佣金合計</td><td className="numeric">{money(data.sales.reduce((sum, row) => sum + row.salesCommissionCents, 0) / 100)}</td><td className="numeric">{money(data.sales.reduce((sum, row) => sum + row.supervisorCommissionCents, 0) / 100)}</td><td className="numeric">{money(data.sales.reduce((sum, row) => sum + row.headCommissionCents, 0) / 100)}</td><td className="numeric">{money(data.commissionsCents / 100)}</td></tr></tfoot></table></div>
+        )}
       </section>
     </>
   );
