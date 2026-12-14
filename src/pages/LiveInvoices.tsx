@@ -587,8 +587,7 @@ export function LiveInvoiceDetail() {
                   {payment.proofUrl && <a className="payment-proof-thumb" href={payment.proofUrl} target="_blank" rel="noreferrer" aria-label="查看付款證明"><img src={payment.proofUrl} alt="付款證明" /></a>}
                   {canEditPayment && ["valid", "pending"].includes(payment.status) && <Button variant="ghost" onClick={() => openPaymentEdit(payment)}><PenLine size={16} /> 編輯</Button>}
                   {canIssueReceipt && payment.status === "valid" && !receipts[payment.id] && <Button variant="ghost" onClick={() => openReceiptDialog(payment)}>出收據</Button>}
-                  {receipts[payment.id] && <Button variant="ghost" onClick={() => nav(`/documents/receipt/${receipts[payment.id].id}`)}>{receipts[payment.id].number} · 查看收據</Button>}
-                  {receipts[payment.id] && <Button variant="ghost" onClick={() => openReceiptDialog(payment)}>收據日期</Button>}
+                  {receipts[payment.id] && <Button variant="ghost" onClick={() => nav(`/documents/receipt/${receipts[payment.id].id}`)}>查看收據</Button>}
                 </div>
               </div>
             ))}
