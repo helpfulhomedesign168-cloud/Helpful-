@@ -1,0 +1,2 @@
+-- Snapshot baseline only. The schema changes in 0048–0062 have already been
+-- applied by their own migrations; this migration intentionally has no SQL.

@@ -36648,6 +36648,9 @@ async function ensureMunicipalOrder(tx, invoice, workOrderId, options) {
 
 // server/routes/invoices.ts
 var categorySchema2 = external_exports.enum(["self-pay", "grant-80k", "group-buy"]);
+function canonicalJson(value2) {
+  return JSON.stringify(value2);
+}
 var PaymentPlanError = class extends Error {
   constructor(code) {
     super(code);
@@ -37229,6 +37232,56 @@ invoicesRoute.post(
         422
       );
     }
+    const actor = c2.get("user");
+    const csRestricted = ["cs", "group_buy_cs", "cs_supervisor"].includes(actor.role);
+    let csOldLines = [];
+    if (csRestricted) {
+      const [ownedOrder] = await db.select({ id: workOrders.id, csOwnerId: workOrders.csOwnerId }).from(workOrders).where(eq(workOrders.invoiceId, invoiceId)).limit(1);
+      if (!ownedOrder || ownedOrder.csOwnerId !== actor.id) {
+        return c2.json(error63("FORBIDDEN", "\u4F60\u53EA\u53EF\u70BA\u81EA\u5DF1\u8DDF\u9032\u7684\u5DE5\u7A0B\u55AE\u65B0\u589E\u9805\u76EE\u3002"), 403);
+      }
+      const [currentVersion] = await db.select({ id: invoiceVersions.id }).from(invoiceVersions).where(and(
+        eq(invoiceVersions.invoiceId, invoiceId),
+        eq(invoiceVersions.versionNo, current.currentVersion)
+      )).limit(1);
+      if (!currentVersion) return c2.json(error63("NOT_FOUND", "\u627E\u4E0D\u5230\u767C\u7968\u7248\u672C\u3002"), 404);
+      csOldLines = await db.select({
+        id: invoiceLines.id,
+        name: invoiceLines.name,
+        quantity: invoiceLines.quantity,
+        unit: invoiceLines.unit,
+        unitPriceCents: invoiceLines.unitPriceCents,
+        amountCents: invoiceLines.amountCents,
+        metadata: invoiceLines.metadata
+      }).from(invoiceLines).where(eq(invoiceLines.versionId, currentVersion.id)).orderBy(invoiceLines.sortOrder, invoiceLines.id);
+      const same2 = (left, right) => (left ?? null) === (right ?? null);
+      const currentDiscount = current.priceAdjustmentReason === "\u7E3D\u50F9\u6298\u6263" ? Math.max(0, -current.priceAdjustmentCents) : 0;
+      const headerUnchanged = same2(input2.salesName, current.salesName) && same2(input2.supervisorName, current.supervisorName) && same2(input2.team ?? null, current.team) && (input2.isAdditional ?? false) === current.isAdditional && same2(input2.parentInvoiceId ?? null, current.parentInvoiceId) && canonicalJson(input2.categories) === canonicalJson(current.categories) && (input2.discountCents ?? currentDiscount) === currentDiscount && Number(input2.discountRate ?? current.discountRate) === Number(current.discountRate) && (input2.notes === void 0 || same2(input2.notes, current.notes)) && same2(input2.customer.name, currentCustomer[0].name) && same2(input2.customer.whatsapp ?? null, currentCustomer[0].whatsapp) && same2(input2.customer.address ?? null, currentCustomer[0].address) && same2(input2.customer.district ?? null, currentCustomer[0].district) && same2(
+        input2.categories.includes("grant-80k") ? input2.grant?.applicationNumber ?? null : null,
+        input2.categories.includes("grant-80k") ? current.grantApplicationNumber ?? null : null
+      ) && same2(
+        input2.categories.includes("grant-80k") ? input2.grant?.approvedAmountCents ?? null : null,
+        input2.categories.includes("grant-80k") ? current.grantApprovedAmountCents ?? null : null
+      );
+      if (!headerUnchanged) {
+        return c2.json(error63("CS_AMEND_RESTRICTED", "\u5DE5\u7A0B\u90E8\u53EA\u53EF\u70BA\u81EA\u5DF1\u7684\u5DE5\u7A0B\u55AE\u8FFD\u52A0\u9805\u76EE\uFF0C\u4E0D\u53EF\u4FEE\u6539\u55AE\u64DA\u8CC7\u6599\u6216\u50F9\u9322\u3002"), 403);
+      }
+      if (input2.lines.length < csOldLines.length) {
+        return c2.json(error63("CS_AMEND_RESTRICTED", "\u5DE5\u7A0B\u90E8\u4E0D\u53EF\u522A\u9664\u73FE\u6709\u5DE5\u7A0B\u9805\u76EE\u3002"), 403);
+      }
+      const oldShapeUnchanged = csOldLines.every((oldLine, index2) => {
+        const next = input2.lines[index2];
+        if (!next) return false;
+        const oldQuantity = Number(oldLine.quantity);
+        const metadata = oldLine.metadata ?? {};
+        const oldAmount = Number(oldLine.amountCents);
+        const nextAmount = next.manualAmountCents ?? Math.round((Number(next.quantity) || 0) * next.unitPriceCents);
+        return oldLine.name === next.name && oldQuantity === Number(next.quantity) && oldLine.unit === next.unit && oldLine.unitPriceCents === next.unitPriceCents && oldAmount === nextAmount && Boolean(metadata.commissionExcludedForSales) === Boolean(next.commissionExcludedForSales);
+      });
+      if (!oldShapeUnchanged) {
+        return c2.json(error63("CS_AMEND_RESTRICTED", "\u5DE5\u7A0B\u90E8\u53EA\u53EF\u8FFD\u52A0\u65B0\u9805\u76EE\uFF0C\u4E0D\u53EF\u4FEE\u6539\u73FE\u6709\u9805\u76EE\u3002"), 403);
+      }
+    }
     const hasGrant = input2.categories.includes("grant-80k");
     if (!hasGrant && (input2.grant?.applicationNumber || input2.grant?.approvedAmountCents)) {
       return c2.json(
@@ -37246,6 +37299,15 @@ invoicesRoute.post(
         return c2.json(error63("INVALID_TOTAL", "\u9805\u76EE\u91D1\u984D\u5FC5\u9808\u5927\u65BC 0\u3002"), 422);
       }
       throw e;
+    }
+    if (csRestricted) {
+      amounts = amounts.map((line2, index2) => {
+        const previous2 = csOldLines[index2];
+        return {
+          ...line2,
+          commissionExcludedForSales: previous2 ? Boolean(previous2.metadata?.commissionExcludedForSales) : true
+        };
+      });
     }
     const lineTotalCents = amounts.reduce((sum, line2) => sum + line2.amountCents, 0);
     const currentDiscountCents = current.priceAdjustmentReason === "\u7E3D\u50F9\u6298\u6263" ? Math.max(0, -current.priceAdjustmentCents) : 0;
@@ -37284,6 +37346,11 @@ invoicesRoute.post(
         }
         const adjustment = { cents: -discountCents, reason: discountCents > 0 ? "\u7E3D\u50F9\u6298\u6263" : null };
         const [existingOrder] = await tx.select({ id: workOrders.id }).from(workOrders).where(eq(workOrders.invoiceId, invoiceId)).limit(1);
+        const [oldVersion] = await tx.select({ id: invoiceVersions.id }).from(invoiceVersions).where(and(
+          eq(invoiceVersions.invoiceId, invoiceId),
+          eq(invoiceVersions.versionNo, current.currentVersion)
+        )).limit(1);
+        const oldVersionLines = oldVersion ? await tx.select({ id: invoiceLines.id, sortOrder: invoiceLines.sortOrder, name: invoiceLines.name }).from(invoiceLines).where(eq(invoiceLines.versionId, oldVersion.id)).orderBy(invoiceLines.sortOrder, invoiceLines.id) : [];
         let planToUse = resolvedPlan;
         if (committedCents > 0 || existingOrder) {
           const currentPlan = await tx.select().from(invoicePaymentPlan).where(eq(invoicePaymentPlan.invoiceId, invoiceId)).orderBy(invoicePaymentPlan.installment);
@@ -37327,7 +37394,10 @@ invoicesRoute.post(
           },
           requestId: c2.get("requestId")
         });
+        const paidCents = Number(current.validPaidCents);
+        const recomputedStatus = current.status === "completed" ? "completed" : paidCents >= totalCents ? "paid" : existingOrder && paidCents >= workOrderReleaseCents(input2.categories, totalCents) ? "released" : paidCents > 0 ? "partially_paid" : "issued";
         const [updatedInvoice] = await tx.update(invoices).set({
+          status: recomputedStatus,
           categories: input2.categories,
           salesName: input2.salesName,
           supervisorName: input2.supervisorName,
@@ -37367,7 +37437,7 @@ invoicesRoute.post(
           }
         }).returning({ id: invoiceVersions.id });
         const autoServiceIds = await ensureAutoServices(tx, amounts, actorId, invoiceId);
-        await tx.insert(invoiceLines).values(
+        const insertedLines = await tx.insert(invoiceLines).values(
           amounts.map((line2, index2) => ({
             versionId: version3[0].id,
             serviceId: line2.serviceId ?? autoServiceIds.get(index2),
@@ -37392,7 +37462,22 @@ invoicesRoute.post(
               ...line2.commissionExcludedForSales ? { commissionExcludedForSales: true } : {}
             } : null
           }))
-        );
+        ).returning({ id: invoiceLines.id });
+        if (existingOrder && oldVersionLines.length) {
+          const remap = /* @__PURE__ */ new Map();
+          oldVersionLines.forEach((oldLine, index2) => {
+            const next = insertedLines[index2];
+            if (next) remap.set(oldLine.id, next.id);
+          });
+          const assignments = await tx.select({ id: workOrderAssignments.id, lineIds: workOrderAssignments.lineIds }).from(workOrderAssignments).where(eq(workOrderAssignments.workOrderId, existingOrder.id));
+          for (const assignment of assignments) {
+            const remapped = (assignment.lineIds ?? []).map((lineId) => remap.get(lineId)).filter((lineId) => Boolean(lineId));
+            if (JSON.stringify(remapped) !== JSON.stringify(assignment.lineIds ?? [])) {
+              await tx.update(workOrderAssignments).set({ lineIds: remapped }).where(eq(workOrderAssignments.id, assignment.id));
+            }
+          }
+          await tx.update(workOrders).set({ versionId: version3[0].id, updatedAt: /* @__PURE__ */ new Date() }).where(eq(workOrders.id, existingOrder.id));
+        }
         await tx.delete(invoicePaymentPlan).where(eq(invoicePaymentPlan.invoiceId, invoiceId));
         await tx.insert(invoicePaymentPlan).values(
           planToUse.map((row) => ({
@@ -37403,8 +37488,7 @@ invoicesRoute.post(
         await ensureMunicipalOrder(
           tx,
           { id: invoiceId, number: current.number, categories: input2.categories },
-          existingOrder?.id ?? null,
-          { syncLines: true }
+          existingOrder?.id ?? null
         );
         await tx.insert(auditLogs).values({
           actorId,
@@ -37801,9 +37885,9 @@ import { createHash as createHash2 } from "node:crypto";
 
 // server/workOrderNumber.ts
 function workOrderNumberFromInvoice(invoiceNumber) {
-  const match2 = invoiceNumber.match(/^([A-Z])(\d{2})\d{2}(\d+)$/);
+  const match2 = invoiceNumber.match(/^([A-Z])(\d{2})(\d{2})(\d+)$/);
   if (!match2) return null;
-  return `S${match2[1]}${match2[2]}${String(Number(match2[3])).padStart(2, "0")}`;
+  return `S${match2[1]}${match2[2]}${match2[3]}${String(Number(match2[4])).padStart(3, "0")}`;
 }
 
 // server/routes/payments.ts
@@ -39656,27 +39740,37 @@ function commissionRates(invoice) {
     head: invoice.team === "B" || invoice.team === "C" ? 0.01 : 0
   };
 }
-function commissionShares(invoice, headName) {
+function commissionReversalShares(invoice, headName, excludedCents, refundAmountCents) {
   const rates = commissionRates(invoice);
+  const totalCents = Math.max(0, invoice.totalCents);
+  const ratio = totalCents > 0 ? Math.min(1, Math.max(0, refundAmountCents) / totalCents) : 0;
+  const eligible = invoice.saleCommissionEligible !== false;
+  if (!eligible || ratio <= 0) return [];
+  const saleBaseCents = Math.max(0, totalCents - Math.max(0, excludedCents));
   const shares = [];
-  const add = (name, rate, role) => {
+  const add = (name, rate, baseCents, role) => {
     if (!name?.trim() || rate <= 0) return;
-    shares.push({
-      actorName: name.trim(),
-      role,
-      amountCents: Math.round(invoice.totalCents * rate)
-    });
+    const amountCents = Math.round(baseCents * rate * ratio);
+    if (amountCents > 0) shares.push({ actorName: name.trim(), role, amountCents });
   };
-  add(invoice.salesName, rates.sales, "sales");
-  add(invoice.supervisorName, rates.supervisor, "supervisor");
-  if (rates.head > 0) add(headName, rates.head, "head");
+  add(invoice.salesName, rates.sales, saleBaseCents, "sales");
+  add(invoice.supervisorName, rates.supervisor, totalCents, "supervisor");
+  if (rates.head > 0) add(headName, rates.head, totalCents, "head");
   return shares;
 }
-function commissionTotalCents(invoice, headName) {
-  return commissionShares(invoice, headName).reduce(
-    (sum, share) => sum + share.amountCents,
-    0
-  );
+function invoiceCommissionShares(invoice, headName, excludedCents) {
+  const rates = commissionRates(invoice);
+  const eligible = invoice.saleCommissionEligible !== false;
+  const saleBaseCents = eligible ? Math.max(0, invoice.totalCents - Math.max(0, excludedCents)) : 0;
+  const shares = [];
+  const add = (name, rate, baseCents, role) => {
+    if (!eligible || !name?.trim() || rate <= 0) return;
+    shares.push({ actorName: name.trim(), role, amountCents: Math.round(baseCents * rate) });
+  };
+  add(invoice.salesName, rates.sales, saleBaseCents, "sales");
+  add(invoice.supervisorName, rates.supervisor, invoice.totalCents, "supervisor");
+  if (rates.head > 0) add(headName, rates.head, invoice.totalCents, "head");
+  return shares;
 }
 function normalizeCommissionReversals(reversals) {
   if (!Array.isArray(reversals)) return [];
@@ -39844,6 +39938,7 @@ reportsRoute.get(
     const statusFilter = c2.req.query("status") ?? "all";
     const db = getDb();
     const conditions = [];
+    const saleExclusions = await saleCommissionExclusionsByInvoice(db);
     if (month) conditions.push(sql`to_char(${invoices.createdAt} AT TIME ZONE 'Asia/Hong_Kong', 'YYYY-MM') = ${month}`);
     const invoiceRows = await db.select({
       id: invoices.id,
@@ -39852,6 +39947,7 @@ reportsRoute.get(
       categories: invoices.categories,
       totalCents: invoices.totalCents,
       validPaidCents: invoices.validPaidCents,
+      saleCommissionEligible: invoices.saleCommissionEligible,
       salesName: invoices.salesName,
       supervisorName: invoices.supervisorName,
       discountRate: invoices.discountRate,
@@ -39861,12 +39957,19 @@ reportsRoute.get(
       customerPhone: customers.phone
     }).from(invoices).innerJoin(customers, eq(invoices.customerId, customers.id)).where(conditions.length ? and(...conditions) : void 0).orderBy(desc(invoices.createdAt)).limit(500);
     const orderRows = await db.select({ id: workOrders.id, invoiceId: workOrders.invoiceId, number: workOrders.number, status: workOrders.status }).from(workOrders);
-    const assignmentRows = await db.select({ workOrderId: workOrderAssignments.workOrderId, feeCents: workOrderAssignments.feeCents, materialDeductionAmountCents: workOrderAssignments.materialDeductionAmountCents }).from(workOrderAssignments);
+    const assignmentRows = await db.select({
+      workOrderId: workOrderAssignments.workOrderId,
+      feeCents: workOrderAssignments.feeCents,
+      materialDeductionAmountCents: workOrderAssignments.materialDeductionAmountCents,
+      projectCommissionEnabled: workOrderAssignments.projectCommissionEnabled,
+      projectCommissionCents: workOrderAssignments.projectCommissionCents
+    }).from(workOrderAssignments);
     const extraRows = await db.select({ workOrderId: workOrderExtraWorks.workOrderId, priceCents: workOrderExtraWorks.priceCents }).from(workOrderExtraWorks);
     const orderByInvoice = new Map(orderRows.map((order2) => [order2.invoiceId, order2]));
     const expenseByOrder = /* @__PURE__ */ new Map();
     for (const assignment of assignmentRows) {
-      const netFeeCents = Math.max(0, assignment.feeCents - assignment.materialDeductionAmountCents);
+      const projectCommissionCents = assignment.projectCommissionEnabled ? assignment.projectCommissionCents : 0;
+      const netFeeCents = Math.max(0, assignment.feeCents - assignment.materialDeductionAmountCents + projectCommissionCents);
       expenseByOrder.set(assignment.workOrderId, (expenseByOrder.get(assignment.workOrderId) ?? 0) + netFeeCents);
     }
     for (const extra of extraRows) {
@@ -39892,16 +39995,18 @@ reportsRoute.get(
         expensesCents,
         grossProfitCents: invoice.totalCents - expensesCents,
         margin: invoice.totalCents ? Number(((invoice.totalCents - expensesCents) / invoice.totalCents * 100).toFixed(1)) : 0,
-        commissionCents: commissionTotalCents(
+        commissionCents: invoiceCommissionShares(
           {
             totalCents: invoice.totalCents,
             salesName: invoice.salesName,
             supervisorName: invoice.supervisorName,
             team: invoice.team,
-            discountRate: invoice.discountRate
+            discountRate: invoice.discountRate,
+            saleCommissionEligible: invoice.saleCommissionEligible
           },
-          head?.name ?? null
-        ),
+          head?.name ?? null,
+          saleExclusions.get(invoice.id) ?? 0
+        ).reduce((sum, share) => sum + share.amountCents, 0),
         voided,
         completed,
         status: voided ? "voided" : completed ? "completed" : "ongoing"
@@ -40192,7 +40297,7 @@ reportsRoute.get(
           beneficiaryName: item.name,
           role: item.role,
           rate: item.rate,
-          baseCents,
+          baseCents: item.baseCents,
           commissionCents: item.commissionCents,
           reversalCents,
           netCommissionCents: item.commissionCents - reversalCents
@@ -40292,13 +40397,16 @@ reportsRoute.get(
     const assignmentRows = await db.select({
       workOrderId: workOrderAssignments.workOrderId,
       feeCents: workOrderAssignments.feeCents,
-      materialDeductionAmountCents: workOrderAssignments.materialDeductionAmountCents
+      materialDeductionAmountCents: workOrderAssignments.materialDeductionAmountCents,
+      projectCommissionEnabled: workOrderAssignments.projectCommissionEnabled,
+      projectCommissionCents: workOrderAssignments.projectCommissionCents
     }).from(workOrderAssignments);
     const extraRows = await db.select({ workOrderId: workOrderExtraWorks.workOrderId, priceCents: workOrderExtraWorks.priceCents }).from(workOrderExtraWorks);
     const orderByInvoice = new Map(orderRows.map((order2) => [order2.invoiceId, order2]));
     const expenseByOrder = /* @__PURE__ */ new Map();
     for (const assignment of assignmentRows) {
-      const netFeeCents = Math.max(0, assignment.feeCents - assignment.materialDeductionAmountCents);
+      const projectCommissionCents = assignment.projectCommissionEnabled ? assignment.projectCommissionCents : 0;
+      const netFeeCents = Math.max(0, assignment.feeCents - assignment.materialDeductionAmountCents + projectCommissionCents);
       expenseByOrder.set(assignment.workOrderId, (expenseByOrder.get(assignment.workOrderId) ?? 0) + netFeeCents);
     }
     for (const extra of extraRows) {
@@ -40943,6 +41051,12 @@ commissionPayoutsRoute.post(
       if (!payout.adjustmentOfId && await refundsChangedSince(tx, id, payout.createdAt) || await ledgerSnapshotChanged(tx, payout)) {
         return { status: 409, body: error68("PAYOUT_STALE", "\u6279\u6B21\u5EFA\u7ACB\u5F8C\u6709\u9000\u6B3E\u3001Invoice \u6216\u4ED8\u6B3E\u66F4\u65B0\uFF0C\u8ACB\u91CD\u65B0\u5EFA\u7ACB\u6279\u6B21\u3002") };
       }
+      if (!payout.adjustmentOfId) {
+        const { unallocatedReversalCents } = await commissionRowsForMonth(tx, payout.period, payout.basis);
+        if (unallocatedReversalCents > 0) {
+          return { status: 409, body: error68("UNALLOCATED_REVERSAL", "\u6709\u4F63\u91D1 reversal \u672A\u80FD\u5206\u914D\uFF0C\u8ACB\u5148\u8655\u7406\u3002") };
+        }
+      }
       const [updated] = await tx.update(commissionPayouts).set({
         status: "approved",
         approvedBy: c2.get("user").id,
@@ -40976,6 +41090,12 @@ commissionPayoutsRoute.post(
       if (payout.status !== "approved") return { status: 409, body: error68("INVALID_STATUS", "\u53EA\u6709\u5DF2\u6279\u6838\u6279\u6B21\u53EF\u4EE5\u6A19\u8A18\u5DF2\u4ED8\u6B3E\u3002") };
       if (!payout.adjustmentOfId && await refundsChangedSince(tx, id, payout.createdAt) || await ledgerSnapshotChanged(tx, payout)) {
         return { status: 409, body: error68("PAYOUT_STALE", "\u6279\u6B21\u5EFA\u7ACB\u5F8C\u6709\u9000\u6B3E\u3001Invoice \u6216\u4ED8\u6B3E\u66F4\u65B0\uFF0C\u8ACB\u91CD\u65B0\u5EFA\u7ACB\u6279\u6B21\u3002") };
+      }
+      if (!payout.adjustmentOfId) {
+        const { unallocatedReversalCents } = await commissionRowsForMonth(tx, payout.period, payout.basis);
+        if (unallocatedReversalCents > 0) {
+          return { status: 409, body: error68("UNALLOCATED_REVERSAL", "\u6709\u4F63\u91D1 reversal \u672A\u80FD\u5206\u914D\uFF0C\u8ACB\u5148\u8655\u7406\u3002") };
+        }
       }
       const [updated] = await tx.update(commissionPayouts).set({
         status: "paid",
@@ -41637,6 +41757,7 @@ cancellationsRoute.post(
   requireAuth,
   requireCapability("refund.manage"),
   async (c2) => {
+    const saleExclusions = await saleCommissionExclusionsByInvoice(getDb());
     const outcome = await getDb().transaction(async (tx) => {
       const [item] = await tx.select().from(cancellationCases).where(eq(cancellationCases.id, c2.req.param("id"))).for("update");
       if (!item) return { status: 404, body: error70("NOT_FOUND", "\u627E\u4E0D\u5230\u9000\u6B3E\u500B\u6848\u3002") };
@@ -41658,16 +41779,19 @@ cancellationsRoute.post(
       if (item.refundAmountCents * 2 >= invoice.totalCents && !["finance_supervisor", "admin"].includes(c2.get("user").role)) {
         return { status: 403, body: error70("REFUND_APPROVAL_REQUIRED", "\u9000\u6B3E\u9054\u6210\u4EA4\u984D 50% \u6216\u4EE5\u4E0A\uFF0C\u9700\u6703\u8A08\u4E3B\u7BA1\u6279\u6838\u3002") };
       }
-      const [head] = await tx.select({ name: users.name }).from(users).where(and(eq(users.role, "head"), eq(users.active, true))).limit(1);
-      const shares = commissionShares(
+      const [head] = await tx.select({ name: users.name }).from(users).where(and(eq(users.role, "supervisor"), eq(users.team, "A"), eq(users.active, true))).limit(1);
+      const shares = commissionReversalShares(
         {
           totalCents: invoice.totalCents,
           salesName: invoice.salesName,
           supervisorName: invoice.supervisorName,
           team: invoice.team,
-          discountRate: invoice.discountRate
+          discountRate: invoice.discountRate,
+          saleCommissionEligible: invoice.saleCommissionEligible
         },
-        head?.name ?? null
+        head?.name ?? null,
+        saleExclusions.get(invoice.id) ?? 0,
+        item.refundAmountCents
       ).map((share) => ({
         actorId: null,
         actorName: share.actorName,

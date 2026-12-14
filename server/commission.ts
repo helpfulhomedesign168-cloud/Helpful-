@@ -49,6 +49,51 @@ export function commissionTotalCents(
   );
 }
 
+
+/** Commission clawback for a completed refund, using the same bases as the ledger. */
+export function commissionReversalShares(
+  invoice: InvoiceCommissionInput & { saleCommissionEligible?: boolean },
+  headName: string | null,
+  excludedCents: number,
+  refundAmountCents: number,
+) {
+  const rates = commissionRates(invoice);
+  const totalCents = Math.max(0, invoice.totalCents);
+  const ratio = totalCents > 0 ? Math.min(1, Math.max(0, refundAmountCents) / totalCents) : 0;
+  const eligible = invoice.saleCommissionEligible !== false;
+  if (!eligible || ratio <= 0) return [] as Array<{ actorName: string; role: "sales" | "supervisor" | "head"; amountCents: number }>;
+  const saleBaseCents = Math.max(0, totalCents - Math.max(0, excludedCents));
+  const shares: Array<{ actorName: string; role: "sales" | "supervisor" | "head"; amountCents: number }> = [];
+  const add = (name: string | null, rate: number, baseCents: number, role: "sales" | "supervisor" | "head") => {
+    if (!name?.trim() || rate <= 0) return;
+    const amountCents = Math.round(baseCents * rate * ratio);
+    if (amountCents > 0) shares.push({ actorName: name.trim(), role, amountCents });
+  };
+  add(invoice.salesName, rates.sales, saleBaseCents, "sales");
+  add(invoice.supervisorName, rates.supervisor, totalCents, "supervisor");
+  if (rates.head > 0) add(headName, rates.head, totalCents, "head");
+  return shares;
+}
+
+/** Commission shares using the same eligible/exclusion basis as the ledger. */
+export function invoiceCommissionShares(
+  invoice: InvoiceCommissionInput & { saleCommissionEligible?: boolean },
+  headName: string | null,
+  excludedCents: number,
+) {
+  const rates = commissionRates(invoice);
+  const eligible = invoice.saleCommissionEligible !== false;
+  const saleBaseCents = eligible ? Math.max(0, invoice.totalCents - Math.max(0, excludedCents)) : 0;
+  const shares: Array<{ actorName: string; role: "sales" | "supervisor" | "head"; amountCents: number }> = [];
+  const add = (name: string | null, rate: number, baseCents: number, role: "sales" | "supervisor" | "head") => {
+    if (!eligible || !name?.trim() || rate <= 0) return;
+    shares.push({ actorName: name.trim(), role, amountCents: Math.round(baseCents * rate) });
+  };
+  add(invoice.salesName, rates.sales, saleBaseCents, "sales");
+  add(invoice.supervisorName, rates.supervisor, invoice.totalCents, "supervisor");
+  if (rates.head > 0) add(headName, rates.head, invoice.totalCents, "head");
+  return shares;
+}
 export type CommissionReversalLike = {
   amount?: number;
   amountCents?: number;

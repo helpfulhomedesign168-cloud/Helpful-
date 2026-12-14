@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { commissionRates, commissionShares } from "../server/commission";
+import { commissionRates, commissionReversalShares, commissionShares } from "../server/commission";
 
 const base = {
   totalCents: 100_000,
@@ -33,5 +33,38 @@ describe("commission rates", () => {
     expect(commissionRates({ ...base, team: "C" }).supervisor).toBe(0.03);
     expect(commissionRates({ ...base, team: "C" }).head).toBe(0.01);
     expect(commissionRates({ ...base, team: "C", discountRate: "0.9" }).supervisor).toBe(0.02);
+  });
+});
+
+describe("commission reversal shares", () => {
+  it("returns no reversal for a commission-OFF invoice", () => {
+    expect(commissionReversalShares(
+      { ...base, team: "A", saleCommissionEligible: false },
+      "Head",
+      0,
+      100_000,
+    )).toEqual([]);
+  });
+
+  it("excludes CS-only lines from Sale reversal", () => {
+    const shares = commissionReversalShares(
+      { ...base, totalCents: 105_000, team: "A" },
+      "Head",
+      5_000,
+      105_000,
+    );
+    expect(shares.find((share) => share.role === "sales")?.amountCents).toBe(8_000);
+    expect(shares.find((share) => share.role === "supervisor")?.amountCents).toBe(4_200);
+  });
+
+  it("claws back proportionally for a partial refund", () => {
+    const shares = commissionReversalShares(
+      { ...base, team: "A" },
+      "Head",
+      0,
+      10_000,
+    );
+    expect(shares.find((share) => share.role === "sales")?.amountCents).toBe(800);
+    expect(shares.find((share) => share.role === "supervisor")?.amountCents).toBe(400);
   });
 });

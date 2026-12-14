@@ -2,9 +2,10 @@ import { Hono } from "hono";
 import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "../db/client";
+import { saleCommissionExclusionsByInvoice } from "../commissionBase";
 import { auditLogs, cancellationCases, customers, files, invoices, users } from "../db/schema";
 import { signedCancellationProof, uploadCancellationProof } from "../storage";
-import { commissionShares, normalizeCommissionReversals } from "../commission";
+import { commissionReversalShares, normalizeCommissionReversals } from "../commission";
 import type { AppEnv } from "../auth";
 import { requireAuth } from "../auth";
 import { requireCapability } from "../guards";
@@ -265,6 +266,7 @@ cancellationsRoute.post(
   requireAuth,
   requireCapability("refund.manage"),
   async (c) => {
+    const saleExclusions = await saleCommissionExclusionsByInvoice(getDb());
     const outcome = await getDb().transaction(async (tx) => {
       const [item] = await tx
         .select()
@@ -300,17 +302,20 @@ cancellationsRoute.post(
       const [head] = await tx
         .select({ name: users.name })
         .from(users)
-        .where(and(eq(users.role, "head"), eq(users.active, true)))
+        .where(and(eq(users.role, "supervisor"), eq(users.team, "A"), eq(users.active, true)))
         .limit(1);
-      const shares = commissionShares(
+      const shares = commissionReversalShares(
         {
           totalCents: invoice.totalCents,
           salesName: invoice.salesName,
           supervisorName: invoice.supervisorName,
           team: invoice.team,
           discountRate: invoice.discountRate,
+          saleCommissionEligible: invoice.saleCommissionEligible,
         },
         head?.name ?? null,
+        saleExclusions.get(invoice.id) ?? 0,
+        item.refundAmountCents,
       ).map((share) => ({
         actorId: null,
         actorName: share.actorName,

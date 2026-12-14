@@ -21,6 +21,7 @@ import {
   services,
   serviceCategories,
   users,
+  workOrderAssignments,
   workOrders,
 } from "../db/schema";
 import { LinePriceError, normalizeLineAmounts } from "../invoiceAmounts";
@@ -36,6 +37,10 @@ import type { Role } from "../roles";
 import { deletePaymentProof, signedPaymentProof } from "../storage";
 
 const categorySchema = z.enum(["self-pay", "grant-80k", "group-buy"]);
+
+function canonicalJson(value: unknown) {
+  return JSON.stringify(value);
+}
 
 export class PaymentPlanError extends Error {
   constructor(public code: "PLAN_AMOUNT_INVALID" | "PLAN_MODE_MIXED" | "PLAN_PERCENTAGE_INVALID" | "PLAN_BELOW_COMMITTED") {
@@ -733,6 +738,92 @@ invoicesRoute.post(
         422,
       );
     }
+    const actor = c.get("user");
+    const csRestricted = ["cs", "group_buy_cs", "cs_supervisor"].includes(actor.role);
+    let csOldLines: Array<{ id: string; name: string; quantity: string; unit: string; unitPriceCents: number; amountCents: number; metadata: Record<string, unknown> | null }> = [];
+    if (csRestricted) {
+      const [ownedOrder] = await db
+        .select({ id: workOrders.id, csOwnerId: workOrders.csOwnerId })
+        .from(workOrders)
+        .where(eq(workOrders.invoiceId, invoiceId))
+        .limit(1);
+      if (!ownedOrder || ownedOrder.csOwnerId !== actor.id) {
+        return c.json(error("FORBIDDEN", "你只可為自己跟進的工程單新增項目。"), 403);
+      }
+      const [currentVersion] = await db
+        .select({ id: invoiceVersions.id })
+        .from(invoiceVersions)
+        .where(and(
+          eq(invoiceVersions.invoiceId, invoiceId),
+          eq(invoiceVersions.versionNo, current.currentVersion),
+        ))
+        .limit(1);
+      if (!currentVersion) return c.json(error("NOT_FOUND", "找不到發票版本。"), 404);
+      csOldLines = await db
+        .select({
+          id: invoiceLines.id,
+          name: invoiceLines.name,
+          quantity: invoiceLines.quantity,
+          unit: invoiceLines.unit,
+          unitPriceCents: invoiceLines.unitPriceCents,
+          amountCents: invoiceLines.amountCents,
+          metadata: invoiceLines.metadata,
+        })
+        .from(invoiceLines)
+        .where(eq(invoiceLines.versionId, currentVersion.id))
+        .orderBy(invoiceLines.sortOrder, invoiceLines.id);
+      const same = (left: unknown, right: unknown) => (left ?? null) === (right ?? null);
+      const currentDiscount = current.priceAdjustmentReason === "總價折扣"
+        ? Math.max(0, -current.priceAdjustmentCents)
+        : 0;
+      const headerUnchanged =
+        same(input.salesName, current.salesName) &&
+        same(input.supervisorName, current.supervisorName) &&
+        same(input.team ?? null, current.team) &&
+        (input.isAdditional ?? false) === current.isAdditional &&
+        same(input.parentInvoiceId ?? null, current.parentInvoiceId) &&
+        canonicalJson(input.categories) === canonicalJson(current.categories) &&
+        (input.discountCents ?? currentDiscount) === currentDiscount &&
+        Number(input.discountRate ?? current.discountRate) === Number(current.discountRate) &&
+        (input.notes === undefined || same(input.notes, current.notes)) &&
+        same(input.customer.name, currentCustomer[0].name) &&
+        same(input.customer.whatsapp ?? null, currentCustomer[0].whatsapp) &&
+        same(input.customer.address ?? null, currentCustomer[0].address) &&
+        same(input.customer.district ?? null, currentCustomer[0].district) &&
+        same(
+          input.categories.includes("grant-80k") ? (input.grant?.applicationNumber ?? null) : null,
+          input.categories.includes("grant-80k") ? (current.grantApplicationNumber ?? null) : null,
+        ) &&
+        same(
+          input.categories.includes("grant-80k") ? (input.grant?.approvedAmountCents ?? null) : null,
+          input.categories.includes("grant-80k") ? (current.grantApprovedAmountCents ?? null) : null,
+        );
+      if (!headerUnchanged) {
+        return c.json(error("CS_AMEND_RESTRICTED", "工程部只可為自己的工程單追加項目，不可修改單據資料或價錢。"), 403);
+      }
+      if (input.lines.length < csOldLines.length) {
+        return c.json(error("CS_AMEND_RESTRICTED", "工程部不可刪除現有工程項目。"), 403);
+      }
+      const oldShapeUnchanged = csOldLines.every((oldLine, index) => {
+        const next = input.lines[index];
+        if (!next) return false;
+        const oldQuantity = Number(oldLine.quantity);
+        const metadata = oldLine.metadata ?? {};
+        const oldAmount = Number(oldLine.amountCents);
+        const nextAmount = next.manualAmountCents ?? Math.round((Number(next.quantity) || 0) * next.unitPriceCents);
+        return (
+          oldLine.name === next.name &&
+          oldQuantity === Number(next.quantity) &&
+          oldLine.unit === next.unit &&
+          oldLine.unitPriceCents === next.unitPriceCents &&
+          oldAmount === nextAmount &&
+          Boolean(metadata.commissionExcludedForSales) === Boolean(next.commissionExcludedForSales)
+        );
+      });
+      if (!oldShapeUnchanged) {
+        return c.json(error("CS_AMEND_RESTRICTED", "工程部只可追加新項目，不可修改現有項目。"), 403);
+      }
+    }
     const hasGrant = input.categories.includes("grant-80k");
     if (
       !hasGrant &&
@@ -753,6 +844,17 @@ invoicesRoute.post(
         return c.json(error("INVALID_TOTAL", "項目金額必須大於 0。"), 422);
       }
       throw e;
+    }
+    if (csRestricted) {
+      amounts = amounts.map((line, index) => {
+        const previous = csOldLines[index];
+        return {
+          ...line,
+          commissionExcludedForSales: previous
+            ? Boolean((previous.metadata as Record<string, unknown> | null)?.commissionExcludedForSales)
+            : true,
+        };
+      });
     }
     const lineTotalCents = amounts.reduce((sum, line) => sum + line.amountCents, 0);
     const currentDiscountCents = current.priceAdjustmentReason === "總價折扣"
@@ -808,6 +910,21 @@ invoicesRoute.post(
         .from(workOrders)
         .where(eq(workOrders.invoiceId, invoiceId))
         .limit(1);
+      const [oldVersion] = await tx
+        .select({ id: invoiceVersions.id })
+        .from(invoiceVersions)
+        .where(and(
+          eq(invoiceVersions.invoiceId, invoiceId),
+          eq(invoiceVersions.versionNo, current.currentVersion),
+        ))
+        .limit(1);
+      const oldVersionLines = oldVersion
+        ? await tx
+            .select({ id: invoiceLines.id, sortOrder: invoiceLines.sortOrder, name: invoiceLines.name })
+            .from(invoiceLines)
+            .where(eq(invoiceLines.versionId, oldVersion.id))
+            .orderBy(invoiceLines.sortOrder, invoiceLines.id)
+        : [];
       let planToUse = resolvedPlan;
       if (committedCents > 0 || existingOrder) {
         const currentPlan = await tx
@@ -862,9 +979,21 @@ invoicesRoute.post(
         },
         requestId: c.get("requestId"),
       });
+      const paidCents = Number(current.validPaidCents);
+      const recomputedStatus =
+        current.status === "completed"
+          ? "completed"
+          : paidCents >= totalCents
+            ? "paid"
+            : existingOrder && paidCents >= workOrderReleaseCents(input.categories, totalCents)
+              ? "released"
+              : paidCents > 0
+                ? "partially_paid"
+                : "issued";
       const [updatedInvoice] = await tx
         .update(invoices)
         .set({
+          status: recomputedStatus,
           categories: input.categories,
           salesName: input.salesName,
           supervisorName: input.supervisorName,
@@ -919,7 +1048,7 @@ invoicesRoute.post(
         })
         .returning({ id: invoiceVersions.id });
       const autoServiceIds = await ensureAutoServices(tx, amounts, actorId, invoiceId);
-      await tx.insert(invoiceLines).values(
+      const insertedLines = await tx.insert(invoiceLines).values(
         amounts.map((line, index) => ({
           versionId: version[0].id,
           serviceId: line.serviceId ?? autoServiceIds.get(index),
@@ -946,7 +1075,25 @@ invoicesRoute.post(
               }
             : null,
         })),
-      );
+      ).returning({ id: invoiceLines.id });
+      if (existingOrder && oldVersionLines.length) {
+        const remap = new Map<string, string>();
+        oldVersionLines.forEach((oldLine, index) => {
+          const next = insertedLines[index];
+          if (next) remap.set(oldLine.id, next.id);
+        });
+        const assignments = await tx
+          .select({ id: workOrderAssignments.id, lineIds: workOrderAssignments.lineIds })
+          .from(workOrderAssignments)
+          .where(eq(workOrderAssignments.workOrderId, existingOrder.id));
+        for (const assignment of assignments) {
+          const remapped = (assignment.lineIds ?? []).map((lineId) => remap.get(lineId)).filter((lineId): lineId is string => Boolean(lineId));
+          if (JSON.stringify(remapped) !== JSON.stringify(assignment.lineIds ?? [])) {
+            await tx.update(workOrderAssignments).set({ lineIds: remapped }).where(eq(workOrderAssignments.id, assignment.id));
+          }
+        }
+        await tx.update(workOrders).set({ versionId: version[0].id, updatedAt: new Date() }).where(eq(workOrders.id, existingOrder.id));
+      }
       await tx
         .delete(invoicePaymentPlan)
         .where(eq(invoicePaymentPlan.invoiceId, invoiceId));
@@ -960,7 +1107,6 @@ invoicesRoute.post(
         tx,
         { id: invoiceId, number: current.number, categories: input.categories },
         existingOrder?.id ?? null,
-        { syncLines: true },
       );
       await tx.insert(auditLogs).values({
         actorId,

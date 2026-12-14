@@ -14,7 +14,7 @@ import {
   workOrderExtraWorks,
   users,
 } from "../db/schema";
-import { commissionRates, commissionTotalCents, normalizeCommissionReversals } from "../commission";
+import { commissionRates, invoiceCommissionShares, normalizeCommissionReversals } from "../commission";
 import { allocateCommissionReversals, type CommissionReversalInput } from "../commissionReversal";
 import { saleCommissionExclusionsByInvoice } from "../commissionBase";
 import type { AppEnv } from "../auth";
@@ -108,6 +108,7 @@ reportsRoute.get(
     const statusFilter = c.req.query("status") ?? "all";
     const db = getDb();
     const conditions = [];
+    const saleExclusions = await saleCommissionExclusionsByInvoice(db);
     if (month) conditions.push(sql`to_char(${invoices.createdAt} AT TIME ZONE 'Asia/Hong_Kong', 'YYYY-MM') = ${month}`);
     const invoiceRows = await db
       .select({
@@ -117,6 +118,7 @@ reportsRoute.get(
         categories: invoices.categories,
         totalCents: invoices.totalCents,
         validPaidCents: invoices.validPaidCents,
+        saleCommissionEligible: invoices.saleCommissionEligible,
         salesName: invoices.salesName,
         supervisorName: invoices.supervisorName,
         discountRate: invoices.discountRate,
@@ -134,7 +136,13 @@ reportsRoute.get(
       .select({ id: workOrders.id, invoiceId: workOrders.invoiceId, number: workOrders.number, status: workOrders.status })
       .from(workOrders);
     const assignmentRows = await db
-      .select({ workOrderId: workOrderAssignments.workOrderId, feeCents: workOrderAssignments.feeCents, materialDeductionAmountCents: workOrderAssignments.materialDeductionAmountCents })
+      .select({
+        workOrderId: workOrderAssignments.workOrderId,
+        feeCents: workOrderAssignments.feeCents,
+        materialDeductionAmountCents: workOrderAssignments.materialDeductionAmountCents,
+        projectCommissionEnabled: workOrderAssignments.projectCommissionEnabled,
+        projectCommissionCents: workOrderAssignments.projectCommissionCents,
+      })
       .from(workOrderAssignments);
     const extraRows = await db
       .select({ workOrderId: workOrderExtraWorks.workOrderId, priceCents: workOrderExtraWorks.priceCents })
@@ -142,7 +150,8 @@ reportsRoute.get(
     const orderByInvoice = new Map(orderRows.map((order) => [order.invoiceId, order]));
     const expenseByOrder = new Map<string, number>();
     for (const assignment of assignmentRows) {
-      const netFeeCents = Math.max(0, assignment.feeCents - assignment.materialDeductionAmountCents);
+      const projectCommissionCents = assignment.projectCommissionEnabled ? assignment.projectCommissionCents : 0;
+      const netFeeCents = Math.max(0, assignment.feeCents - assignment.materialDeductionAmountCents + projectCommissionCents);
       expenseByOrder.set(assignment.workOrderId, (expenseByOrder.get(assignment.workOrderId) ?? 0) + netFeeCents);
     }
     for (const extra of extraRows) {
@@ -172,16 +181,18 @@ reportsRoute.get(
         expensesCents,
         grossProfitCents: invoice.totalCents - expensesCents,
         margin: invoice.totalCents ? Number((((invoice.totalCents - expensesCents) / invoice.totalCents) * 100).toFixed(1)) : 0,
-        commissionCents: commissionTotalCents(
+        commissionCents: invoiceCommissionShares(
           {
             totalCents: invoice.totalCents,
             salesName: invoice.salesName,
             supervisorName: invoice.supervisorName,
             team: invoice.team,
             discountRate: invoice.discountRate,
+            saleCommissionEligible: invoice.saleCommissionEligible,
           },
           head?.name ?? null,
-        ),
+          saleExclusions.get(invoice.id) ?? 0,
+        ).reduce((sum, share) => sum + share.amountCents, 0),
         voided,
         completed,
         status: voided ? "voided" : completed ? "completed" : "ongoing",
@@ -527,7 +538,7 @@ reportsRoute.get(
             beneficiaryName: item.name,
             role: item.role,
             rate: item.rate,
-            baseCents,
+            baseCents: item.baseCents,
             commissionCents: item.commissionCents,
             reversalCents,
             netCommissionCents: item.commissionCents - reversalCents,
@@ -656,6 +667,8 @@ reportsRoute.get(
         workOrderId: workOrderAssignments.workOrderId,
         feeCents: workOrderAssignments.feeCents,
         materialDeductionAmountCents: workOrderAssignments.materialDeductionAmountCents,
+        projectCommissionEnabled: workOrderAssignments.projectCommissionEnabled,
+        projectCommissionCents: workOrderAssignments.projectCommissionCents,
       })
       .from(workOrderAssignments);
     const extraRows = await db
@@ -664,7 +677,8 @@ reportsRoute.get(
     const orderByInvoice = new Map(orderRows.map((order) => [order.invoiceId, order]));
     const expenseByOrder = new Map<string, number>();
     for (const assignment of assignmentRows) {
-      const netFeeCents = Math.max(0, assignment.feeCents - assignment.materialDeductionAmountCents);
+      const projectCommissionCents = assignment.projectCommissionEnabled ? assignment.projectCommissionCents : 0;
+      const netFeeCents = Math.max(0, assignment.feeCents - assignment.materialDeductionAmountCents + projectCommissionCents);
       expenseByOrder.set(assignment.workOrderId, (expenseByOrder.get(assignment.workOrderId) ?? 0) + netFeeCents);
     }
     for (const extra of extraRows) {

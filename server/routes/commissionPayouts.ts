@@ -434,6 +434,12 @@ commissionPayoutsRoute.post(
       if ((!payout.adjustmentOfId && await refundsChangedSince(tx, id, payout.createdAt)) || await ledgerSnapshotChanged(tx, payout)) {
         return { status: 409, body: error("PAYOUT_STALE", "批次建立後有退款、Invoice 或付款更新，請重新建立批次。") };
       }
+      if (!payout.adjustmentOfId) {
+        const { unallocatedReversalCents } = await commissionRowsForMonth(tx as never, payout.period, payout.basis);
+        if (unallocatedReversalCents > 0) {
+          return { status: 409, body: error("UNALLOCATED_REVERSAL", "有佣金 reversal 未能分配，請先處理。") };
+        }
+      }
       const [updated] = await tx.update(commissionPayouts).set({
         status: "approved",
         approvedBy: c.get("user").id,
@@ -468,6 +474,12 @@ commissionPayoutsRoute.post(
       if (payout.status !== "approved") return { status: 409, body: error("INVALID_STATUS", "只有已批核批次可以標記已付款。") };
       if ((!payout.adjustmentOfId && await refundsChangedSince(tx, id, payout.createdAt)) || await ledgerSnapshotChanged(tx, payout)) {
         return { status: 409, body: error("PAYOUT_STALE", "批次建立後有退款、Invoice 或付款更新，請重新建立批次。") };
+      }
+      if (!payout.adjustmentOfId) {
+        const { unallocatedReversalCents } = await commissionRowsForMonth(tx as never, payout.period, payout.basis);
+        if (unallocatedReversalCents > 0) {
+          return { status: 409, body: error("UNALLOCATED_REVERSAL", "有佣金 reversal 未能分配，請先處理。") };
+        }
       }
       const [updated] = await tx.update(commissionPayouts).set({
         status: "paid",
