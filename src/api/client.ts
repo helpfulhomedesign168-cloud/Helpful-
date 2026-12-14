@@ -90,6 +90,7 @@ export type InvoiceSummary = {
   customerPhone: string;
   customerAddress?: string | null;
   customerDistrict?: string | null;
+  workOrderCsOwnerRole?: string | null;
 };
 
 export type InvoiceDetailData = InvoiceSummary & {

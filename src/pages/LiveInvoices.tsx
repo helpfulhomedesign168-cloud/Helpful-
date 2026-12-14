@@ -51,6 +51,16 @@ function statusLabel(status: string) {
   return STATUS_LABELS[status] ?? status;
 }
 
+function invoiceStatusLabel(invoice: { status: string; workOrderCsOwnerRole?: string | null }) {
+  if (
+    invoice.workOrderCsOwnerRole === "group_buy_cs" &&
+    !["completed", "voided", "refunded", "partially_refunded"].includes(invoice.status)
+  ) {
+    return "已發團購部";
+  }
+  return statusLabel(invoice.status);
+}
+
 const BANK_ACCOUNTS = {
   bank: ["中國銀行 012 866 2028 1718", "匯豐銀行 004 521 363952 838"],
   fps: ["中國銀行 130341225", "匯豐銀行 130739378"],
@@ -207,7 +217,7 @@ export function LiveInvoices() {
                         </div>
                       </td>
                       <td><CategoryChips categories={invoice.categories as never} /></td>
-                      <td><Badge strong={invoice.status === "completed"}>{statusLabel(invoice.status)}</Badge></td>
+                      <td><Badge strong={invoice.status === "completed"}>{invoiceStatusLabel(invoice)}</Badge></td>
                       <td className="numeric">
                         {["invoice_clerk", "finance_supervisor", "admin"].includes(user?.role ?? "") && <button
                           type="button"

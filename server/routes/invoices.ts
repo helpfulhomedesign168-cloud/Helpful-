@@ -20,6 +20,7 @@ import {
   receipts,
   services,
   serviceCategories,
+  users,
   workOrders,
 } from "../db/schema";
 import { LinePriceError, normalizeLineAmounts } from "../invoiceAmounts";
@@ -640,10 +641,13 @@ invoicesRoute.get(
         customerPhone: customers.phone,
         customerAddress: customers.address,
         customerDistrict: customers.district,
+        workOrderCsOwnerRole: users.role,
       })
       .from(invoices)
       .innerJoin(customers, eq(invoices.customerId, customers.id))
       .leftJoin(parentInvoice, eq(invoices.parentInvoiceId, parentInvoice.id))
+      .leftJoin(workOrders, eq(workOrders.invoiceId, invoices.id))
+      .leftJoin(users, eq(users.id, workOrders.csOwnerId))
       .where(conditions.length ? and(...conditions) : undefined)
       .orderBy(desc(invoices.createdAt))
       .limit(limit);
