@@ -13809,3 +13809,10 @@ textarea::placeholder {
 .sales-breakdown { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--line); }
 .sales-breakdown-table td { white-space: nowrap; }
 .sales-breakdown-table th, .sales-breakdown-table td { font-size: 13px; }
+
+.commission-payout-toolbar { flex-wrap: wrap; align-items: flex-end; }
+.commission-payout-toolbar .business-order-field { min-width: 130px; }
+.commission-payout-action { margin-left: auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.commission-breakdown-table td { white-space: nowrap; }
+.commission-beneficiary { display: block; color: #7b8492; font-size: 11px; margin-top: 2px; }
+.commission-breakdown-table tfoot td { font-weight: 600; background: #f7f9fc; }

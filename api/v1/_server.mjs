@@ -40122,8 +40122,9 @@ reportsRoute.get(
       discountRate: invoices.discountRate,
       saleCommissionEligible: invoices.saleCommissionEligible,
       status: invoices.status,
-      createdAt: invoices.createdAt
-    }).from(invoices).where(sql`to_char(${invoices.createdAt} AT TIME ZONE 'Asia/Hong_Kong', 'YYYY-MM') = ${month}`);
+      createdAt: invoices.createdAt,
+      customerName: customers.name
+    }).from(invoices).innerJoin(customers, eq(customers.id, invoices.customerId)).where(sql`to_char(${invoices.createdAt} AT TIME ZONE 'Asia/Hong_Kong', 'YYYY-MM') = ${month}`);
     const saleExclusions = await saleCommissionExclusionsByInvoice(db);
     const refundRows = await db.select({ invoiceId: cancellationCases.invoiceId, refundedCents: sql`coalesce(sum(${cancellationCases.refundAmountCents}), 0)::bigint` }).from(cancellationCases).where(eq(cancellationCases.status, "completed")).groupBy(cancellationCases.invoiceId);
     const refundByInvoice = new Map(refundRows.map((row) => [row.invoiceId, Number(row.refundedCents)]));
@@ -40175,6 +40176,10 @@ reportsRoute.get(
         return {
           invoiceId: invoice.id,
           invoiceNumber: invoice.number,
+          createdAt: invoice.createdAt,
+          customerName: invoice.customerName,
+          team: invoice.team,
+          totalCents: invoice.totalCents,
           salesName: invoice.salesName,
           supervisorName: invoice.supervisorName,
           headName: head?.name ?? null,

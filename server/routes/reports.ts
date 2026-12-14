@@ -439,8 +439,10 @@ reportsRoute.get(
         saleCommissionEligible: invoices.saleCommissionEligible,
         status: invoices.status,
         createdAt: invoices.createdAt,
+        customerName: customers.name,
       })
       .from(invoices)
+      .innerJoin(customers, eq(customers.id, invoices.customerId))
       .where(sql`to_char(${invoices.createdAt} AT TIME ZONE 'Asia/Hong_Kong', 'YYYY-MM') = ${month}`);
     const saleExclusions = await saleCommissionExclusionsByInvoice(db);
     const refundRows = await db
@@ -512,6 +514,10 @@ reportsRoute.get(
           return {
             invoiceId: invoice.id,
             invoiceNumber: invoice.number,
+            createdAt: invoice.createdAt,
+            customerName: invoice.customerName,
+            team: invoice.team,
+            totalCents: invoice.totalCents,
             salesName: invoice.salesName,
             supervisorName: invoice.supervisorName,
             headName: head?.name ?? null,

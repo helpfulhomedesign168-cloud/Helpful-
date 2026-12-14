@@ -4,7 +4,9 @@ import { apiRequest, ApiError } from "../api/client";
 import { Badge, Button, Empty, PageHead } from "../components/ui";
 import { money } from "../domain/types";
 
-type CommissionRow = { invoiceId: string; invoiceNumber: string; salesName: string | null; supervisorName: string | null; headName: string | null; beneficiaryName: string; role: string; rate: number; baseCents: number; commissionCents: number; reversalCents: number; netCommissionCents: number };
+type CommissionRow = { invoiceId: string; invoiceNumber: string; createdAt: string; customerName: string; team: string | null; totalCents: number; salesName: string | null; supervisorName: string | null; headName: string | null; beneficiaryName: string; role: string; rate: number; baseCents: number; commissionCents: number; reversalCents: number; netCommissionCents: number };
+type CommissionGroup = { invoiceId: string; invoiceNumber: string; createdAt: string; customerName: string; team: string | null; totalCents: number; salesName: string | null; sales?: CommissionRow; supervisor?: CommissionRow; head?: CommissionRow; commissionCents: number; reversalCents: number; netCommissionCents: number };
+const roleText = (row?: CommissionRow) => row ? `${Math.round(row.rate * 100)}% · ${money(row.commissionCents / 100)}` : "—";
 type CommissionData = { month: string; basis: "invoice" | "collected"; summary: { commissionCents: number; reversalCents: number; netCommissionCents: number; rowCount: number }; rows: CommissionRow[]; dataQualityWarning?: string };
 type Payout = { id: string; period: string; basis: "invoice" | "collected"; status: string; totalCommissionCents: number; totalReversalCents: number; totalNetCents: number; entryCount: number; adjustmentOfId: string | null };
 const ROLE_LABELS: Record<string, string> = { sales: "Sales", supervisor: "Supervisor", head: "Head" };
@@ -20,6 +22,10 @@ export function LiveCommissions() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState("");
+  const [salesFilter, setSalesFilter] = useState("all");
+  const [teamFilter, setTeamFilter] = useState("all");
+  const [sortBy, setSortBy] = useState<"date_desc" | "date_asc" | "sales" | "team">("date_desc");
+  const [exporting, setExporting] = useState(false);
   const canManage = ["admin", "finance_supervisor"].includes(user?.role ?? "");
   const active = payouts.find((payout) => payout.period === month && payout.basis === basis && ["draft", "approved", "paid"].includes(payout.status));
 
@@ -65,6 +71,60 @@ export function LiveCommissions() {
     finally { setBusy(""); }
   }
 
+  const salesOptions = Array.from(new Set((data?.rows ?? []).map((row) => row.salesName).filter((value): value is string => Boolean(value)))).sort();
+  const groupsMap = new Map<string, CommissionGroup>();
+  for (const row of data?.rows ?? []) {
+    const group = groupsMap.get(row.invoiceId) ?? {
+      invoiceId: row.invoiceId,
+      invoiceNumber: row.invoiceNumber,
+      createdAt: row.createdAt,
+      customerName: row.customerName,
+      team: row.team,
+      totalCents: row.totalCents,
+      salesName: row.salesName,
+      commissionCents: 0,
+      reversalCents: 0,
+      netCommissionCents: 0,
+    };
+    if (row.role === "sales") group.sales = row;
+    else if (row.role === "supervisor") group.supervisor = row;
+    else if (row.role === "head") group.head = row;
+    group.commissionCents += row.commissionCents;
+    group.reversalCents += row.reversalCents;
+    group.netCommissionCents += row.netCommissionCents;
+    groupsMap.set(row.invoiceId, group);
+  }
+  const groups = [...groupsMap.values()]
+    .filter((group) => salesFilter === "all" || group.salesName === salesFilter)
+    .filter((group) => teamFilter === "all" || (teamFilter === "none" ? !group.team : group.team === teamFilter))
+    .sort((a, b) => {
+      if (sortBy === "date_asc") return a.createdAt.localeCompare(b.createdAt);
+      if (sortBy === "sales") return (a.salesName ?? "").localeCompare(b.salesName ?? "") || b.createdAt.localeCompare(a.createdAt);
+      if (sortBy === "team") return (a.team ?? "").localeCompare(b.team ?? "") || b.createdAt.localeCompare(a.createdAt);
+      return b.createdAt.localeCompare(a.createdAt);
+    });
+  const filteredCommissionTotal = groups.reduce((sum, group) => sum + group.commissionCents, 0);
+
+  async function exportExcel() {
+    setExporting(true);
+    try {
+      const { exportCommissionExcel } = await import("../exportCommissionExcel");
+      await exportCommissionExcel(groups.map((group) => ({
+        invoiceNumber: group.invoiceNumber,
+        createdAt: group.createdAt,
+        customerName: group.customerName,
+        team: group.team,
+        totalCents: group.totalCents,
+        sales: group.sales && { beneficiaryName: group.sales.beneficiaryName, rate: group.sales.rate, commissionCents: group.sales.commissionCents },
+        supervisor: group.supervisor && { beneficiaryName: group.supervisor.beneficiaryName, rate: group.supervisor.rate, commissionCents: group.supervisor.commissionCents },
+        head: group.head && { beneficiaryName: group.head.beneficiaryName, rate: group.head.rate, commissionCents: group.head.commissionCents },
+        commissionCents: group.commissionCents,
+      })), { month, basis, salesFilter: salesFilter === "all" ? "全部" : salesFilter, teamFilter: teamFilter === "all" ? "全部" : teamFilter === "none" ? "未設定" : teamFilter });
+    } finally {
+      setExporting(false);
+    }
+  }
+
   return (
     <>
       <PageHead title="佣金" />
@@ -81,8 +141,12 @@ export function LiveCommissions() {
             <div className="business-order-toolbar commission-payout-toolbar">
               <label className="business-order-field">月份<input type="month" value={month} onChange={(e) => { setMonth(e.target.value); setNotice(""); }} /></label>
               <label className="business-order-field">基準<select value={basis} onChange={(e) => { setBasis(e.target.value as "invoice" | "collected"); setNotice(""); }}><option value="invoice">Invoice（Accrual）</option><option value="collected">Collected（Cash）</option></select></label>
+              <label className="business-order-field">Sales<select value={salesFilter} onChange={(e) => setSalesFilter(e.target.value)}><option value="all">全部 Sales</option>{salesOptions.map((name) => <option key={name} value={name}>{name}</option>)}</select></label>
+              <label className="business-order-field">Team<select value={teamFilter} onChange={(e) => setTeamFilter(e.target.value)}><option value="all">全部 Team</option><option value="A">Team A</option><option value="B">Team B</option><option value="C">Team C</option><option value="none">未設定 Team</option></select></label>
+              <label className="business-order-field">排序<select value={sortBy} onChange={(e) => setSortBy(e.target.value as typeof sortBy)}><option value="date_desc">日期：新至舊</option><option value="date_asc">日期：舊至新</option><option value="sales">Sales A–Z</option><option value="team">Team A–Z</option></select></label>
               <div className="commission-payout-action">
                 {active && <Badge strong={active.status === "paid"}>{active.totalNetCents < 0 && active.status === "paid" ? "已收回" : STATUS_LABELS[active.status]}</Badge>}
+                <Button onClick={() => void exportExcel()} disabled={exporting || groups.length === 0}>{exporting ? "匯出中…" : "匯出 Excel"}</Button>
                 {canManage && !active && <Button variant="primary" onClick={() => void create()} disabled={busy === "create"}>{busy === "create" ? "建立中…" : "建立批次"}</Button>}
                 {canManage && active?.status === "draft" && <Button variant="primary" onClick={() => void action(active.id, "approve")} disabled={busy === "approve"}>批核</Button>}
                 {canManage && active?.status === "approved" && <Button variant="primary" onClick={() => void action(active.id, "paid")} disabled={busy === "paid"}>{active.totalNetCents < 0 ? "記錄收回" : "標記已付款"}</Button>}
@@ -90,11 +154,20 @@ export function LiveCommissions() {
               </div>
             </div>
             {data.dataQualityWarning && <p className="commission-flash error">{data.dataQualityWarning}</p>}
-            {data.rows.length === 0 ? <Empty title="本月未有佣金" /> : <div className="table-scroll"><table className="report-table">
-              <thead><tr><th>Invoice</th><th>受益人</th><th>角色</th><th className="numeric">Base</th><th className="numeric">Rate</th><th className="numeric">Commission</th><th className="numeric">Reversal</th><th className="numeric">Net</th></tr></thead>
-              <tbody>{data.rows.map((row, index) => <tr key={`${row.invoiceId}-${row.role}-${index}`}>
-                <td>{row.invoiceNumber}</td><td>{row.beneficiaryName}</td><td>{ROLE_LABELS[row.role] ?? row.role}</td><td className="numeric">{money(row.baseCents / 100)}</td><td className="numeric">{(row.rate * 100).toFixed(1)}%</td><td className="numeric">{money(row.commissionCents / 100)}</td><td className="numeric">{money(row.reversalCents / 100)}</td><td className="numeric"><strong>{money(row.netCommissionCents / 100)}</strong></td>
+            {groups.length === 0 ? <Empty title="本月未有佣金" /> : <div className="table-scroll"><table className="report-table commission-breakdown-table">
+              <thead><tr><th>Invoice</th><th>開單日</th><th>客戶</th><th>Team</th><th className="numeric">成交額</th><th className="numeric">Sale 比例／佣金</th><th className="numeric">Supervisor 比例／佣金</th><th className="numeric">Head 比例／佣金</th><th className="numeric">合計</th></tr></thead>
+              <tbody>{groups.map((group) => <tr key={group.invoiceId}>
+                <td><strong>{group.invoiceNumber}</strong></td>
+                <td>{group.createdAt.slice(0, 10)}</td>
+                <td>{group.customerName}</td>
+                <td>{group.team || "—"}</td>
+                <td className="numeric">{money(group.totalCents / 100)}</td>
+                <td className="numeric">{roleText(group.sales)}<small className="commission-beneficiary">{group.sales?.beneficiaryName}</small></td>
+                <td className="numeric">{roleText(group.supervisor)}<small className="commission-beneficiary">{group.supervisor?.beneficiaryName}</small></td>
+                <td className="numeric">{roleText(group.head)}<small className="commission-beneficiary">{group.head?.beneficiaryName}</small></td>
+                <td className="numeric"><strong>{money(group.commissionCents / 100)}</strong></td>
               </tr>)}</tbody>
+              <tfoot><tr><td colSpan={8}>篩選後佣金合計（{groups.length} 張 Invoice）</td><td className="numeric"><strong>{money(filteredCommissionTotal / 100)}</strong></td></tr></tfoot>
             </table></div>}
           </div>
           <section className="list-panel commission-history-panel">
