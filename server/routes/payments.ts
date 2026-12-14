@@ -38,6 +38,14 @@ const paymentSchema = z.object({
   confirm: z.boolean().default(false),
 });
 
+const paymentUpdateSchema = z.object({
+  paidAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  method: z.enum(["cash", "fps", "transfer", "cheque"]).optional(),
+  reference: z.string().trim().max(200).nullable().optional(),
+  notes: z.string().trim().max(1000).nullable().optional(),
+  proofFileId: z.string().uuid().nullable().optional(),
+});
+
 const error = (code: string, message: string) => ({
   error: { code, message },
 });
@@ -377,6 +385,90 @@ paymentsRoute.post(
         await applyValidPayment(tx, invoice.id, actor.id, c.get("requestId"));
       }
       return { status: 201, body: payment };
+    });
+    return c.json(outcome.body as never, outcome.status as never);
+  },
+);
+
+paymentsRoute.patch(
+  "/:invoiceId/payments/:paymentId",
+  requireAuth,
+  requireCapability("payment.register"),
+  async (c) => {
+    const invoiceId = c.req.param("invoiceId");
+    const paymentId = c.req.param("paymentId");
+    const parsed = paymentUpdateSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) {
+      return c.json(
+        {
+          error: {
+            code: "VALIDATION_ERROR",
+            message: "付款修改資料不正確。",
+            fields: parsed.error.flatten().fieldErrors,
+          },
+        },
+        400,
+      );
+    }
+    const outcome = await getDb().transaction(async (tx) => {
+      const [invoice] = await tx
+        .select()
+        .from(invoices)
+        .where(eq(invoices.id, invoiceId))
+        .for("update");
+      if (!invoice) return { status: 404, body: error("NOT_FOUND", "找不到發票。") };
+      if (["voided", "refunded", "partially_refunded"].includes(invoice.status)) {
+        return { status: 409, body: error("INVOICE_CLOSED", "此發票已關閉。") };
+      }
+      const [payment] = await tx
+        .select()
+        .from(payments)
+        .where(and(eq(payments.id, paymentId), eq(payments.invoiceId, invoiceId)))
+        .for("update");
+      if (!payment) return { status: 404, body: error("NOT_FOUND", "找不到付款。") };
+      if (!["valid", "pending"].includes(payment.status)) {
+        return { status: 409, body: error("INVALID_PAYMENT_STATE", "只有已登記或待核對的付款可以修改。") };
+      }
+      if (parsed.data.proofFileId) {
+        const [proof] = await tx
+          .select({ id: files.id })
+          .from(files)
+          .where(and(
+            eq(files.id, parsed.data.proofFileId),
+            eq(files.ownerType, "invoice"),
+            eq(files.ownerId, invoiceId),
+          ))
+          .limit(1);
+        if (!proof) return { status: 422, body: error("INVALID_PROOF", "付款證明不屬於此發票。") };
+      }
+      const changes: Record<string, unknown> = {};
+      if (parsed.data.paidAt !== undefined) changes.paidAt = parsed.data.paidAt;
+      if (parsed.data.method !== undefined) changes.method = parsed.data.method;
+      if (parsed.data.reference !== undefined) changes.reference = parsed.data.reference;
+      if (parsed.data.notes !== undefined) changes.notes = parsed.data.notes;
+      if (parsed.data.proofFileId !== undefined) changes.proofFileId = parsed.data.proofFileId;
+      if (!Object.keys(changes).length) return { status: 400, body: error("NO_CHANGES", "沒有修改任何付款資料。") };
+      const [updated] = await tx
+        .update(payments)
+        .set(changes)
+        .where(eq(payments.id, paymentId))
+        .returning();
+      await tx.insert(auditLogs).values({
+        actorId: c.get("user").id,
+        action: "payment_updated",
+        entityType: "payment",
+        entityId: paymentId,
+        before: {
+          paidAt: payment.paidAt,
+          method: payment.method,
+          reference: payment.reference,
+          notes: payment.notes,
+          proofFileId: payment.proofFileId,
+        },
+        after: changes,
+        requestId: c.get("requestId"),
+      });
+      return { status: 200, body: updated };
     });
     return c.json(outcome.body as never, outcome.status as never);
   },

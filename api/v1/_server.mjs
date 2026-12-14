@@ -37812,6 +37812,13 @@ var paymentSchema = external_exports.object({
   proofFileId: external_exports.string().uuid().optional(),
   confirm: external_exports.boolean().default(false)
 });
+var paymentUpdateSchema = external_exports.object({
+  paidAt: external_exports.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  method: external_exports.enum(["cash", "fps", "transfer", "cheque"]).optional(),
+  reference: external_exports.string().trim().max(200).nullable().optional(),
+  notes: external_exports.string().trim().max(1e3).nullable().optional(),
+  proofFileId: external_exports.string().uuid().nullable().optional()
+});
 var error65 = (code, message2) => ({
   error: { code, message: message2 }
 });
@@ -38046,6 +38053,73 @@ paymentsRoute.post(
         await applyValidPayment(tx, invoice.id, actor.id, c2.get("requestId"));
       }
       return { status: 201, body: payment };
+    });
+    return c2.json(outcome.body, outcome.status);
+  }
+);
+paymentsRoute.patch(
+  "/:invoiceId/payments/:paymentId",
+  requireAuth,
+  requireCapability("payment.register"),
+  async (c2) => {
+    const invoiceId = c2.req.param("invoiceId");
+    const paymentId = c2.req.param("paymentId");
+    const parsed = paymentUpdateSchema.safeParse(await c2.req.json().catch(() => null));
+    if (!parsed.success) {
+      return c2.json(
+        {
+          error: {
+            code: "VALIDATION_ERROR",
+            message: "\u4ED8\u6B3E\u4FEE\u6539\u8CC7\u6599\u4E0D\u6B63\u78BA\u3002",
+            fields: parsed.error.flatten().fieldErrors
+          }
+        },
+        400
+      );
+    }
+    const outcome = await getDb().transaction(async (tx) => {
+      const [invoice] = await tx.select().from(invoices).where(eq(invoices.id, invoiceId)).for("update");
+      if (!invoice) return { status: 404, body: error65("NOT_FOUND", "\u627E\u4E0D\u5230\u767C\u7968\u3002") };
+      if (["voided", "refunded", "partially_refunded"].includes(invoice.status)) {
+        return { status: 409, body: error65("INVOICE_CLOSED", "\u6B64\u767C\u7968\u5DF2\u95DC\u9589\u3002") };
+      }
+      const [payment] = await tx.select().from(payments).where(and(eq(payments.id, paymentId), eq(payments.invoiceId, invoiceId))).for("update");
+      if (!payment) return { status: 404, body: error65("NOT_FOUND", "\u627E\u4E0D\u5230\u4ED8\u6B3E\u3002") };
+      if (!["valid", "pending"].includes(payment.status)) {
+        return { status: 409, body: error65("INVALID_PAYMENT_STATE", "\u53EA\u6709\u5DF2\u767B\u8A18\u6216\u5F85\u6838\u5C0D\u7684\u4ED8\u6B3E\u53EF\u4EE5\u4FEE\u6539\u3002") };
+      }
+      if (parsed.data.proofFileId) {
+        const [proof] = await tx.select({ id: files.id }).from(files).where(and(
+          eq(files.id, parsed.data.proofFileId),
+          eq(files.ownerType, "invoice"),
+          eq(files.ownerId, invoiceId)
+        )).limit(1);
+        if (!proof) return { status: 422, body: error65("INVALID_PROOF", "\u4ED8\u6B3E\u8B49\u660E\u4E0D\u5C6C\u65BC\u6B64\u767C\u7968\u3002") };
+      }
+      const changes = {};
+      if (parsed.data.paidAt !== void 0) changes.paidAt = parsed.data.paidAt;
+      if (parsed.data.method !== void 0) changes.method = parsed.data.method;
+      if (parsed.data.reference !== void 0) changes.reference = parsed.data.reference;
+      if (parsed.data.notes !== void 0) changes.notes = parsed.data.notes;
+      if (parsed.data.proofFileId !== void 0) changes.proofFileId = parsed.data.proofFileId;
+      if (!Object.keys(changes).length) return { status: 400, body: error65("NO_CHANGES", "\u6C92\u6709\u4FEE\u6539\u4EFB\u4F55\u4ED8\u6B3E\u8CC7\u6599\u3002") };
+      const [updated] = await tx.update(payments).set(changes).where(eq(payments.id, paymentId)).returning();
+      await tx.insert(auditLogs).values({
+        actorId: c2.get("user").id,
+        action: "payment_updated",
+        entityType: "payment",
+        entityId: paymentId,
+        before: {
+          paidAt: payment.paidAt,
+          method: payment.method,
+          reference: payment.reference,
+          notes: payment.notes,
+          proofFileId: payment.proofFileId
+        },
+        after: changes,
+        requestId: c2.get("requestId")
+      });
+      return { status: 200, body: updated };
     });
     return c2.json(outcome.body, outcome.status);
   }

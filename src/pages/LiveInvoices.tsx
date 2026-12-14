@@ -244,6 +244,15 @@ export function LiveInvoiceDetail() {
   const [proofName, setProofName] = useState("");
   const [proofUploading, setProofUploading] = useState(false);
   const [paymentNotice, setPaymentNotice] = useState("");
+  const [editingPayment, setEditingPayment] = useState<ApiPayment | null>(null);
+  const [editPaymentDate, setEditPaymentDate] = useState("");
+  const [editPaymentMethod, setEditPaymentMethod] = useState("fps");
+  const [editPaymentReference, setEditPaymentReference] = useState("");
+  const [editPaymentNotes, setEditPaymentNotes] = useState("");
+  const [editProofFileId, setEditProofFileId] = useState("");
+  const [editProofName, setEditProofName] = useState("");
+  const [editProofUploading, setEditProofUploading] = useState(false);
+  const [editPaymentSaving, setEditPaymentSaving] = useState(false);
   const [receipts, setReceipts] = useState<Record<string, { id: string; number: string }>>({});
   const [exporting, setExporting] = useState(false);
   const [refundOpen, setRefundOpen] = useState(false);
@@ -253,6 +262,7 @@ export function LiveInvoiceDetail() {
 
   const canViewPayments = !["admin_staff", "cs", "cs_supervisor"].includes(user?.role ?? "");
   const canIssueReceipt = ["invoice_clerk", "admin"].includes(user?.role ?? "");
+  const canEditPayment = ["invoice_clerk", "admin"].includes(user?.role ?? "");
   useEffect(() => {
     let cancelled = false;
     Promise.all([
@@ -340,6 +350,43 @@ export function LiveInvoiceDetail() {
       }));
     } catch (e) {
       setPaymentNotice(e instanceof ApiError ? e.message : "未能出收據。");
+    }
+  }
+
+  function openPaymentEdit(payment: ApiPayment) {
+    setEditingPayment(payment);
+    setEditPaymentDate(payment.paidAt);
+    setEditPaymentMethod(payment.method);
+    setEditPaymentReference(payment.reference ?? "");
+    setEditPaymentNotes(payment.notes ?? "");
+    setEditProofFileId("");
+    setEditProofName(payment.proofFilename ?? "");
+    setPaymentNotice("");
+  }
+
+  async function updatePayment(event: React.FormEvent) {
+    event.preventDefault();
+    if (!editingPayment || !accessToken) return;
+    setEditPaymentSaving(true);
+    setPaymentNotice("");
+    try {
+      await apiRequest(`/invoices/${id}/payments/${editingPayment.id}`, accessToken, {
+        method: "PATCH",
+        body: JSON.stringify({
+          paidAt: editPaymentDate,
+          method: editPaymentMethod,
+          reference: editPaymentReference.trim() || null,
+          notes: editPaymentNotes.trim() || null,
+          ...(editProofFileId ? { proofFileId: editProofFileId } : {}),
+        }),
+      });
+      setEditingPayment(null);
+      await reload();
+      setPaymentNotice("付款資料已更新。");
+    } catch (e) {
+      setPaymentNotice(e instanceof ApiError ? e.message : "未能更新付款資料。");
+    } finally {
+      setEditPaymentSaving(false);
     }
   }
 
@@ -490,6 +537,7 @@ export function LiveInvoiceDetail() {
                 </div>
                 <div className="payment-ledger-actions">
                   {payment.proofUrl && <a className="payment-proof-thumb" href={payment.proofUrl} target="_blank" rel="noreferrer" aria-label="查看付款證明"><img src={payment.proofUrl} alt="付款證明" /></a>}
+                  {canEditPayment && ["valid", "pending"].includes(payment.status) && <Button variant="ghost" onClick={() => openPaymentEdit(payment)}><PenLine size={16} /> 編輯</Button>}
                   {canIssueReceipt && payment.status === "valid" && !receipts[payment.id] && <Button variant="ghost" onClick={() => issueReceipt(payment.id)}>出收據</Button>}
                   {receipts[payment.id] && <Button variant="ghost" onClick={() => nav(`/documents/receipt/${receipts[payment.id].id}`)}>{receipts[payment.id].number} · 查看收據</Button>}
                 </div>
@@ -555,6 +603,50 @@ export function LiveInvoiceDetail() {
           </form>
         </Dialog>
       )}
+      {editingPayment && (
+        <Dialog title="編輯收款" onClose={() => setEditingPayment(null)}>
+          <form onSubmit={updatePayment}>
+            <p className="dialog-intro">第{editingPayment.installment}期 · HK${(editingPayment.amountCents / 100).toLocaleString("zh-HK", { minimumFractionDigits: 2 })}</p>
+            {paymentNotice && <p className="form-error">{paymentNotice}</p>}
+            <div className="form-grid two">
+              <Field label="入數日期" required><input type="date" value={editPaymentDate} onChange={(event) => setEditPaymentDate(event.target.value)} required /></Field>
+              <Field label="入數方式" required><select value={editPaymentMethod} onChange={(event) => setEditPaymentMethod(event.target.value)}><option value="fps">FPS</option><option value="transfer">銀行轉賬</option><option value="cash">現金</option><option value="cheque">支票</option></select></Field>
+            </div>
+            <Field label="參考編號"><input value={editPaymentReference} onChange={(event) => setEditPaymentReference(event.target.value)} placeholder="例如：轉數快參考編號" /></Field>
+            <Field label="備註"><input value={editPaymentNotes} onChange={(event) => setEditPaymentNotes(event.target.value)} placeholder="付款備註" /></Field>
+            <Field label="付款證明">
+              {editingPayment.proofUrl && <a className="payment-proof-current" href={editingPayment.proofUrl} target="_blank" rel="noreferrer">查看現有付款證明</a>}
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp,application/pdf"
+                disabled={editProofUploading}
+                onChange={async (event) => {
+                  const file = event.target.files?.[0];
+                  if (!file || !accessToken) return;
+                  setEditProofUploading(true);
+                  try {
+                    const data = new FormData();
+                    data.append("file", file);
+                    const uploaded = await apiUpload<{ id: string; filename: string }>(`/invoices/${id}/proofs`, accessToken, data);
+                    setEditProofFileId(uploaded.id);
+                    setEditProofName(uploaded.filename);
+                  } catch (e) {
+                    setPaymentNotice(e instanceof ApiError ? e.message : "付款證明上載失敗。");
+                  } finally {
+                    setEditProofUploading(false);
+                  }
+                }}
+              />
+              {editProofName && <small className="muted">目前檔案：{editProofName}</small>}
+            </Field>
+            <div className="dialog-actions">
+              <Button type="button" onClick={() => setEditingPayment(null)}>取消</Button>
+              <Button type="submit" variant="primary" disabled={editPaymentSaving || editProofUploading || !editPaymentDate}>{editPaymentSaving ? "儲存中…" : "儲存修改"}</Button>
+            </div>
+          </form>
+        </Dialog>
+      )}
+
       {paymentOpen && (
           <Dialog title={`登記第${paymentStage}期款`} onClose={() => setPaymentOpen(false)}>
             <form onSubmit={(event) => registerPayment(event, true)}>
