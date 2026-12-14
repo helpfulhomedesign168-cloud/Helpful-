@@ -120,6 +120,7 @@ const STATUS: Record<string, string> = {
 
 export function LiveWorkOrders({ mode }: { mode: "handoff" | "orders" }) {
   const { accessToken, user } = useAuth();
+  const canAssignCs = ["cs_supervisor", "admin", "admin_staff"].includes(user?.role ?? "");
   const nav = useNavigate();
   const [rows, setRows] = useState<WorkOrderRow[]>([]);
   const [error, setError] = useState("");
@@ -295,7 +296,7 @@ export function LiveWorkOrders({ mode }: { mode: "handoff" | "orders" }) {
                         <Button variant="ghost" onClick={(event) => { event.stopPropagation(); nav(`/invoices/${row.invoiceId}`); }}>
                           預覽 Invoice
                         </Button>
-                        {mode === "handoff" && (
+                        {mode === "handoff" && canAssignCs && (
                           <Button variant="primary" onClick={(event) => { event.stopPropagation(); void openAssign(row); }}>
                             {row.csOwnerName ? "更改安排" : "安排工程"}
                           </Button>
