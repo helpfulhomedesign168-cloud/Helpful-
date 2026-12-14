@@ -4,8 +4,8 @@ import { apiRequest, ApiError } from "../api/client";
 import { Badge, Button, Empty, PageHead } from "../components/ui";
 import { money } from "../domain/types";
 
-type CommissionRow = { invoiceId: string; invoiceNumber: string; createdAt: string; customerName: string; team: string | null; totalCents: number; salesName: string | null; supervisorName: string | null; headName: string | null; beneficiaryName: string; role: string; rate: number; baseCents: number; commissionCents: number; reversalCents: number; netCommissionCents: number };
-type CommissionGroup = { invoiceId: string; invoiceNumber: string; createdAt: string; customerName: string; team: string | null; totalCents: number; salesName: string | null; sales?: CommissionRow; supervisor?: CommissionRow; head?: CommissionRow; commissionCents: number; reversalCents: number; netCommissionCents: number };
+type CommissionRow = { invoiceId: string; invoiceNumber: string; createdAt: string; customerName: string; orderNumber: string | null; team: string | null; totalCents: number; salesName: string | null; supervisorName: string | null; headName: string | null; beneficiaryName: string; role: string; rate: number; baseCents: number; commissionCents: number; reversalCents: number; netCommissionCents: number };
+type CommissionGroup = { invoiceId: string; invoiceNumber: string; createdAt: string; customerName: string; orderNumber: string | null; team: string | null; totalCents: number; salesName: string | null; sales?: CommissionRow; supervisor?: CommissionRow; head?: CommissionRow; commissionCents: number; reversalCents: number; netCommissionCents: number };
 const roleText = (row?: CommissionRow) => row ? `${Math.round(row.rate * 100)}% · ${money(row.commissionCents / 100)}` : "—";
 type CommissionData = { month: string; basis: "invoice" | "collected"; summary: { commissionCents: number; reversalCents: number; netCommissionCents: number; rowCount: number }; rows: CommissionRow[]; dataQualityWarning?: string };
 type Payout = { id: string; period: string; basis: "invoice" | "collected"; status: string; totalCommissionCents: number; totalReversalCents: number; totalNetCents: number; entryCount: number; adjustmentOfId: string | null };
@@ -79,6 +79,7 @@ export function LiveCommissions() {
       invoiceNumber: row.invoiceNumber,
       createdAt: row.createdAt,
       customerName: row.customerName,
+      orderNumber: row.orderNumber,
       team: row.team,
       totalCents: row.totalCents,
       salesName: row.salesName,
@@ -113,6 +114,7 @@ export function LiveCommissions() {
         invoiceNumber: group.invoiceNumber,
         createdAt: group.createdAt,
         customerName: group.customerName,
+        orderNumber: group.orderNumber,
         team: group.team,
         totalCents: group.totalCents,
         sales: group.sales && { beneficiaryName: group.sales.beneficiaryName, rate: group.sales.rate, commissionCents: group.sales.commissionCents },
@@ -156,11 +158,11 @@ export function LiveCommissions() {
             {data.dataQualityWarning && <p className="commission-flash error">{data.dataQualityWarning}</p>}
             {groups.length === 0 ? <Empty title="本月未有佣金" /> : <div className="table-scroll"><table className="report-table commission-breakdown-table">
               <colgroup><col style={{ width: "10%" }} /><col style={{ width: "9%" }} /><col style={{ width: "11%" }} /><col style={{ width: "5%" }} /><col style={{ width: "9%" }} /><col style={{ width: "15%" }} /><col style={{ width: "15%" }} /><col style={{ width: "14%" }} /><col style={{ width: "12%" }} /></colgroup>
-              <thead><tr><th>Invoice</th><th>開單日</th><th>客戶</th><th>Team</th><th className="numeric">成交額</th><th className="numeric">Sale 比例／佣金</th><th className="numeric">Supervisor 比例／佣金</th><th className="numeric">Head 比例／佣金</th><th className="numeric">合計</th></tr></thead>
+              <thead><tr><th>Invoice</th><th>開單日</th><th>工程單號</th><th>Team</th><th className="numeric">成交額</th><th className="numeric">Sale 比例／佣金</th><th className="numeric">Supervisor 比例／佣金</th><th className="numeric">Head 比例／佣金</th><th className="numeric">合計</th></tr></thead>
               <tbody>{groups.map((group) => <tr key={group.invoiceId}>
                 <td><strong>{group.invoiceNumber}</strong></td>
                 <td>{group.createdAt.slice(0, 10)}</td>
-                <td>{group.customerName}</td>
+                <td>{group.orderNumber || "未出工程單"}</td>
                 <td>{group.team || "—"}</td>
                 <td className="numeric">{money(group.totalCents / 100)}</td>
                 <td className="numeric">{roleText(group.sales)}<small className="commission-beneficiary">{group.sales?.beneficiaryName}</small></td>

@@ -11,6 +11,7 @@ export type CommissionExportInvoice = {
   invoiceNumber: string;
   createdAt: string;
   customerName: string;
+  orderNumber: string | null;
   team: string | null;
   totalCents: number;
   sales?: CommissionExportRole;
@@ -46,7 +47,7 @@ export async function exportCommissionExcel(
   sheet.getCell("A2").value = `${meta.month} · ${meta.basis === "invoice" ? "Invoice（Accrual）" : "Collected（Cash）"} · Sales：${meta.salesFilter} · Team：${meta.teamFilter}`;
   sheet.getCell("A2").font = { name: "Microsoft JhengHei", size: 10, color: { argb: "FF667085" } };
 
-  const headers = ["Invoice", "開單日", "客戶", "Team", "成交額", "Sale 比例／佣金", "Supervisor 比例／佣金", "Head 比例／佣金", "合計"];
+  const headers = ["Invoice", "開單日", "工程單號", "Team", "成交額", "Sale 比例／佣金", "Supervisor 比例／佣金", "Head 比例／佣金", "合計"];
   headers.forEach((value, index) => {
     const cell = sheet.getCell(4, index + 1);
     cell.value = value;
@@ -62,7 +63,7 @@ export async function exportCommissionExcel(
     const values = [
       item.invoiceNumber,
       item.createdAt.slice(0, 10),
-      item.customerName,
+      item.orderNumber || "未出工程單",
       item.team || "—",
       cellMoney(item.totalCents),
       roleText(item.sales),

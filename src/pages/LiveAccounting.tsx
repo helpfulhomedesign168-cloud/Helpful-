@@ -27,6 +27,7 @@ export function LiveAccountingDashboard() {
   const [error, setError] = useState("");
   const [trendView, setTrendView] = useState<"list" | "chart">("list");
   const [selectedSales, setSelectedSales] = useState<string | null>(null);
+  const [salesExporting, setSalesExporting] = useState(false);
   const jobsPager = usePagination(data?.jobs ?? [], month, 5);
 
   useEffect(() => {
@@ -45,6 +46,36 @@ export function LiveAccountingDashboard() {
     );
   }
   if (!data) return <p className="muted">正在讀取會計數據…</p>;
+
+  async function exportSalesBreakdown() {
+    if (!data || !selectedSales) return;
+    setSalesExporting(true);
+    try {
+      const { exportSalesCommissionExcel } = await import("../exportSalesCommissionExcel");
+      await exportSalesCommissionExcel(
+        selectedSales,
+        month,
+        data.jobs
+          .filter((job) => (job.salesName?.trim() || "未指定 Sales") === selectedSales)
+          .map((job) => ({
+            invoiceNumber: job.invoiceNumber,
+            createdAt: job.createdAt,
+            orderNumber: job.orderNumber,
+            team: job.team,
+            revenueCents: job.revenueCents,
+            salesRate: job.salesRate,
+            salesCommissionCents: job.salesCommissionCents,
+            supervisorRate: job.supervisorRate,
+            supervisorCommissionCents: job.supervisorCommissionCents,
+            headRate: job.headRate,
+            headCommissionCents: job.headCommissionCents,
+            commissionCents: job.commissionCents,
+          })),
+      );
+    } finally {
+      setSalesExporting(false);
+    }
+  }
 
   return (
     <>
@@ -134,12 +165,13 @@ export function LiveAccountingDashboard() {
         <div className="accounting-section-head">
           <div>
             <h2>{selectedSales ? `${selectedSales} · 佣金明細` : "每個 Sales 應計佣金"}</h2>
-            <p>{selectedSales ? "按 Invoice 逐張列出比例及佣金。" : "點擊 Sales 可查看該同事本月的 Invoice 佣金明細。"}</p>
+            {!selectedSales && <p>點擊 Sales 可查看該同事本月的 Invoice 佣金明細。</p>}
           </div>
           <div className="accounting-section-actions">
             {!selectedSales && data.sales.some((row) => row.missingTeamCount > 0) && <Badge>未設定 Team：{data.sales.reduce((sum, row) => sum + row.missingTeamCount, 0)} 張</Badge>}
             {!selectedSales && <label className="accounting-month-field"><span>月份</span><input type="month" value={month} onChange={(event) => setMonth(event.target.value)} /></label>}
             {!selectedSales && <Link className="btn" to="/commissions">查看更多</Link>}
+            {selectedSales && <Button onClick={() => void exportSalesBreakdown()} disabled={salesExporting}>{salesExporting ? "匯出中…" : "匯出 Excel"}</Button>}
             {selectedSales && <Button variant="ghost" onClick={() => setSelectedSales(null)}>返回</Button>}
           </div>
         </div>
@@ -147,7 +179,6 @@ export function LiveAccountingDashboard() {
           const breakdown = data.jobs.filter((job) => (job.salesName?.trim() || "未指定 Sales") === selectedSales);
           const total = breakdown.reduce((sum, job) => sum + job.commissionCents, 0);
           return <>
-            <p className="muted">{breakdown.length} 張 Invoice；佣金合計 {money(total / 100)}</p>
             {breakdown.length === 0 ? <p className="muted">沒有可顯示的 Invoice。</p> : <div className="table-scroll"><table className="report-table sales-breakdown-table"><thead><tr><th>Invoice</th><th>開單日</th><th>工程單號</th><th>Team</th><th className="numeric">成交額</th><th className="numeric">Sale 比例／佣金</th><th className="numeric">Supervisor 比例／佣金</th><th className="numeric">Head 比例／佣金</th><th className="numeric">合計</th></tr></thead><tbody>{breakdown.map((job) => <tr key={job.invoiceId}><td><button type="button" className="text-button" onClick={() => navigate(`/invoices/${job.invoiceId}`)}><strong>{job.invoiceNumber}</strong></button></td><td>{job.createdAt.slice(0, 10)}</td><td>{job.orderNumber || "未出工程單"}</td><td>{job.team || "—"}</td><td className="numeric">{money(job.revenueCents / 100)}</td><td className="numeric">{Math.round(job.salesRate * 100)}% · {money(job.salesCommissionCents / 100)}</td><td className="numeric">{Math.round(job.supervisorRate * 100)}% · {money(job.supervisorCommissionCents / 100)}</td><td className="numeric">{Math.round(job.headRate * 100)}% · {money(job.headCommissionCents / 100)}</td><td className="numeric"><strong>{money(job.commissionCents / 100)}</strong></td></tr>)}</tbody></table></div>}
           </>;
         })() : data.sales.length === 0 ? <Empty title="本月未有 Sales 佣金" /> : (
