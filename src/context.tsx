@@ -37,19 +37,36 @@ export function Provider({ children }: { children: React.ReactNode }) {
   const visibleActors = allActors.filter((candidate) =>
     isRoleVisible(candidate.role),
   );
-  // In live mode the authenticated user's role is authoritative. Do not fall
-  // back to a demo actor just because its role is not present in demo data.
+  // In live mode the authenticated user's role is authoritative. The demo
+  // engine still needs a matching demo actor for pricing/calculation, so use
+  // the demo record with the same role and override only the live identity.
+  // group_buy_cs behaves as cs for the demo calculation layer.
+  const demoActor =
+    live && authUser
+      ? visibleActors.find((candidate) => candidate.role === authUser.role) ??
+        (authUser.role === "group_buy_cs"
+          ? visibleActors.find((candidate) => candidate.role === "cs")
+          : undefined)
+      : undefined;
   const authActor: Actor | undefined =
     live && authUser
-      ? {
-          id: authUser.id,
-          name: authUser.name,
-          email: authUser.email,
-          code: authUser.email?.split("@")[0] ?? authUser.name,
-          role: authUser.role as Role,
-          grants: [],
-          active: true,
-        }
+      ? demoActor
+        ? {
+            ...demoActor,
+            name: authUser.name,
+            email: authUser.email,
+            role: authUser.role as Role,
+            active: true,
+          }
+        : {
+            id: authUser.id,
+            name: authUser.name,
+            email: authUser.email,
+            code: authUser.email?.split("@")[0] ?? authUser.name,
+            role: authUser.role as Role,
+            grants: [],
+            active: true,
+          }
       : undefined;
   const actor =
     authActor ||
