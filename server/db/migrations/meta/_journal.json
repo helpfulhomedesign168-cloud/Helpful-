@@ -407,6 +407,20 @@
       "when": 1797212437014,
       "tag": "0057_payment_account",
       "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1797217807707,
+      "tag": "0058_group_buy_cs_role",
+      "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1797217807708,
+      "tag": "0059_joe_group_buy_cs",
+      "breakpoints": true
     }
   ]
 }

@@ -124,13 +124,23 @@ async function applyValidPayment(
     if (!version) throw new Error("INVOICE_VERSION_NOT_FOUND");
     const now = new Date();
     const workOrderNumber = workOrderNumberFromInvoice(invoice.number) ?? `D${String(now.getFullYear()).slice(2)}${String(await allocateNumber(tx, "work_order", String(now.getFullYear()).slice(2), 5))}`;
+    // Only a pure group-buy invoice goes straight to the single group-buy CS.
+    const pureGroupBuy = invoice.categories.length === 1 && invoice.categories[0] === "group-buy";
+    const [groupBuyCs] = pureGroupBuy
+      ? await tx
+          .select({ id: users.id })
+          .from(users)
+          .where(and(eq(users.role, "group_buy_cs"), eq(users.active, true)))
+          .limit(1)
+      : [];
     const [createdOrder] = await tx
       .insert(workOrders)
       .values({
         number: workOrderNumber,
         invoiceId,
         versionId: version.id,
-        status: "unassigned",
+        status: groupBuyCs ? "assigned" : "unassigned",
+        csOwnerId: groupBuyCs?.id ?? null,
         releasedAt: now,
       })
       .returning();
@@ -146,12 +156,23 @@ async function applyValidPayment(
       await tx.insert(notifications).values(
         supervisors.map((supervisor: { id: string }) => ({
           userId: supervisor.id,
-          title: "新工程單待分配",
-          body: `發票 ${invoice.number} 已收足 ${(releaseRate * 100).toFixed(0)}%，工程單 ${createdOrder.number} 待安排。`,
+          title: groupBuyCs ? "新團購工程單已安排" : "新工程單待分配",
+          body: groupBuyCs
+            ? `發票 ${invoice.number} 已收足 ${(releaseRate * 100).toFixed(0)}%，工程單 ${createdOrder.number} 已安排給團購CS。`
+            : `發票 ${invoice.number} 已收足 ${(releaseRate * 100).toFixed(0)}%，工程單 ${createdOrder.number} 待安排。`,
           entityType: "work_order",
           entityId: createdOrder.id,
         })),
       );
+    }
+    if (groupBuyCs) {
+      await tx.insert(notifications).values({
+        userId: groupBuyCs.id,
+        title: "新團購工程單",
+        body: `發票 ${invoice.number} 已收足 ${(releaseRate * 100).toFixed(0)}%，工程單 ${createdOrder.number} 已安排給你。`,
+        entityType: "work_order",
+        entityId: createdOrder.id,
+      });
     }
   }
 

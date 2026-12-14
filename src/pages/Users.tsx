@@ -40,7 +40,7 @@ const DEPARTMENT_TABS: Array<{
   roles: Role[];
 }> = [
   { key: "sales", label: "Sales", roles: SALES_ROLES },
-  { key: "cs", label: "工程部", roles: ["cs", "cs_supervisor"] },
+  { key: "cs", label: "工程部", roles: ["cs", "group_buy_cs", "cs_supervisor"] },
   {
     key: "finance",
     label: "會計",

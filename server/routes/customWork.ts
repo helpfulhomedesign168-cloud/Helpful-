@@ -151,7 +151,7 @@ customWorkRoute.get("/", requireAuth, requireCapability("workorder.read"), async
     .select()
     .from(customWorkRequests)
     .orderBy(desc(customWorkRequests.requestedAt));
-  if (c.get("user").role === "cs") {
+  if (c.get("user").role === "cs" || c.get("user").role === "group_buy_cs") {
     const owned = await getDb()
       .select({ id: workOrders.id })
       .from(workOrders)
@@ -181,7 +181,7 @@ customWorkRoute.post(
         .where(eq(workOrders.id, parsed.data.workOrderId))
         .limit(1);
       if (!order) return c.json({ error: { code: "NOT_FOUND", message: "找不到工程單。" } }, 404);
-      if (c.get("user").role === "cs" && order.csOwnerId !== c.get("user").id) {
+      if ((c.get("user").role === "cs" || c.get("user").role === "group_buy_cs") && order.csOwnerId !== c.get("user").id) {
         return c.json({ error: { code: "FORBIDDEN", message: "你只可為自己的工程單提交自訂工程。" } }, 403);
       }
       if (invoiceId && invoiceId !== order.invoiceId) {

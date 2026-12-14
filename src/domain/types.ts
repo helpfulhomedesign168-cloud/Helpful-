@@ -6,6 +6,7 @@ export type Role =
   | "clerk"
   | "invoice_clerk"
   | "cs"
+  | "group_buy_cs"
   | "cs_supervisor"
   | "finance_supervisor"
   | "admin"
@@ -1041,7 +1042,8 @@ export const ROLE_NAMES: Record<Role, string> = {
   finance_supervisor: "會計主管",
   clerk: "開單員",
   invoice_clerk: "公司命脈",
-  cs: "CS",
+  cs: "工程CS",
+  group_buy_cs: "團購CS",
   cs_supervisor: "CS主管",
   admin: "Super Admin",
   admin_staff: "Admin",

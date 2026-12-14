@@ -1555,7 +1555,7 @@ function DemoHandoff() {
     csTeam = engine.listCsTeam(actor);
   } catch {}
   const canAssign =
-    actor.role === "cs_supervisor" ||
+    actor.role === "cs_supervisor" || actor.role === "group_buy_cs" ||
     ["admin", "admin_staff"].includes(actor.role);
   const shown = [...rows]
     .sort((a, b) =>
@@ -2440,7 +2440,7 @@ function OrderPanel({ order }: { order: WorkOrder }) {
   try {
     suppliers = engine.listSuppliers(actor);
   } catch {}
-  const canEdit = ["cs", "cs_supervisor", "admin"].includes(actor.role);
+  const canEdit = ["cs", "group_buy_cs", "cs_supervisor", "admin"].includes(actor.role);
   const selectedLine = order.lines.find((line) => line.id === selectedLineId);
   const assigned = new Map(
     assignments.flatMap((assignment) =>

@@ -33797,6 +33797,7 @@ var ROLES = [
   "finance",
   "finance_supervisor",
   "cs",
+  "group_buy_cs",
   "cs_supervisor",
   "admin",
   "admin_staff",
@@ -35308,6 +35309,7 @@ var ROLE_CAPABILITIES = {
   finance,
   finance_supervisor: financeSupervisor,
   cs,
+  group_buy_cs: cs,
   cs_supervisor: csSupervisor,
   admin,
   admin_staff: adminStaff,
@@ -37864,11 +37866,14 @@ async function applyValidPayment(tx, invoiceId, actorId, requestId) {
     if (!version3) throw new Error("INVOICE_VERSION_NOT_FOUND");
     const now2 = /* @__PURE__ */ new Date();
     const workOrderNumber = workOrderNumberFromInvoice(invoice.number) ?? `D${String(now2.getFullYear()).slice(2)}${String(await allocateNumber(tx, "work_order", String(now2.getFullYear()).slice(2), 5))}`;
+    const pureGroupBuy = invoice.categories.length === 1 && invoice.categories[0] === "group-buy";
+    const [groupBuyCs] = pureGroupBuy ? await tx.select({ id: users.id }).from(users).where(and(eq(users.role, "group_buy_cs"), eq(users.active, true))).limit(1) : [];
     const [createdOrder] = await tx.insert(workOrders).values({
       number: workOrderNumber,
       invoiceId,
       versionId: version3.id,
-      status: "unassigned",
+      status: groupBuyCs ? "assigned" : "unassigned",
+      csOwnerId: groupBuyCs?.id ?? null,
       releasedAt: now2
     }).returning();
     order2 = createdOrder;
@@ -37879,12 +37884,21 @@ async function applyValidPayment(tx, invoiceId, actorId, requestId) {
       await tx.insert(notifications).values(
         supervisors.map((supervisor) => ({
           userId: supervisor.id,
-          title: "\u65B0\u5DE5\u7A0B\u55AE\u5F85\u5206\u914D",
-          body: `\u767C\u7968 ${invoice.number} \u5DF2\u6536\u8DB3 ${(releaseRate * 100).toFixed(0)}%\uFF0C\u5DE5\u7A0B\u55AE ${createdOrder.number} \u5F85\u5B89\u6392\u3002`,
+          title: groupBuyCs ? "\u65B0\u5718\u8CFC\u5DE5\u7A0B\u55AE\u5DF2\u5B89\u6392" : "\u65B0\u5DE5\u7A0B\u55AE\u5F85\u5206\u914D",
+          body: groupBuyCs ? `\u767C\u7968 ${invoice.number} \u5DF2\u6536\u8DB3 ${(releaseRate * 100).toFixed(0)}%\uFF0C\u5DE5\u7A0B\u55AE ${createdOrder.number} \u5DF2\u5B89\u6392\u7D66\u5718\u8CFCCS\u3002` : `\u767C\u7968 ${invoice.number} \u5DF2\u6536\u8DB3 ${(releaseRate * 100).toFixed(0)}%\uFF0C\u5DE5\u7A0B\u55AE ${createdOrder.number} \u5F85\u5B89\u6392\u3002`,
           entityType: "work_order",
           entityId: createdOrder.id
         }))
       );
+    }
+    if (groupBuyCs) {
+      await tx.insert(notifications).values({
+        userId: groupBuyCs.id,
+        title: "\u65B0\u5718\u8CFC\u5DE5\u7A0B\u55AE",
+        body: `\u767C\u7968 ${invoice.number} \u5DF2\u6536\u8DB3 ${(releaseRate * 100).toFixed(0)}%\uFF0C\u5DE5\u7A0B\u55AE ${createdOrder.number} \u5DF2\u5B89\u6392\u7D66\u4F60\u3002`,
+        entityType: "work_order",
+        entityId: createdOrder.id
+      });
     }
   }
   await tx.update(invoices).set({ validPaidCents, status, updatedAt: /* @__PURE__ */ new Date() }).where(eq(invoices.id, invoiceId));
@@ -38295,7 +38309,7 @@ function canSeeOrder(user, order2) {
   if (isAdmin(user.role) || user.role === "cs_supervisor") return true;
   if (user.role === "finance" || user.role === "finance_supervisor") return true;
   if (user.role === "invoice_clerk") return true;
-  if (user.role === "cs") return order2.csOwnerId === user.id;
+  if (user.role === "cs" || user.role === "group_buy_cs") return order2.csOwnerId === user.id;
   return false;
 }
 async function orderDetail(id) {
@@ -38367,7 +38381,7 @@ workOrdersRoute.get(
     const limit3 = Math.min(Number(c2.req.query("limit") ?? 50) || 50, 100);
     const conditions = [];
     if (status) conditions.push(eq(workOrders.status, status));
-    if (user.role === "cs") {
+    if (user.role === "cs" || user.role === "group_buy_cs") {
       conditions.push(eq(workOrders.csOwnerId, user.id));
     }
     if (q) {
@@ -38456,7 +38470,7 @@ workOrdersRoute.post(
       return c2.json(error66("WORK_ORDER_COMPLETED", "\u5DF2\u5B8C\u6210\u7684\u5DE5\u7A0B\u4E0D\u53EF\u91CD\u65B0\u5206\u914D\u3002"), 409);
     }
     const [owner] = await getDb().select({ id: users.id, name: users.name, role: users.role, active: users.active }).from(users).where(eq(users.id, parsed.data.csOwnerId)).limit(1);
-    if (!owner || !owner.active || !["cs", "cs_supervisor", "admin"].includes(owner.role)) {
+    if (!owner || !owner.active || !["cs", "group_buy_cs", "cs_supervisor", "admin"].includes(owner.role)) {
       return c2.json(error66("INVALID_CS_OWNER", "\u6307\u5B9A\u540C\u4E8B\u4E0D\u662F\u6709\u6548 CS\u3002"), 422);
     }
     const actorId = c2.get("user").id;
@@ -39051,7 +39065,7 @@ var staffRoute = new Hono3();
 staffRoute.get("/", requireAuth, async (c2) => {
   const user = c2.get("user");
   const requested = (c2.req.query("roles") ?? "cs,cs_supervisor").split(",").map((role) => role.trim()).filter(Boolean);
-  const allowed = ["cs", "cs_supervisor", "sales", "supervisor", "head", "admin"];
+  const allowed = ["cs", "group_buy_cs", "cs_supervisor", "sales", "supervisor", "head", "admin"];
   const roles = requested.filter(
     (role) => allowed.includes(role)
   );
@@ -39059,7 +39073,7 @@ staffRoute.get("/", requireAuth, async (c2) => {
   const canCreateInvoice = hasCapability(user.role, "invoice.create");
   const visibleRoles = roles.filter((role) => {
     if (role === "admin") return canAssign;
-    if (role === "cs" || role === "cs_supervisor") return canAssign;
+    if (role === "cs" || role === "group_buy_cs" || role === "cs_supervisor") return canAssign;
     return canCreateInvoice;
   });
   if (!visibleRoles.length) return c2.json([]);
@@ -39129,7 +39143,7 @@ var error67 = (code, message2) => ({
 function canSeeOrder2(user, order2) {
   if (["admin", "admin_staff", "cs_supervisor"].includes(user.role)) return true;
   if (["finance", "finance_supervisor"].includes(user.role)) return true;
-  if (user.role === "cs") return order2.csOwnerId === user.id;
+  if (user.role === "cs" || user.role === "group_buy_cs") return order2.csOwnerId === user.id;
   return false;
 }
 async function getOrder(id) {
@@ -41991,7 +42005,7 @@ async function resolveRequest(row) {
 }
 customWorkRoute.get("/", requireAuth, requireCapability("workorder.read"), async (c2) => {
   let rows = await getDb().select().from(customWorkRequests).orderBy(desc(customWorkRequests.requestedAt));
-  if (c2.get("user").role === "cs") {
+  if (c2.get("user").role === "cs" || c2.get("user").role === "group_buy_cs") {
     const owned = await getDb().select({ id: workOrders.id }).from(workOrders).where(eq(workOrders.csOwnerId, c2.get("user").id));
     const allowed = new Set(owned.map((row) => row.id));
     rows = rows.filter((row) => row.workOrderId && allowed.has(row.workOrderId));
@@ -42013,7 +42027,7 @@ customWorkRoute.post(
     if (parsed.data.workOrderId) {
       const [order2] = await getDb().select({ id: workOrders.id, invoiceId: workOrders.invoiceId, csOwnerId: workOrders.csOwnerId }).from(workOrders).where(eq(workOrders.id, parsed.data.workOrderId)).limit(1);
       if (!order2) return c2.json({ error: { code: "NOT_FOUND", message: "\u627E\u4E0D\u5230\u5DE5\u7A0B\u55AE\u3002" } }, 404);
-      if (c2.get("user").role === "cs" && order2.csOwnerId !== c2.get("user").id) {
+      if ((c2.get("user").role === "cs" || c2.get("user").role === "group_buy_cs") && order2.csOwnerId !== c2.get("user").id) {
         return c2.json({ error: { code: "FORBIDDEN", message: "\u4F60\u53EA\u53EF\u70BA\u81EA\u5DF1\u7684\u5DE5\u7A0B\u55AE\u63D0\u4EA4\u81EA\u8A02\u5DE5\u7A0B\u3002" } }, 403);
       }
       if (invoiceId && invoiceId !== order2.invoiceId) {

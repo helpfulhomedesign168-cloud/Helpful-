@@ -21,7 +21,7 @@ function canSeeOrder(
 ) {
   if (["admin", "admin_staff", "cs_supervisor"].includes(user.role)) return true;
   if (["finance", "finance_supervisor"].includes(user.role)) return true;
-  if (user.role === "cs") return order.csOwnerId === user.id;
+  if (user.role === "cs" || user.role === "group_buy_cs") return order.csOwnerId === user.id;
   return false;
 }
 

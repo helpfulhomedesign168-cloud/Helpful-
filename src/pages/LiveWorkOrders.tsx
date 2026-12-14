@@ -155,7 +155,7 @@ export function LiveWorkOrders({ mode }: { mode: "handoff" | "orders" }) {
 
   useEffect(() => {
     if (mode !== "orders" || !accessToken) return;
-    apiRequest<Staff[]>("/staff?roles=cs,cs_supervisor", accessToken)
+    apiRequest<Staff[]>("/staff?roles=cs,group_buy_cs,cs_supervisor", accessToken)
       .then(setStaff)
       .catch(() => setStaff([]));
   }, [accessToken, mode]);
@@ -164,7 +164,7 @@ export function LiveWorkOrders({ mode }: { mode: "handoff" | "orders" }) {
     setAssigning(row);
     setCsOwnerId(row.csOwnerId ?? "");
     try {
-      const data = await apiRequest<Staff[]>("/staff?roles=cs,cs_supervisor", accessToken);
+      const data = await apiRequest<Staff[]>("/staff?roles=cs,group_buy_cs,cs_supervisor", accessToken);
       setStaff(data);
       if (!row.csOwnerId && data[0]) setCsOwnerId(data[0].id);
     } catch {
@@ -346,7 +346,7 @@ export function LiveOrderDetailPage() {
     if (!accessToken) return;
     apiRequest<WorkOrderRow[]>("/work-orders?limit=100", accessToken).then(setRows).catch(() => setRows([]));
     if (["cs_supervisor", "admin", "admin_staff"].includes(user?.role ?? "")) {
-      apiRequest<Staff[]>("/staff?roles=cs,cs_supervisor", accessToken).then(setStaff).catch(() => setStaff([]));
+      apiRequest<Staff[]>("/staff?roles=cs,group_buy_cs,cs_supervisor", accessToken).then(setStaff).catch(() => setStaff([]));
     }
   }, [accessToken, user?.role]);
   const filtered = rows
@@ -807,8 +807,8 @@ export function LiveWorkOrderDetail() {
   }, [assignmentOpen, assignmentFeeMode, assignmentLineIds, order]);
 
   if (!order) return <p className="muted">正在讀取工程單…</p>;
-  const canAddInvoiceLine = ["admin", "invoice_clerk", "cs", "cs_supervisor"].includes(user?.role ?? "");
-  const canEdit = ["cs", "cs_supervisor", "admin", "admin_staff"].includes(user?.role ?? "");
+  const canAddInvoiceLine = ["admin", "invoice_clerk", "cs", "group_buy_cs", "cs_supervisor"].includes(user?.role ?? "");
+  const canEdit = ["cs", "group_buy_cs", "cs_supervisor", "admin", "admin_staff"].includes(user?.role ?? "");
 
   async function openAddLine() {
     setAddLineOpen(true);

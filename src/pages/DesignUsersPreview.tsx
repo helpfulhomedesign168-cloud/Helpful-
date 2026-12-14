@@ -6,7 +6,7 @@ import { Actor, ROLE_NAMES, Role } from "../domain/types";
 
 const DEPARTMENTS: Array<{ key: string; label: string; roles: Role[] }> = [
   { key: "sales", label: "Sales", roles: ["sales", "supervisor", "head"] },
-  { key: "cs", label: "工程部", roles: ["cs", "cs_supervisor"] },
+  { key: "cs", label: "工程部", roles: ["cs", "group_buy_cs", "cs_supervisor"] },
   {
     key: "finance",
     label: "會計",

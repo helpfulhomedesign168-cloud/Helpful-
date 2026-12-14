@@ -301,7 +301,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
             <Route
               path="/invoices"
               element={
-                <Guard roles={["clerk", "invoice_clerk", "finance", "finance_supervisor", "cs", "cs_supervisor", "admin", "admin_staff"]}>
+                <Guard roles={["clerk", "invoice_clerk", "finance", "finance_supervisor", "cs", "group_buy_cs", "cs_supervisor", "admin", "admin_staff"]}>
                   <Invoices />
                 </Guard>
               }
@@ -309,7 +309,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
             <Route
               path="/invoices/:id"
               element={
-                <Guard roles={["clerk", "invoice_clerk", "finance", "finance_supervisor", "cs", "cs_supervisor", "admin", "admin_staff"]}>
+                <Guard roles={["clerk", "invoice_clerk", "finance", "finance_supervisor", "cs", "group_buy_cs", "cs_supervisor", "admin", "admin_staff"]}>
                   <InvoiceDetail />
                 </Guard>
               }
@@ -325,7 +325,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
             <Route
               path="/handoff"
               element={
-                <Guard roles={["cs", "cs_supervisor", "admin", "admin_staff"]}>
+                <Guard roles={["cs", "group_buy_cs", "cs_supervisor", "admin", "admin_staff"]}>
                   <Handoff />
                 </Guard>
               }
@@ -333,7 +333,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
             <Route
               path="/orders"
               element={
-                <Guard roles={["cs", "cs_supervisor", "admin", "admin_staff", "finance"]}>
+                <Guard roles={["cs", "group_buy_cs", "cs_supervisor", "admin", "admin_staff", "finance"]}>
                   <Orders />
                 </Guard>
               }
@@ -341,7 +341,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
             <Route
               path="/orders/:id"
               element={
-                <Guard roles={["cs", "cs_supervisor", "admin", "admin_staff", "finance"]}>
+                <Guard roles={["cs", "group_buy_cs", "cs_supervisor", "admin", "admin_staff", "finance"]}>
                   <OrderDetail />
                 </Guard>
               }
@@ -349,7 +349,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
             <Route
               path="/contractors"
               element={
-                <Guard roles={["cs", "cs_supervisor", "admin", "admin_staff"]}>
+                <Guard roles={["cs", "group_buy_cs", "cs_supervisor", "admin", "admin_staff"]}>
                   <Contractors />
                 </Guard>
               }
@@ -357,7 +357,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
             <Route
               path="/suppliers"
               element={
-                <Guard roles={["cs", "cs_supervisor", "admin", "admin_staff"]}>
+                <Guard roles={["cs", "group_buy_cs", "cs_supervisor", "admin", "admin_staff"]}>
                   <Suppliers />
                 </Guard>
               }

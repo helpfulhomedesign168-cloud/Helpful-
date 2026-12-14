@@ -17,12 +17,12 @@ type StaffUser = {
 };
 const ROLE_LABELS: Record<string, string> = {
   invoice_clerk: "公司命脈", finance: "會計", finance_supervisor: "會計主管",
-  cs: "CS", cs_supervisor: "CS主管", admin: "Super Admin", admin_staff: "Admin Staff",
+  cs: "工程CS", group_buy_cs: "團購CS", cs_supervisor: "CS主管", admin: "Super Admin", admin_staff: "Admin Staff",
   sales: "Sales", supervisor: "Sales主管", head: "Sales阿頭", clerk: "舊開單員",
 };
 const TABS = [
   { key: "sales", label: "Sales", roles: ["sales", "supervisor", "head"] },
-  { key: "cs", label: "工程部", roles: ["cs", "cs_supervisor"] },
+  { key: "cs", label: "工程部", roles: ["cs", "group_buy_cs", "cs_supervisor"] },
   { key: "finance", label: "會計", roles: ["finance", "finance_supervisor", "clerk"] },
   { key: "admin", label: "Admin", roles: ["admin", "admin_staff", "invoice_clerk"] },
 ];

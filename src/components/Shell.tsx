@@ -75,7 +75,7 @@ export const roleHome = (role: string) =>
       ? "/quotes/new?direct=1"
       : role === "clerk"
         ? "/submissions"
-      : role === "cs" || role === "cs_supervisor"
+      : role === "cs" || role === "group_buy_cs" || role === "cs_supervisor"
         ? "/handoff"
         : role === "admin" || role === "admin_staff"
           ? "/services"
@@ -108,6 +108,7 @@ export function Shell() {
   const selling = ["sales", "supervisor", "head"].includes(actor.role);
   const office = [
     "cs",
+    "group_buy_cs",
     "cs_supervisor",
     "clerk",
     "finance",
@@ -132,7 +133,7 @@ export function Shell() {
           ChartNoAxesCombined,
         ],
       ]
-    : actor.role === "cs" || actor.role === "cs_supervisor"
+    : actor.role === "cs" || actor.role === "group_buy_cs" || actor.role === "cs_supervisor"
       ? [
           ["/handoff", "工程單", ArrowRightLeft],
           ["/invoices", "單據管理", Files],

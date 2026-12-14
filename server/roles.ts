@@ -3,6 +3,7 @@ export const ROLES = [
   "finance",
   "finance_supervisor",
   "cs",
+  "group_buy_cs",
   "cs_supervisor",
   "admin",
   "admin_staff",

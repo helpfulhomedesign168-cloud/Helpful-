@@ -218,7 +218,7 @@ export function quoteListPath(role: string) {
   if (role === "finance") return "/finance";
   if (role === "clerk" || role === "finance_supervisor")
     return "/submissions";
-  if (role === "cs") return "/handoff";
+  if (role === "cs" || role === "group_buy_cs") return "/handoff";
   return "/quotes";
 }
 export function Quotes() {

@@ -14,7 +14,7 @@ staffRoute.get("/", requireAuth, async (c) => {
     .split(",")
     .map((role) => role.trim())
     .filter(Boolean);
-  const allowed = ["cs", "cs_supervisor", "sales", "supervisor", "head", "admin"] as const;
+  const allowed = ["cs", "group_buy_cs", "cs_supervisor", "sales", "supervisor", "head", "admin"] as const;
   const roles = requested.filter((role): role is (typeof allowed)[number] =>
     (allowed as readonly string[]).includes(role),
   );
@@ -22,7 +22,7 @@ staffRoute.get("/", requireAuth, async (c) => {
   const canCreateInvoice = hasCapability(user.role, "invoice.create");
   const visibleRoles = roles.filter((role) => {
     if (role === "admin") return canAssign;
-    if (role === "cs" || role === "cs_supervisor") return canAssign;
+    if (role === "cs" || role === "group_buy_cs" || role === "cs_supervisor") return canAssign;
     return canCreateInvoice;
   });
   if (!visibleRoles.length) return c.json([]);

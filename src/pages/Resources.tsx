@@ -611,7 +611,7 @@ function DemoCustomers() {
   const [active, setActive] = useState<Customer | null>(null);
   const [creating, setCreating] = useState<Customer | null>(null);
   const nav = useNavigate();
-  const csRole = ["cs", "cs_supervisor"].includes(actor.role);
+  const csRole = ["cs", "group_buy_cs", "cs_supervisor"].includes(actor.role);
   const canCreate = [
     "sales",
     "head",

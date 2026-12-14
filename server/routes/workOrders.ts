@@ -84,7 +84,7 @@ function canSeeOrder(
   if (isAdmin(user.role) || user.role === "cs_supervisor") return true;
   if (user.role === "finance" || user.role === "finance_supervisor") return true;
   if (user.role === "invoice_clerk") return true;
-  if (user.role === "cs") return order.csOwnerId === user.id;
+  if (user.role === "cs" || user.role === "group_buy_cs") return order.csOwnerId === user.id;
   return false;
 }
 
@@ -176,7 +176,7 @@ workOrdersRoute.get(
     const limit = Math.min(Number(c.req.query("limit") ?? 50) || 50, 100);
     const conditions = [];
     if (status) conditions.push(eq(workOrders.status, status as never));
-    if (user.role === "cs") {
+    if (user.role === "cs" || user.role === "group_buy_cs") {
       conditions.push(eq(workOrders.csOwnerId, user.id));
     }
     if (q) {
@@ -282,7 +282,7 @@ workOrdersRoute.post(
     if (
       !owner ||
       !owner.active ||
-      !["cs", "cs_supervisor", "admin"].includes(owner.role)
+      !["cs", "group_buy_cs", "cs_supervisor", "admin"].includes(owner.role)
     ) {
       return c.json(error("INVALID_CS_OWNER", "指定同事不是有效 CS。"), 422);
     }

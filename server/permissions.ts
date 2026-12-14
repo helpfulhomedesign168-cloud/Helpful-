@@ -111,6 +111,7 @@ export const ROLE_CAPABILITIES: Record<Role, Capability[]> = {
   finance,
   finance_supervisor: financeSupervisor,
   cs,
+  group_buy_cs: cs,
   cs_supervisor: csSupervisor,
   admin,
   admin_staff: adminStaff,
