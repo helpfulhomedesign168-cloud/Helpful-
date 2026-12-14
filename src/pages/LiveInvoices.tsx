@@ -37,6 +37,15 @@ function statusLabel(status: string) {
   return STATUS_LABELS[status] ?? status;
 }
 
+const BANK_ACCOUNTS = {
+  bank: ["中國銀行 012 866 2028 1718", "匯豐銀行 004 521 363952 838"],
+  fps: ["中國銀行 130341225", "匯豐銀行 130739378"],
+} as const;
+
+function accountOptions(method: string) {
+  return method === "fps" ? BANK_ACCOUNTS.fps : BANK_ACCOUNTS.bank;
+}
+
 export function LiveInvoices() {
   const { accessToken, user } = useAuth();
   const nav = useNavigate();
@@ -237,6 +246,7 @@ export function LiveInvoiceDetail() {
   const [paymentStage, setPaymentStage] = useState(1);
   const [paymentAmount, setPaymentAmount] = useState("");
   const [paymentMethod, setPaymentMethod] = useState("fps");
+  const [paymentAccount, setPaymentAccount] = useState<string>(BANK_ACCOUNTS.fps[0]);
   const [paymentCustody, setPaymentCustody] = useState<"company" | "sales">("company");
   const [paymentDate, setPaymentDate] = useState(todayLocal);
   const [paymentSaving, setPaymentSaving] = useState(false);
@@ -247,13 +257,17 @@ export function LiveInvoiceDetail() {
   const [editingPayment, setEditingPayment] = useState<ApiPayment | null>(null);
   const [editPaymentDate, setEditPaymentDate] = useState("");
   const [editPaymentMethod, setEditPaymentMethod] = useState("fps");
+  const [editPaymentAccount, setEditPaymentAccount] = useState<string>(BANK_ACCOUNTS.fps[0]);
+  const [editReceiptDate, setEditReceiptDate] = useState("");
   const [editPaymentReference, setEditPaymentReference] = useState("");
   const [editPaymentNotes, setEditPaymentNotes] = useState("");
   const [editProofFileId, setEditProofFileId] = useState("");
   const [editProofName, setEditProofName] = useState("");
   const [editProofUploading, setEditProofUploading] = useState(false);
   const [editPaymentSaving, setEditPaymentSaving] = useState(false);
-  const [receipts, setReceipts] = useState<Record<string, { id: string; number: string }>>({});
+  const [receipts, setReceipts] = useState<Record<string, { id: string; number: string; issuedAt: string }>>({});
+  const [receiptDialog, setReceiptDialog] = useState<{ payment: ApiPayment; existing?: { id: string; number: string; issuedAt: string } } | null>(null);
+  const [receiptDate, setReceiptDate] = useState(todayLocal);
   const [exporting, setExporting] = useState(false);
   const [refundOpen, setRefundOpen] = useState(false);
   const [refundReason, setRefundReason] = useState("");
@@ -273,6 +287,7 @@ export function LiveInvoiceDetail() {
         if (cancelled) return;
         setInvoice(detail);
         setPayments(paymentRows);
+        void loadReceipts();
       })
       .catch((e) => {
         if (!cancelled) setError(e instanceof ApiError ? e.message : "無法讀取發票。");
@@ -282,6 +297,15 @@ export function LiveInvoiceDetail() {
     };
   }, [accessToken, id]);
 
+  async function loadReceipts(nonce = Date.now()) {
+    if (!canViewPayments) return {};
+    const result = await apiRequest<{ items: Array<{ id: string; number: string; paymentId: string; issuedAt: string }> }>(`/receipts?invoiceId=${id}&pageSize=100&_=${nonce}`, accessToken).catch(() => ({ items: [] }));
+    const map: Record<string, { id: string; number: string; issuedAt: string }> = {};
+    for (const item of result.items ?? []) map[item.paymentId] = { id: item.id, number: item.number, issuedAt: item.issuedAt };
+    setReceipts(map);
+    return map;
+  }
+
   async function reload() {
     const nonce = Date.now();
     const [detail, paymentRows] = await Promise.all([
@@ -290,6 +314,7 @@ export function LiveInvoiceDetail() {
     ]);
     setInvoice(detail);
     setPayments(paymentRows);
+    await loadReceipts(nonce);
   }
 
   async function registerPayment(
@@ -308,6 +333,7 @@ export function LiveInvoiceDetail() {
           installment: paymentStage,
           amountCents: Math.round(Number(paymentAmount) * 100),
           method: paymentMethod,
+          paymentAccount,
           custody: paymentCustody,
           cleared: confirm,
           paidAt: paymentDate,
@@ -317,6 +343,7 @@ export function LiveInvoiceDetail() {
       });
       setPaymentOpen(false);
       setPaymentAmount("");
+      setPaymentAccount(BANK_ACCOUNTS.fps[0]);
       setPaymentCustody("company");
       setProofFileId("");
       setProofName("");
@@ -336,20 +363,32 @@ export function LiveInvoiceDetail() {
     }
   }
 
-  async function issueReceipt(paymentId: string) {
-    if (!accessToken) return;
+  function openReceiptDialog(payment: ApiPayment) {
+    const existing = receipts[payment.id];
+    setReceiptDialog({ payment, existing });
+    setReceiptDate(existing ? existing.issuedAt.slice(0, 10) : todayLocal());
+  }
+
+  async function saveReceiptDate(event: React.FormEvent) {
+    event.preventDefault();
+    if (!receiptDialog || !accessToken) return;
     try {
-      const receipt = await apiRequest<{ id: string; number: string }>(
-        `/invoices/${id}/payments/${paymentId}/receipt`,
-        accessToken,
-        { method: "POST" },
-      );
-      setReceipts((current) => ({
-        ...current,
-        [paymentId]: { id: receipt.id, number: receipt.number },
-      }));
+      if (receiptDialog.existing) {
+        await apiRequest(`/receipts/${receiptDialog.existing.id}`, accessToken, {
+          method: "PATCH",
+          body: JSON.stringify({ issuedAt: receiptDate }),
+        });
+      } else {
+        await apiRequest(`/invoices/${id}/payments/${receiptDialog.payment.id}/receipt`, accessToken, {
+          method: "POST",
+          body: JSON.stringify({ issuedAt: receiptDate }),
+        });
+      }
+      setReceiptDialog(null);
+      await loadReceipts();
+      setPaymentNotice("收據日期已更新。");
     } catch (e) {
-      setPaymentNotice(e instanceof ApiError ? e.message : "未能出收據。");
+      setPaymentNotice(e instanceof ApiError ? e.message : "未能更新收據日期。");
     }
   }
 
@@ -357,6 +396,8 @@ export function LiveInvoiceDetail() {
     setEditingPayment(payment);
     setEditPaymentDate(payment.paidAt);
     setEditPaymentMethod(payment.method);
+    setEditPaymentAccount(payment.paymentAccount ?? accountOptions(payment.method)[0]);
+    setEditReceiptDate(receipts[payment.id]?.issuedAt.slice(0, 10) ?? "");
     setEditPaymentReference(payment.reference ?? "");
     setEditPaymentNotes(payment.notes ?? "");
     setEditProofFileId("");
@@ -375,11 +416,18 @@ export function LiveInvoiceDetail() {
         body: JSON.stringify({
           paidAt: editPaymentDate,
           method: editPaymentMethod,
+          paymentAccount: editPaymentAccount,
           reference: editPaymentReference.trim() || null,
           notes: editPaymentNotes.trim() || null,
           ...(editProofFileId ? { proofFileId: editProofFileId } : {}),
         }),
       });
+      if (receipts[editingPayment.id] && editReceiptDate) {
+        await apiRequest(`/receipts/${receipts[editingPayment.id].id}`, accessToken, {
+          method: "PATCH",
+          body: JSON.stringify({ issuedAt: editReceiptDate }),
+        });
+      }
       setEditingPayment(null);
       await reload();
       setPaymentNotice("付款資料已更新。");
@@ -533,13 +581,14 @@ export function LiveInvoiceDetail() {
                 <div className="payment-ledger-main">
                   <strong>{money(payment.amountCents / 100)}</strong>
                   <Badge strong={payment.status === "valid"}>{payment.status === "valid" ? "已核" : payment.status === "pending" ? "待核對" : "已退回"}</Badge>
-                  <small>第{payment.installment}期 · {payment.paidAt} · {METHOD_NAMES[payment.method as keyof typeof METHOD_NAMES] || payment.method} · {payment.reference || "未填參考"}</small>
+                  <small>第{payment.installment}期 · {payment.paidAt} · {METHOD_NAMES[payment.method as keyof typeof METHOD_NAMES] || payment.method}{payment.paymentAccount ? ` · ${payment.paymentAccount}` : ""} · {payment.reference || "未填參考"}</small>
                 </div>
                 <div className="payment-ledger-actions">
                   {payment.proofUrl && <a className="payment-proof-thumb" href={payment.proofUrl} target="_blank" rel="noreferrer" aria-label="查看付款證明"><img src={payment.proofUrl} alt="付款證明" /></a>}
                   {canEditPayment && ["valid", "pending"].includes(payment.status) && <Button variant="ghost" onClick={() => openPaymentEdit(payment)}><PenLine size={16} /> 編輯</Button>}
-                  {canIssueReceipt && payment.status === "valid" && !receipts[payment.id] && <Button variant="ghost" onClick={() => issueReceipt(payment.id)}>出收據</Button>}
+                  {canIssueReceipt && payment.status === "valid" && !receipts[payment.id] && <Button variant="ghost" onClick={() => openReceiptDialog(payment)}>出收據</Button>}
                   {receipts[payment.id] && <Button variant="ghost" onClick={() => nav(`/documents/receipt/${receipts[payment.id].id}`)}>{receipts[payment.id].number} · 查看收據</Button>}
+                  {receipts[payment.id] && <Button variant="ghost" onClick={() => openReceiptDialog(payment)}>收據日期</Button>}
                 </div>
               </div>
             ))}
@@ -610,8 +659,14 @@ export function LiveInvoiceDetail() {
             {paymentNotice && <p className="form-error">{paymentNotice}</p>}
             <div className="form-grid two">
               <Field label="入數日期" required><input type="date" value={editPaymentDate} onChange={(event) => setEditPaymentDate(event.target.value)} required /></Field>
-              <Field label="入數方式" required><select value={editPaymentMethod} onChange={(event) => setEditPaymentMethod(event.target.value)}><option value="fps">FPS</option><option value="transfer">銀行轉賬</option><option value="cash">現金</option><option value="cheque">支票</option></select></Field>
+              <Field label="入數方式" required><select value={editPaymentMethod} onChange={(event) => { const next = event.target.value; setEditPaymentMethod(next); setEditPaymentAccount(accountOptions(next)[0]); }}><option value="fps">FPS</option><option value="transfer">銀行轉賬</option><option value="cash">現金</option><option value="cheque">支票</option></select></Field>
             </div>
+            <Field label="入數戶口" required>
+              <div className="payment-account-options">
+                {accountOptions(editPaymentMethod).map((account) => <label key={account}><input type="radio" name="edit-payment-account" checked={editPaymentAccount === account} onChange={() => setEditPaymentAccount(account)} /> {account}</label>)}
+              </div>
+            </Field>
+            {receipts[editingPayment.id] && <Field label="出收據日期" required><input type="date" value={editReceiptDate} onChange={(event) => setEditReceiptDate(event.target.value)} required /></Field>}
             <Field label="參考編號"><input value={editPaymentReference} onChange={(event) => setEditPaymentReference(event.target.value)} placeholder="例如：轉數快參考編號" /></Field>
             <Field label="備註"><input value={editPaymentNotes} onChange={(event) => setEditPaymentNotes(event.target.value)} placeholder="付款備註" /></Field>
             <Field label="付款證明">
@@ -647,6 +702,19 @@ export function LiveInvoiceDetail() {
         </Dialog>
       )}
 
+      {receiptDialog && (
+        <Dialog title={receiptDialog.existing ? "修改收據日期" : "出收據"} onClose={() => setReceiptDialog(null)}>
+          <form onSubmit={saveReceiptDate}>
+            <p className="dialog-intro">第{receiptDialog.payment.installment}期 · HK${(receiptDialog.payment.amountCents / 100).toLocaleString("zh-HK", { minimumFractionDigits: 2 })}</p>
+            <Field label="出收據日期" required><input type="date" value={receiptDate} onChange={(event) => setReceiptDate(event.target.value)} required /></Field>
+            <div className="dialog-actions">
+              <Button type="button" onClick={() => setReceiptDialog(null)}>取消</Button>
+              <Button type="submit" variant="primary">儲存</Button>
+            </div>
+          </form>
+        </Dialog>
+      )}
+
       {paymentOpen && (
           <Dialog title={`登記第${paymentStage}期款`} onClose={() => setPaymentOpen(false)}>
             <form onSubmit={(event) => registerPayment(event, true)}>
@@ -671,8 +739,8 @@ export function LiveInvoiceDetail() {
                     required
                   />
                 </Field>
-                <Field label="付款方式" required>
-                  <select value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value)}>
+                <Field label="入數方式" required>
+                  <select value={paymentMethod} onChange={(e) => { const next = e.target.value; setPaymentMethod(next); setPaymentAccount(accountOptions(next)[0]); }}>
                     <option value="fps">FPS</option>
                     <option value="transfer">銀行轉賬</option>
                     <option value="cash">現金</option>
@@ -680,6 +748,11 @@ export function LiveInvoiceDetail() {
                   </select>
                 </Field>
               </div>
+              <Field label="入數戶口" required>
+                <div className="payment-account-options">
+                  {accountOptions(paymentMethod).map((account) => <label key={account}><input type="radio" name="payment-account" checked={paymentAccount === account} onChange={() => setPaymentAccount(account)} /> {account}</label>)}
+                </div>
+              </Field>
               <Field label="收款位置">
                 <select value={paymentCustody} onChange={(event) => setPaymentCustody(event.target.value as "company" | "sales")}>
                   <option value="company">公司戶口／公司</option>

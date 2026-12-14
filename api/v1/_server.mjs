@@ -34050,6 +34050,7 @@ var payments = pgTable("payments", {
   amountCents: integer("amount_cents").notNull(),
   method: paymentMethodEnum("method").notNull(),
   custody: paymentCustodyEnum("custody").default("company").notNull(),
+  paymentAccount: text("payment_account"),
   cleared: boolean("cleared").default(false).notNull(),
   status: paymentStatusEnum("status").default("pending").notNull(),
   paidAt: date("paid_at").notNull(),
@@ -37804,6 +37805,7 @@ var paymentSchema = external_exports.object({
   installment: external_exports.number().int().min(1).max(20),
   amountCents: external_exports.number().int().positive(),
   method: external_exports.enum(["cash", "fps", "transfer", "cheque"]),
+  paymentAccount: external_exports.string().trim().max(120).optional(),
   custody: external_exports.enum(["company", "sales"]).default("company"),
   cleared: external_exports.boolean().optional().default(false),
   paidAt: external_exports.string().regex(/^\d{4}-\d{2}-\d{2}$/),
@@ -37815,6 +37817,7 @@ var paymentSchema = external_exports.object({
 var paymentUpdateSchema = external_exports.object({
   paidAt: external_exports.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   method: external_exports.enum(["cash", "fps", "transfer", "cheque"]).optional(),
+  paymentAccount: external_exports.string().trim().max(120).nullable().optional(),
   reference: external_exports.string().trim().max(200).nullable().optional(),
   notes: external_exports.string().trim().max(1e3).nullable().optional(),
   proofFileId: external_exports.string().uuid().nullable().optional()
@@ -38021,6 +38024,7 @@ paymentsRoute.post(
         installment: parsed.data.installment,
         amountCents: parsed.data.amountCents,
         method: parsed.data.method,
+        paymentAccount: parsed.data.paymentAccount,
         custody: parsed.data.custody,
         cleared: parsed.data.confirm || parsed.data.cleared,
         status: parsed.data.confirm ? "valid" : "pending",
@@ -38099,6 +38103,7 @@ paymentsRoute.patch(
       const changes = {};
       if (parsed.data.paidAt !== void 0) changes.paidAt = parsed.data.paidAt;
       if (parsed.data.method !== void 0) changes.method = parsed.data.method;
+      if (parsed.data.paymentAccount !== void 0) changes.paymentAccount = parsed.data.paymentAccount;
       if (parsed.data.reference !== void 0) changes.reference = parsed.data.reference;
       if (parsed.data.notes !== void 0) changes.notes = parsed.data.notes;
       if (parsed.data.proofFileId !== void 0) changes.proofFileId = parsed.data.proofFileId;
@@ -38200,6 +38205,9 @@ paymentsRoute.post(
   async (c2) => {
     const invoiceId = c2.req.param("invoiceId");
     const paymentId = c2.req.param("paymentId");
+    const body = await c2.req.json().catch(() => null);
+    const issuedAtInput = typeof body?.issuedAt === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.issuedAt) ? body.issuedAt : null;
+    const issuedAt = issuedAtInput ? /* @__PURE__ */ new Date(`${issuedAtInput}T12:00:00+08:00`) : /* @__PURE__ */ new Date();
     const [payment] = await getDb().select().from(payments).where(and(eq(payments.id, paymentId), eq(payments.invoiceId, invoiceId))).limit(1);
     if (!payment) return c2.json(error65("NOT_FOUND", "\u627E\u4E0D\u5230\u4ED8\u6B3E\u3002"), 404);
     if (payment.status !== "valid") {
@@ -38216,7 +38224,8 @@ paymentsRoute.post(
         number: `R-${period}-${seq}`,
         paymentId,
         amountCents: payment.amountCents,
-        issuedBy: c2.get("user").id
+        issuedBy: c2.get("user").id,
+        issuedAt
       }).returning();
       receipt = created;
       await tx.insert(auditLogs).values({
@@ -39004,6 +39013,34 @@ receiptsRoute.get(
       return c2.json({ error: { code: "NOT_FOUND", message: "\u627E\u4E0D\u5230\u6536\u64DA\u3002" } }, 404);
     }
     return c2.json(rows[0]);
+  }
+);
+var receiptDateSchema = external_exports.object({
+  issuedAt: external_exports.string().regex(/^\d{4}-\d{2}-\d{2}$/)
+});
+receiptsRoute.patch(
+  "/:id",
+  requireAuth,
+  requireCapability("receipt.issue"),
+  async (c2) => {
+    const parsed = receiptDateSchema.safeParse(await c2.req.json().catch(() => null));
+    if (!parsed.success) {
+      return c2.json({ error: { code: "VALIDATION_ERROR", message: "\u6536\u64DA\u65E5\u671F\u4E0D\u6B63\u78BA\u3002" } }, 400);
+    }
+    const [existing] = await getDb().select().from(receipts).where(eq(receipts.id, c2.req.param("id"))).limit(1);
+    if (!existing) return c2.json({ error: { code: "NOT_FOUND", message: "\u627E\u4E0D\u5230\u6536\u64DA\u3002" } }, 404);
+    const issuedAt = /* @__PURE__ */ new Date(`${parsed.data.issuedAt}T12:00:00+08:00`);
+    const [updated] = await getDb().update(receipts).set({ issuedAt }).where(eq(receipts.id, existing.id)).returning();
+    await getDb().insert(auditLogs).values({
+      actorId: c2.get("user").id,
+      action: "receipt_date_updated",
+      entityType: "receipt",
+      entityId: existing.id,
+      before: { issuedAt: existing.issuedAt },
+      after: { issuedAt },
+      requestId: c2.get("requestId")
+    });
+    return c2.json(updated);
   }
 );
 

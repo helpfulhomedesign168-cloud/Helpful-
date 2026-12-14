@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { z } from "zod";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { getDb } from "../db/client";
 import { customers, invoices, payments, receipts, users } from "../db/schema";
@@ -6,6 +7,7 @@ import type { AppEnv } from "../auth";
 import { requireAuth } from "../auth";
 import { requireCapability } from "../guards";
 import { hktDate, isValidDate } from "../accounting";
+import { auditLogs } from "../db/schema";
 
 export const receiptsRoute = new Hono<AppEnv>();
 
@@ -128,5 +130,43 @@ receiptsRoute.get(
       return c.json({ error: { code: "NOT_FOUND", message: "找不到收據。" } }, 404);
     }
     return c.json(rows[0]);
+  },
+);
+
+const receiptDateSchema = z.object({
+  issuedAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+});
+
+receiptsRoute.patch(
+  "/:id",
+  requireAuth,
+  requireCapability("receipt.issue"),
+  async (c) => {
+    const parsed = receiptDateSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) {
+      return c.json({ error: { code: "VALIDATION_ERROR", message: "收據日期不正確。" } }, 400);
+    }
+    const [existing] = await getDb()
+      .select()
+      .from(receipts)
+      .where(eq(receipts.id, c.req.param("id")))
+      .limit(1);
+    if (!existing) return c.json({ error: { code: "NOT_FOUND", message: "找不到收據。" } }, 404);
+    const issuedAt = new Date(`${parsed.data.issuedAt}T12:00:00+08:00`);
+    const [updated] = await getDb()
+      .update(receipts)
+      .set({ issuedAt })
+      .where(eq(receipts.id, existing.id))
+      .returning();
+    await getDb().insert(auditLogs).values({
+      actorId: c.get("user").id,
+      action: "receipt_date_updated",
+      entityType: "receipt",
+      entityId: existing.id,
+      before: { issuedAt: existing.issuedAt },
+      after: { issuedAt },
+      requestId: c.get("requestId"),
+    });
+    return c.json(updated);
   },
 );

@@ -165,6 +165,7 @@ export type ApiPayment = {
   installment: number;
   amountCents: number;
   method: string;
+  paymentAccount?: string | null;
   status: string;
   paidAt: string;
   reference: string | null;

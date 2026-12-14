@@ -29,6 +29,7 @@ const paymentSchema = z.object({
   installment: z.number().int().min(1).max(20),
   amountCents: z.number().int().positive(),
   method: z.enum(["cash", "fps", "transfer", "cheque"]),
+  paymentAccount: z.string().trim().max(120).optional(),
   custody: z.enum(["company", "sales"]).default("company"),
   cleared: z.boolean().optional().default(false),
   paidAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
@@ -41,6 +42,7 @@ const paymentSchema = z.object({
 const paymentUpdateSchema = z.object({
   paidAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   method: z.enum(["cash", "fps", "transfer", "cheque"]).optional(),
+  paymentAccount: z.string().trim().max(120).nullable().optional(),
   reference: z.string().trim().max(200).nullable().optional(),
   notes: z.string().trim().max(1000).nullable().optional(),
   proofFileId: z.string().uuid().nullable().optional(),
@@ -347,6 +349,7 @@ paymentsRoute.post(
           installment: parsed.data.installment,
           amountCents: parsed.data.amountCents,
           method: parsed.data.method,
+          paymentAccount: parsed.data.paymentAccount,
           custody: parsed.data.custody,
           cleared: parsed.data.confirm || parsed.data.cleared,
           status: parsed.data.confirm ? "valid" : "pending",
@@ -444,6 +447,7 @@ paymentsRoute.patch(
       const changes: Record<string, unknown> = {};
       if (parsed.data.paidAt !== undefined) changes.paidAt = parsed.data.paidAt;
       if (parsed.data.method !== undefined) changes.method = parsed.data.method;
+      if (parsed.data.paymentAccount !== undefined) changes.paymentAccount = parsed.data.paymentAccount;
       if (parsed.data.reference !== undefined) changes.reference = parsed.data.reference;
       if (parsed.data.notes !== undefined) changes.notes = parsed.data.notes;
       if (parsed.data.proofFileId !== undefined) changes.proofFileId = parsed.data.proofFileId;
@@ -576,6 +580,9 @@ paymentsRoute.post(
   async (c) => {
     const invoiceId = c.req.param("invoiceId");
     const paymentId = c.req.param("paymentId");
+    const body = await c.req.json().catch(() => null);
+    const issuedAtInput = typeof body?.issuedAt === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.issuedAt) ? body.issuedAt : null;
+    const issuedAt = issuedAtInput ? new Date(`${issuedAtInput}T12:00:00+08:00`) : new Date();
     const [payment] = await getDb()
       .select()
       .from(payments)
@@ -603,6 +610,7 @@ paymentsRoute.post(
           paymentId,
           amountCents: payment.amountCents,
           issuedBy: c.get("user").id,
+          issuedAt,
         })
         .returning();
       receipt = created;
