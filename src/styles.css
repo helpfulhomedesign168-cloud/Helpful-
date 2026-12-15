@@ -13659,7 +13659,9 @@ textarea::placeholder {
 
 
 .handoff-quote-preview.direct-preview {
-  max-height: calc(100vh - 190px);
+  max-height: none;
+  height: auto;
+  align-self: stretch;
   overflow: auto;
 }
 .invoice-excel-page { overflow: auto; }
