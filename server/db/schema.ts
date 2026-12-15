@@ -540,6 +540,8 @@ export const municipalOrders = pgTable("municipal_orders", {
   team: text("team"),
   customerName: text("customer_name"),
   customerPhone: text("customer_phone"),
+  customerContactName: text("customer_contact_name"),
+  customerContactPhone: text("customer_contact_phone"),
   customerWhatsapp: text("customer_whatsapp"),
   customerAddress: text("customer_address"),
   customerDistrict: text("customer_district"),

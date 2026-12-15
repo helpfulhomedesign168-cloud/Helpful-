@@ -63,6 +63,8 @@ async function fillMunicipalHeader(tx: Tx, invoiceId: string, municipalOrderId: 
       notes: invoices.notes,
       customerName: customers.name,
       customerPhone: customers.phone,
+      customerContactName: customers.contactName,
+      customerContactPhone: customers.contactPhone,
       customerWhatsapp: customers.whatsapp,
       customerAddress: customers.address,
       customerDistrict: customers.district,
@@ -73,11 +75,11 @@ async function fillMunicipalHeader(tx: Tx, invoiceId: string, municipalOrderId: 
     .limit(1);
   if (!row) return;
   const [existing] = await tx
-    .select({ customerName: municipalOrders.customerName })
+    .select({ customerName: municipalOrders.customerName, customerContactName: municipalOrders.customerContactName, customerContactPhone: municipalOrders.customerContactPhone })
     .from(municipalOrders)
     .where(eq(municipalOrders.id, municipalOrderId))
     .limit(1);
-  if (existing?.customerName) return;
+  if (existing?.customerName && (existing.customerContactName || existing.customerContactPhone)) return;
   await tx.update(municipalOrders).set({
     salesName: row.salesName,
     supervisorName: row.supervisorName,
@@ -85,6 +87,8 @@ async function fillMunicipalHeader(tx: Tx, invoiceId: string, municipalOrderId: 
     notes: row.notes,
     customerName: row.customerName,
     customerPhone: row.customerPhone,
+    customerContactName: row.customerContactName,
+    customerContactPhone: row.customerContactPhone,
     customerWhatsapp: row.customerWhatsapp,
     customerAddress: row.customerAddress,
     customerDistrict: row.customerDistrict,

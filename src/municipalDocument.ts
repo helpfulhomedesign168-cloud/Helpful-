@@ -1,6 +1,6 @@
 import type { InvoiceDetailData } from "./api/client";
 import type { InvoiceDocumentData } from "./invoiceLayout";
-import { cleanDocumentDescription, formatQuantity, invoiceDate } from "./invoiceLayout";
+import { cleanDocumentDescription, combinedCustomerValue, formatQuantity, invoiceDate } from "./invoiceLayout";
 
 export type MunicipalDocumentOrder = {
   id: string;
@@ -12,6 +12,8 @@ export type MunicipalDocumentOrder = {
   supervisorName?: string | null;
   customerName?: string | null;
   customerPhone?: string | null;
+  customerContactName?: string | null;
+  customerContactPhone?: string | null;
   customerAddress?: string | null;
   customerDistrict?: string | null;
   invoice: { id: string; number: string; invoiceDate?: string | null; handwrittenNumber?: string | null };
@@ -46,8 +48,8 @@ export function municipalDocumentData(order: MunicipalDocumentOrder): InvoiceDoc
     date: invoiceDate(order.invoice.invoiceDate ?? order.createdAt),
     isoDate: order.invoice.invoiceDate ?? order.createdAt,
     customer: {
-      name: order.customerName || "—",
-      phone: order.customerPhone || "—",
+      name: combinedCustomerValue(order.customerName, order.customerContactName) || "—",
+      phone: combinedCustomerValue(order.customerPhone, order.customerContactPhone) || "—",
       address: order.customerAddress || order.customerDistrict || "—",
     },
     categories: [],

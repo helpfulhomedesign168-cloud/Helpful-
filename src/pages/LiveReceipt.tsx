@@ -21,7 +21,7 @@ type ReceiptDetail = {
   invoiceNumber: string;
   totalCents: number;
   validPaidCents: number;
-  customer: { name: string; phone: string; address: string | null; district: string | null };
+  customer: { name: string; phone: string; contactName?: string | null; contactPhone?: string | null; address: string | null; district: string | null };
   issuedBy: string;
 };
 
@@ -79,7 +79,7 @@ export function LiveReceipt() {
           <div>日期：<strong>{dateDisplay(receipt.issuedAt)}</strong></div>
         </div>
         <div className="quotation-customer-lines">
-          <div><span>客戶姓名：</span><strong>{receipt.customer.name}</strong><span className="quotation-phone-label">聯絡電話：</span><strong>{receipt.customer.phone}</strong></div>
+          <div><span>客戶姓名：</span><strong>{[receipt.customer.name, receipt.customer.contactName].filter(Boolean).join(" / ")}</strong><span className="quotation-phone-label">聯絡電話：</span><strong>{[receipt.customer.phone, receipt.customer.contactPhone].filter(Boolean).join(" / ")}</strong></div>
           <div><span>客戶地址：</span><strong>{receipt.customer.address || receipt.customer.district || "—"}</strong></div>
         </div>
         <table className="document-table receipt-summary-table">

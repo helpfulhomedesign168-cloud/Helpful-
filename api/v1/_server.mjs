@@ -34237,6 +34237,8 @@ var municipalOrders = pgTable("municipal_orders", {
   team: text("team"),
   customerName: text("customer_name"),
   customerPhone: text("customer_phone"),
+  customerContactName: text("customer_contact_name"),
+  customerContactPhone: text("customer_contact_phone"),
   customerWhatsapp: text("customer_whatsapp"),
   customerAddress: text("customer_address"),
   customerDistrict: text("customer_district"),
@@ -36611,13 +36613,15 @@ async function fillMunicipalHeader(tx, invoiceId, municipalOrderId) {
     notes: invoices.notes,
     customerName: customers.name,
     customerPhone: customers.phone,
+    customerContactName: customers.contactName,
+    customerContactPhone: customers.contactPhone,
     customerWhatsapp: customers.whatsapp,
     customerAddress: customers.address,
     customerDistrict: customers.district
   }).from(invoices).leftJoin(customers, eq(customers.id, invoices.customerId)).where(eq(invoices.id, invoiceId)).limit(1);
   if (!row) return;
-  const [existing] = await tx.select({ customerName: municipalOrders.customerName }).from(municipalOrders).where(eq(municipalOrders.id, municipalOrderId)).limit(1);
-  if (existing?.customerName) return;
+  const [existing] = await tx.select({ customerName: municipalOrders.customerName, customerContactName: municipalOrders.customerContactName, customerContactPhone: municipalOrders.customerContactPhone }).from(municipalOrders).where(eq(municipalOrders.id, municipalOrderId)).limit(1);
+  if (existing?.customerName && (existing.customerContactName || existing.customerContactPhone)) return;
   await tx.update(municipalOrders).set({
     salesName: row.salesName,
     supervisorName: row.supervisorName,
@@ -36625,6 +36629,8 @@ async function fillMunicipalHeader(tx, invoiceId, municipalOrderId) {
     notes: row.notes,
     customerName: row.customerName,
     customerPhone: row.customerPhone,
+    customerContactName: row.customerContactName,
+    customerContactPhone: row.customerContactPhone,
     customerWhatsapp: row.customerWhatsapp,
     customerAddress: row.customerAddress,
     customerDistrict: row.customerDistrict
@@ -39132,6 +39138,8 @@ receiptsRoute.get(
       customer: {
         name: customers.name,
         phone: customers.phone,
+        contactName: customers.contactName,
+        contactPhone: customers.contactPhone,
         address: customers.address,
         district: customers.district
       },
@@ -39396,6 +39404,8 @@ var updateSchema3 = external_exports.object({
   team: external_exports.string().trim().max(20).nullable().optional(),
   customerName: external_exports.string().trim().min(1).max(120).optional(),
   customerPhone: external_exports.string().trim().min(1).max(40).optional(),
+  customerContactName: external_exports.string().trim().max(120).nullable().optional(),
+  customerContactPhone: external_exports.string().trim().max(40).nullable().optional(),
   customerWhatsapp: external_exports.string().trim().max(40).nullable().optional(),
   customerAddress: external_exports.string().trim().max(500).nullable().optional(),
   customerDistrict: external_exports.string().trim().max(120).nullable().optional(),
@@ -39439,6 +39449,8 @@ municipalRoute.get(
       principalOrderNumber: workOrders.number,
       customerName: sql`coalesce(${municipalOrders.customerName}, ${customers.name})`,
       customerPhone: sql`coalesce(${municipalOrders.customerPhone}, ${customers.phone})`,
+      customerContactName: sql`coalesce(${municipalOrders.customerContactName}, ${customers.contactName})`,
+      customerContactPhone: sql`coalesce(${municipalOrders.customerContactPhone}, ${customers.contactPhone})`,
       customerAddress: sql`coalesce(${municipalOrders.customerAddress}, ${customers.address})`,
       customerDistrict: sql`coalesce(${municipalOrders.customerDistrict}, ${customers.district})`
     }).from(municipalOrders).innerJoin(invoices, eq(municipalOrders.invoiceId, invoices.id)).innerJoin(customers, eq(invoices.customerId, customers.id)).leftJoin(workOrders, eq(municipalOrders.workOrderId, workOrders.id)).orderBy(desc(municipalOrders.createdAt));
@@ -39465,6 +39477,8 @@ municipalRoute.get(
       team: municipalOrders.team,
       customerName: municipalOrders.customerName,
       customerPhone: municipalOrders.customerPhone,
+      customerContactName: municipalOrders.customerContactName,
+      customerContactPhone: municipalOrders.customerContactPhone,
       customerWhatsapp: municipalOrders.customerWhatsapp,
       customerAddress: municipalOrders.customerAddress,
       customerDistrict: municipalOrders.customerDistrict,
@@ -39607,6 +39621,8 @@ municipalRoute.patch(
         team: parsed.data.team,
         customerName: parsed.data.customerName,
         customerPhone: parsed.data.customerPhone,
+        customerContactName: parsed.data.customerContactName,
+        customerContactPhone: parsed.data.customerContactPhone,
         customerWhatsapp: parsed.data.customerWhatsapp,
         customerAddress: parsed.data.customerAddress,
         customerDistrict: parsed.data.customerDistrict,

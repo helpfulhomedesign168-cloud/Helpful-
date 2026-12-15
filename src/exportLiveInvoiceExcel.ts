@@ -140,12 +140,12 @@ function addHeader(sheet: import("exceljs").Worksheet, invoice: InvoiceDetailDat
 function addCustomer(sheet: import("exceljs").Worksheet, invoice: InvoiceDetailData) {
   merge(sheet, 7, 1, 2, "客戶姓名");
   style(sheet, 7, 1, 2, { size: 12, bold: true, fill: HEADER_FILL, align: "center" });
-  merge(sheet, 7, 3, 6, invoice.customer.name);
+  merge(sheet, 7, 3, 6, [invoice.customer.name, invoice.customer.contactName].filter(Boolean).join(" / "));
   style(sheet, 7, 3, 6, { size: 12 });
   const phoneLabel = sheet.getCell(7, 7);
   phoneLabel.value = "客戶電話";
   style(sheet, 7, 7, 7, { size: 10, bold: true, fill: HEADER_FILL, align: "center" });
-  merge(sheet, 7, 8, 9, invoice.customer.phone);
+  merge(sheet, 7, 8, 9, [invoice.customer.phone, invoice.customer.contactPhone].filter(Boolean).join(" / "));
   style(sheet, 7, 8, 9, { size: 11, align: "center" });
   merge(sheet, 8, 1, 2, "客戶地址");
   style(sheet, 8, 1, 2, { size: 12, bold: true, fill: HEADER_FILL, align: "center" });

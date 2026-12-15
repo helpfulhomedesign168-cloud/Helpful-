@@ -368,10 +368,10 @@ export function LiveInvoiceEdit() {
           <Field label="備註（選填）"><textarea rows={2} maxLength={1000} value={invoiceNote} onChange={(e) => setInvoiceNote(e.target.value)} placeholder="輸入會顯示在 Invoice 的備註" /></Field>
           <div className="live-edit-section-head"><div><h2>客戶資料</h2><p>客戶聯絡及工程地址。</p></div></div>
           <div className="form-grid two">
-            <Field label="客戶姓名" required><input value={customer.name} onChange={(e) => setCustomer({ ...customer, name: e.target.value })} required /></Field>
-            <Field label="聯絡電話" required><input value={customer.phone} readOnly /></Field>
-            <Field label="聯絡人姓名"><input value={customer.contactName} onChange={(e) => setCustomer({ ...customer, contactName: e.target.value })} /></Field>
-            <Field label="聯絡人電話"><input value={customer.contactPhone} onChange={(e) => setCustomer({ ...customer, contactPhone: e.target.value })} /></Field>
+            <Field label="客戶姓名 1" required><input value={customer.name} onChange={(e) => setCustomer({ ...customer, name: e.target.value })} required /></Field>
+            <Field label="聯絡電話 1" required><span className="customer-phone-group"><select aria-label="區號" defaultValue="+852" tabIndex={-1}><option value="+852">+852</option></select><input value={customer.phone} readOnly /></span></Field>
+            <Field label="客戶姓名 2"><input value={customer.contactName} onChange={(e) => setCustomer({ ...customer, contactName: e.target.value })} placeholder="第二位聯絡人（選填）" /></Field>
+            <Field label="聯絡電話 2"><span className="customer-phone-group"><select aria-label="區號 2" defaultValue="+852" tabIndex={-1}><option value="+852">+852</option></select><input type="tel" value={customer.contactPhone} onChange={(e) => setCustomer({ ...customer, contactPhone: e.target.value })} placeholder="聯絡人電話" /></span></Field>
             <Field label="地區"><input value={customer.district} onChange={(e) => setCustomer({ ...customer, district: e.target.value })} /></Field>
             <div className="field-span-2"><Field label="地址"><input value={customer.address} onChange={(e) => setCustomer({ ...customer, address: e.target.value })} /></Field></div>
           </div>

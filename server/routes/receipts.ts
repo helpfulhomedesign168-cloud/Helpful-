@@ -116,6 +116,8 @@ receiptsRoute.get(
         customer: {
           name: customers.name,
           phone: customers.phone,
+          contactName: customers.contactName,
+          contactPhone: customers.contactPhone,
           address: customers.address,
           district: customers.district,
         },

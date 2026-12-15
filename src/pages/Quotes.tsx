@@ -617,7 +617,7 @@ export function CustomerForm({
     </Field>
   );
   const phoneField = (
-    key: "phone" | "whatsapp",
+    key: "phone" | "contactPhone",
     label: string,
     required: boolean,
   ) => (
@@ -635,7 +635,7 @@ export function CustomerForm({
           aria-label={label}
           value={String(value[key] || "")}
           onChange={(e) => set(key, e.target.value)}
-          autoComplete={key === "phone" ? "tel" : undefined}
+          autoComplete="tel"
         />
       </span>
     </Field>
@@ -643,29 +643,22 @@ export function CustomerForm({
   return (
     <>
       <div className="customer-detail-grid">
-        <Field label="客戶姓名" required>
+        <Field label="客戶姓名 1" required>
           <input
             value={value.name}
             onChange={(e) => name(e.target.value)}
             autoComplete="name"
           />
         </Field>
-        {phoneField("phone", "聯絡電話", true)}
-        <Field label="聯絡人姓名" required>
+        {phoneField("phone", "聯絡電話 1", true)}
+        <Field label="客戶姓名 2">
           <input
             value={value.contactName ?? ""}
             onChange={(e) => set("contactName", e.target.value)}
-            placeholder="第二位聯絡人"
+            placeholder="第二位聯絡人（選填）"
           />
         </Field>
-        <Field label="聯絡人電話" required>
-          <input
-            type="tel"
-            value={value.contactPhone ?? ""}
-            onChange={(e) => set("contactPhone", e.target.value)}
-            placeholder="聯絡人電話"
-          />
-        </Field>
+        {phoneField("contactPhone", "聯絡電話 2", false)}
       </div>
       <div className="customer-address-grid">
         <div className="customer-pair">
@@ -1196,8 +1189,8 @@ export function QuoteEditor() {
     date: invoiceDate ? invoiceDate.split("-").reverse().join(" / ") : "—",
     isoDate: invoiceDate,
     customer: {
-      name: customer.name || "待填客戶",
-      phone: customer.phone || "",
+      name: [customer.name || "待填客戶", customer.contactName].filter(Boolean).join(" / "),
+      phone: [customer.phone, customer.contactPhone].filter(Boolean).join(" / "),
       address: customer.address || "待填地址",
     },
     categories: directCategories,

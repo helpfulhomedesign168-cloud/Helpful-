@@ -5,6 +5,10 @@ export const INVOICE_CONTINUATION_ITEMS = 10;
 
 export type InvoicePlanRow = { label: string; percentage: number; amountCents: number };
 
+export function combinedCustomerValue(primary: string | null | undefined, secondary: string | null | undefined) {
+  return [primary, secondary].map((value) => value?.trim()).filter(Boolean).join(" / ");
+}
+
 export function invoiceDate(value: string) {
   const [year, month, day] = value.slice(0, 10).split("-");
   return year ? `${day} / ${month} / ${year}` : value;
@@ -118,8 +122,8 @@ export function invoiceDocumentFromLive(invoice: InvoiceDetailData, payments: Ap
     date: invoiceDate(invoice.invoiceDate ?? invoice.createdAt),
     isoDate: invoice.invoiceDate ?? invoice.createdAt,
     customer: {
-      name: invoice.customer.name,
-      phone: invoice.customer.phone,
+      name: combinedCustomerValue(invoice.customer.name, invoice.customer.contactName),
+      phone: combinedCustomerValue(invoice.customer.phone, invoice.customer.contactPhone),
       address: invoice.customer.address || invoice.customer.district || "—",
     },
     categories: invoice.categories,
