@@ -7,10 +7,10 @@ import { Badge, Button, Empty } from "../components/ui";
 import { money } from "../domain/types";
 
 type Customer = { id: string; name: string; phone: string; whatsapp: string | null; address: string | null; district: string | null; createdAt: string };
-type InvoiceRow = { id: string; number: string; status: string; categories: string[]; totalCents: number; validPaidCents: number; createdAt: string };
+type InvoiceRow = { id: string; number: string; status: string; invoiceDate?: string | null; categories: string[]; totalCents: number; validPaidCents: number; createdAt: string };
 
 const STATUS_LABELS: Record<string, string> = {
-  issued: "已開單", partially_paid: "收款中", paid: "已收足", released: "已發工程",
+  issued: "未收訂金", partially_paid: "收款中", paid: "已收足", released: "已發工程",
   completed: "已完成工程", voided: "已退訂", refunded: "已退款",
 };
 
@@ -46,7 +46,7 @@ export function LiveCustomerDetail() {
         </div>
         <h2 className="section-title">Invoice 紀錄</h2>
         {invoices.length === 0 ? <p className="muted">暫無 Invoice。</p> : (
-          <div className="table-scroll"><table className="invoice-list-table live-work-table"><thead><tr><th>Invoice</th><th>日期</th><th>總額</th><th>已收</th><th>狀態</th><th /></tr></thead><tbody>{invoices.map((row) => <tr key={row.id}><td><strong>{row.number}</strong></td><td>{row.createdAt.slice(0, 10)}</td><td>{money(row.totalCents / 100)}</td><td>{money(row.validPaidCents / 100)}</td><td><Badge>{STATUS_LABELS[row.status] ?? row.status}</Badge></td><td><Button variant="ghost" onClick={() => nav(`/invoices/${row.id}`)}>查看</Button></td></tr>)}</tbody></table></div>
+          <div className="table-scroll"><table className="invoice-list-table live-work-table"><thead><tr><th>Invoice</th><th>開單日期</th><th>總額</th><th>已收</th><th>狀態</th><th /></tr></thead><tbody>{invoices.map((row) => <tr key={row.id}><td><strong>{row.number}</strong></td><td>{(row.invoiceDate ?? row.createdAt).slice(0, 10)}</td><td>{money(row.totalCents / 100)}</td><td>{money(row.validPaidCents / 100)}</td><td><Badge>{STATUS_LABELS[row.status] ?? row.status}</Badge></td><td><Button variant="ghost" onClick={() => nav(`/invoices/${row.id}`)}>查看</Button></td></tr>)}</tbody></table></div>
         )}
       </div>
     </>

@@ -91,6 +91,7 @@ export type InvoiceSummary = {
   customerPhone: string;
   customerAddress?: string | null;
   customerDistrict?: string | null;
+  workOrderId?: string | null;
   workOrderCsOwnerRole?: string | null;
 };
 

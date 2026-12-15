@@ -13872,3 +13872,5 @@ textarea::placeholder {
 .timeline-overdue { color: #b42318; font-weight: 600; }
 .municipal-inline-due { color: #7b8492; white-space: nowrap; }
 .municipal-deadline-inline { color: #a4471a; font-size: 12px; font-weight: 600; }
+
+.invoice-row-actions { display: flex; align-items: center; justify-content: flex-end; gap: 4px; }

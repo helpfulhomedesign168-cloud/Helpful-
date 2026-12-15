@@ -37,7 +37,7 @@ function hktDateInput(value: string) {
 }
 
 const STATUS_LABELS: Record<string, string> = {
-  issued: "已開單",
+  issued: "未收訂金",
   partially_paid: "收款中",
   paid: "已收足",
   released: "已發工程部",
@@ -51,13 +51,13 @@ function statusLabel(status: string) {
   return STATUS_LABELS[status] ?? status;
 }
 
-function invoiceStatusLabel(invoice: { status: string; workOrderCsOwnerRole?: string | null }) {
-  if (
-    invoice.workOrderCsOwnerRole === "group_buy_cs" &&
-    !["completed", "voided", "refunded", "partially_refunded"].includes(invoice.status)
-  ) {
-    return "已發團購部";
-  }
+function invoiceStatusLabel(invoice: { status: string; workOrderId?: string | null; workOrderCsOwnerRole?: string | null }) {
+  if (invoice.status === "completed") return "已完成工程";
+  if (invoice.status === "voided") return "已退訂";
+  if (invoice.status === "refunded") return "已退款";
+  if (invoice.status === "partially_refunded") return "部分退款";
+  if (invoice.workOrderCsOwnerRole === "group_buy_cs") return "已發團購部";
+  if (invoice.workOrderId) return "已發工程部";
   return statusLabel(invoice.status);
 }
 
@@ -78,8 +78,8 @@ export function LiveInvoices() {
   const [status, setStatus] = useState("all");
   const [sortOrder, setSortOrder] = useState<"newest" | "oldest">("newest");
   const [salesFilter, setSalesFilter] = useState("all");
-  const [teamFilter, setTeamFilter] = useState("all");
-  const [orderFilter, setOrderFilter] = useState<"all" | "new" | "additional">("all");
+  const [categoryFilter, setCategoryFilter] = useState("all");
+  const statusFilterValue = status === "released_engineering" || status === "released_group_buy" ? "all" : status;
   const [rows, setRows] = useState<InvoiceSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -91,7 +91,7 @@ export function LiveInvoices() {
     setError("");
     const params = new URLSearchParams({ limit: "100" });
     if (search.trim()) params.set("q", search.trim());
-    if (status !== "all") params.set("status", status);
+    if (statusFilterValue !== "all") params.set("status", statusFilterValue);
     apiRequest<InvoiceSummary[]>(`/invoices?${params}`, accessToken)
       .then((data) => {
         if (!cancelled) setRows(data);
@@ -105,13 +105,17 @@ export function LiveInvoices() {
     return () => {
       cancelled = true;
     };
-  }, [accessToken, search, status]);
+  }, [accessToken, search, status, statusFilterValue]);
 
   const salesNames = Array.from(new Set(rows.map((row) => row.salesName).filter((name): name is string => Boolean(name)))).sort();
   const visibleRows = rows
     .filter((row) => salesFilter === "all" || row.salesName === salesFilter)
-    .filter((row) => teamFilter === "all" || row.team === teamFilter)
-    .filter((row) => orderFilter === "all" || (orderFilter === "additional" ? row.isAdditional : !row.isAdditional))
+    .filter((row) => categoryFilter === "all" || row.categories.includes(categoryFilter))
+    .filter((row) => {
+      if (status === "released_engineering") return Boolean(row.workOrderId) && row.workOrderCsOwnerRole !== "group_buy_cs" && !["completed", "voided", "refunded", "partially_refunded"].includes(row.status);
+      if (status === "released_group_buy") return Boolean(row.workOrderId) && row.workOrderCsOwnerRole === "group_buy_cs" && !["completed", "voided", "refunded", "partially_refunded"].includes(row.status);
+      return true;
+    })
     .sort((a, b) => {
       const byDate = b.createdAt.localeCompare(a.createdAt);
       if (byDate !== 0) return sortOrder === "newest" ? byDate : -byDate;
@@ -142,19 +146,15 @@ export function LiveInvoices() {
           <div className="submission-filters">
             <select aria-label="Invoice狀態" value={status} onChange={(e) => setStatus(e.target.value)}>
               <option value="all">全部狀態</option>
-              <option value="issued">已開單</option>
-              <option value="partially_paid">收款中</option>
-              <option value="paid">已收足</option>
-              <option value="released">已發工程部</option>
-              <option value="completed">已完成工程</option>
+              <option value="issued">未收訂金</option>
+              <option value="released_engineering">已發工程部</option>
+              <option value="released_group_buy">已發團購部</option>
               <option value="voided">已退訂</option>
-              <option value="refunded">已退款</option>
-              <option value="partially_refunded">部分退款</option>
+              <option value="completed">已完成工程</option>
             </select>
             <select aria-label="排序" value={sortOrder} onChange={(e) => setSortOrder(e.target.value as "newest" | "oldest")}><option value="newest">最新至最舊</option><option value="oldest">最舊至最新</option></select>
             <select aria-label="Invoice Sales" value={salesFilter} onChange={(e) => setSalesFilter(e.target.value)}><option value="all">全部 Sales</option>{salesNames.map((name) => <option key={name} value={name}>{name}</option>)}</select>
-            <select aria-label="Invoice Team" value={teamFilter} onChange={(e) => setTeamFilter(e.target.value)}><option value="all">全部 Team</option><option value="A">Team A</option><option value="B">Team B</option><option value="C">Team C</option></select>
-            <select aria-label="單類" value={orderFilter} onChange={(e) => setOrderFilter(e.target.value as "all" | "new" | "additional")}><option value="all">全部單類</option><option value="new">新訂單</option><option value="additional">後加單</option></select>
+            <select aria-label="種類" value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)}><option value="all">全部種類</option><option value="group-buy">團購</option><option value="grant-80k">8萬</option><option value="self-pay">自費</option></select>
           </div>
         </div>
         {loading ? (
@@ -169,7 +169,7 @@ export function LiveInvoices() {
               <thead>
                 <tr>
                   <th>Invoice單</th>
-                  <th>日期</th>
+                  <th>開單日期</th>
                   <th>客戶</th>
                   <th>Sales</th>
                   <th>收款進度</th>
@@ -220,6 +220,7 @@ export function LiveInvoices() {
                       <td><CategoryChips categories={invoice.categories as never} /></td>
                       <td><Badge strong={invoice.status === "completed"}>{invoiceStatusLabel(invoice)}</Badge></td>
                       <td className="numeric">
+                        <div className="invoice-row-actions">
                         {["invoice_clerk", "finance_supervisor", "admin"].includes(user?.role ?? "") && <button
                           type="button"
                           className="icon-button"
@@ -247,6 +248,7 @@ export function LiveInvoices() {
                             <Trash2 size={18} />
                           </button>
                         )}
+                        </div>
                       </td>
                     </tr>
                   );

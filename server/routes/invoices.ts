@@ -664,6 +664,7 @@ invoicesRoute.get(
         customerPhone: customers.phone,
         customerAddress: customers.address,
         customerDistrict: customers.district,
+        workOrderId: workOrders.id,
         workOrderCsOwnerRole: users.role,
       })
       .from(invoices)
