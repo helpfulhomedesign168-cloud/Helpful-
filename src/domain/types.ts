@@ -120,6 +120,8 @@ export interface ServiceItem {
   scope?: string;
   /** 顯示於工程名稱下方的工程詳細。 */
   details?: string;
+  /** 套餐項目（套餐分類專用，手動輸入）。 */
+  packageItems?: string;
   /** 可選的連貫工程（引用同一個價目表的項目）。 */
   linkedServiceIds?: string[];
   /** 必須先加入其中任一項目，才可以選此項；用於「需要連廚櫃一齊做」等條件。 */

@@ -963,6 +963,7 @@ export function QuoteEditor() {
         setLiveServices(
           rows.map((row) => ({
             ...(row.metadata ?? {}),
+            details: row.category === "套餐" ? ((row.metadata as { packageItems?: string } | null)?.packageItems ?? (row.metadata?.details ?? "")) : row.metadata?.details,
             id: row.id,
             code: row.code,
             name: row.name,
