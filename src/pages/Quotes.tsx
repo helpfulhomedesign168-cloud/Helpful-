@@ -2204,7 +2204,13 @@ export function QuoteEditor() {
                         </span>
                         <div>
                           <div className="line-title-row"><h3>{s.name}</h3>{(!l.manual || l.itemId.startsWith("free-")) && !l.customWork && <button type="button" className="line-title-edit" onClick={() => { setRenameIndex(i); setRenameValue(s.name); setRenameDetails(s.details ?? ""); }}>更改</button>}</div>
-                          {s.details && (
+                          {s.details && s.category === "套餐" ? (
+                            <div className="line-package-items">
+                              {s.details.split(/\r?\n/).map((item) => item.trim()).filter(Boolean).map((item, index) => (
+                                <div key={`${index}-${item}`}>{item}</div>
+                              ))}
+                            </div>
+                          ) : s.details && (
                             <small className="line-service-details">
                               {s.details}
                             </small>

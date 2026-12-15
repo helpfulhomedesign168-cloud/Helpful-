@@ -13874,3 +13874,6 @@ textarea::placeholder {
 .municipal-deadline-inline { color: #a4471a; font-size: 12px; font-weight: 600; }
 
 .invoice-row-actions { display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
+
+.line-package-items { display: flex; flex-direction: column; gap: 1px; margin: 4px 0 6px; color: #111827; font-size: 19px; line-height: 1.45; }
+.line-package-items > div { white-space: pre-wrap; }
