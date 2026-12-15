@@ -29,6 +29,10 @@ type WorkOrderRow = {
 
 type Staff = { id: string; name: string; role: string };
 type WorkOrderSummary = { totalCents: number; count: number; engineeringCents: number; engineeringCount: number; groupBuyCents: number; groupBuyCount: number };
+
+function currentHktMonth() {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Hong_Kong", year: "numeric", month: "2-digit" }).format(new Date()).slice(0, 7);
+}
 type ServiceOption = { id: string; code: string; name: string; category: string; unit: string; priceCents: number; metadata?: { details?: string; notes?: string } | null };
 
 type Assignment = {
@@ -119,18 +123,34 @@ const STATUS: Record<string, string> = {
   completed: "已完成",
 };
 
-function WorkOrderSummaryStrip({ summary, supervisor }: { summary: WorkOrderSummary; supervisor: boolean }) {
+function WorkOrderSummaryStrip({
+  summary,
+  supervisor,
+  monthFilter,
+  monthOptions,
+  onMonthChange,
+}: {
+  summary: WorkOrderSummary;
+  supervisor: boolean;
+  monthFilter: string;
+  monthOptions?: string[];
+  onMonthChange?: (month: string) => void;
+}) {
+  const monthLabel = monthFilter === "all" ? "全部月份" : `${Number(monthFilter.slice(5, 7))}月份`;
   return (
     <div className="workorder-summary-strip">
       <div className="workorder-summary-main">
-        <span>{supervisor ? "公司命脈已派出工程單總額" : "我的已委派工程單總額"}</span>
+        <div className="workorder-summary-heading">
+          <span>{monthLabel}{supervisor ? "工程單總額" : "我的已委派工程單總額"}</span>
+          {onMonthChange && <select className="workorder-summary-month-select" aria-label="金額月份" value={monthFilter} onChange={(event) => onMonthChange(event.target.value)}>{monthOptions?.map((month) => <option key={month} value={month}>{month.slice(0, 4)}年{Number(month.slice(5, 7))}月</option>)}</select>}
+        </div>
         <strong>{money(summary.totalCents / 100)}</strong>
         <small>共 {summary.count} 張</small>
       </div>
       {supervisor && (
         <div className="workorder-summary-depts">
-          <div><span>工程部</span><strong>{money(summary.engineeringCents / 100)}</strong><small>{summary.engineeringCount} 張</small></div>
-          <div><span>團購部</span><strong>{money(summary.groupBuyCents / 100)}</strong><small>{summary.groupBuyCount} 張</small></div>
+          <div><span>工程部（{summary.engineeringCount}張）</span><strong>{money(summary.engineeringCents / 100)}</strong></div>
+          <div><span>團購部（{summary.groupBuyCount}張）</span><strong>{money(summary.groupBuyCents / 100)}</strong></div>
         </div>
       )}
     </div>
@@ -149,7 +169,7 @@ export function LiveWorkOrders({ mode }: { mode: "handoff" | "orders" }) {
   const [csOwnerId, setCsOwnerId] = useState("");
   const [saving, setSaving] = useState(false);
   const [search, setSearch] = useState("");
-  const [monthFilter, setMonthFilter] = useState("all");
+  const [monthFilter, setMonthFilter] = useState(currentHktMonth);
   const [salesFilter, setSalesFilter] = useState("all");
   const [csFilter, setCsFilter] = useState("all");
   const [sortOrder, setSortOrder] = useState<"newest" | "oldest">("newest");
@@ -228,7 +248,7 @@ export function LiveWorkOrders({ mode }: { mode: "handoff" | "orders" }) {
   }
 
   if ((mode as string) === "orders") {
-    const orderMonths = Array.from(new Set(rows.map((row) => row.releasedAt?.slice(0, 7)).filter((value): value is string => Boolean(value)))).sort().reverse();
+    const orderMonths = Array.from(new Set([currentHktMonth(), ...rows.map((row) => row.releasedAt?.slice(0, 7)).filter((value): value is string => Boolean(value))])).sort().reverse();
     const filteredOrders = rows
       .filter((row) => monthFilter === "all" || row.releasedAt?.startsWith(monthFilter))
       .filter((row) => csFilter === "all" || (csFilter === "unassigned" ? !row.csOwnerId : row.csOwnerName === csFilter))
@@ -241,7 +261,7 @@ export function LiveWorkOrders({ mode }: { mode: "handoff" | "orders" }) {
     return (
       <>
         <PageHead title="工程管理" />
-        {summary && <WorkOrderSummaryStrip summary={summary} supervisor={isSupervisorView} />}
+        {summary && <WorkOrderSummaryStrip summary={summary} supervisor={isSupervisorView} monthFilter={monthFilter} />}
         <div className="orders-filter-bar">
           <h2>工程單</h2>
           <div className="orders-filter-controls">
@@ -260,7 +280,7 @@ export function LiveWorkOrders({ mode }: { mode: "handoff" | "orders" }) {
     );
   }
 
-  const months = Array.from(new Set(rows.map((row) => row.releasedAt?.slice(0, 7)).filter((value): value is string => Boolean(value)))).sort().reverse();
+  const months = Array.from(new Set([currentHktMonth(), ...rows.map((row) => row.releasedAt?.slice(0, 7)).filter((value): value is string => Boolean(value))])).sort().reverse();
   const salesNames = Array.from(new Set(rows.map((row) => row.salesName).filter((value): value is string => Boolean(value)))).sort();
   const csNames = Array.from(new Set(rows.map((row) => row.csOwnerName).filter((value): value is string => Boolean(value)))).sort();
   const shown = rows
@@ -277,12 +297,11 @@ export function LiveWorkOrders({ mode }: { mode: "handoff" | "orders" }) {
   return (
     <>
       <PageHead title={mode === "handoff" ? "工程單" : "工程管理"} />
-      {summary && <WorkOrderSummaryStrip summary={summary} supervisor={isSupervisorView} />}
+      {summary && <WorkOrderSummaryStrip summary={summary} supervisor={isSupervisorView} monthFilter={monthFilter} monthOptions={months} onMonthChange={setMonthFilter} />}
       <div className="list-panel">
         <div className="submission-toolbar">
           <Search value={search} onChange={setSearch} placeholder="搜尋工程單、客戶、電話、Sales或Invoice" />
           <div className="submission-filters">
-            <select aria-label="工程月份" value={monthFilter} onChange={(e) => setMonthFilter(e.target.value)}><option value="all">全部月份</option>{months.map((month) => <option key={month} value={month}>{month}</option>)}</select>
             <select aria-label="Sales" value={salesFilter} onChange={(e) => setSalesFilter(e.target.value)}><option value="all">全部 Sales</option>{salesNames.map((name) => <option key={name} value={name}>{name}</option>)}</select>
             <select aria-label="跟進同事" value={csFilter} onChange={(e) => setCsFilter(e.target.value)}><option value="all">全部跟進同事</option><option value="unassigned">未安排</option>{csNames.map((name) => <option key={name} value={name}>{name}</option>)}</select>
             <select aria-label="工程類別" value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)}><option value="all">全部類別</option><option value="self-pay">自費</option><option value="group-buy">團購</option><option value="grant-80k">8萬資助</option></select>
