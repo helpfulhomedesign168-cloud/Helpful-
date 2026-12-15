@@ -31,7 +31,6 @@ import { requireCapability } from "../guards";
 import { hasCapability } from "../permissions";
 import { netCollectedCents, outstandingForStatus, refundStatus } from "../accounting";
 import { allocateInvoiceNumber, invoiceNumberPrefix, InvoiceNumberingError, reserveInvoiceNumber } from "../invoiceNumber";
-import { workOrderReleaseCents, workOrderReleaseRate } from "../releaseThreshold";
 import { ensureMunicipalOrder } from "../municipalOrder";
 import type { Role } from "../roles";
 import { deletePaymentProof, signedPaymentProof } from "../storage";
@@ -483,8 +482,21 @@ async function invoiceDetail(id: string) {
     .from(cancellationCases)
     .where(and(eq(cancellationCases.invoiceId, id), eq(cancellationCases.status, "completed")));
   const refundedCents = Number(refunded?.total ?? 0);
+  const [workOrder] = await db
+    .select({
+      id: workOrders.id,
+      number: workOrders.number,
+      status: workOrders.status,
+      csOwnerId: workOrders.csOwnerId,
+      csOwnerRole: users.role,
+    })
+    .from(workOrders)
+    .leftJoin(users, eq(users.id, workOrders.csOwnerId))
+    .where(eq(workOrders.invoiceId, id))
+    .limit(1);
   return {
     ...rows[0],
+    workOrder: workOrder ?? null,
     handwrittenProofUrl,
     refundedCents,
     netPaidCents: netCollectedCents(validPaidCents, refundedCents),
@@ -517,8 +529,6 @@ async function invoiceDetail(id: string) {
       validPaidCents,
       pendingPaidCents,
       percentPaid: rows[0].totalCents > 0 ? Number(((validPaidCents / rows[0].totalCents) * 100).toFixed(2)) : 0,
-      csReleaseDueCents: workOrderReleaseCents(rows[0].categories, rows[0].totalCents),
-      csReleasePercent: workOrderReleaseRate(rows[0].categories) * 100,
       completed: validPaidCents >= rows[0].totalCents,
       installments,
     },
@@ -998,7 +1008,7 @@ invoicesRoute.post(
           ? "completed"
           : paidCents >= totalCents
             ? "paid"
-            : existingOrder && paidCents >= workOrderReleaseCents(input.categories, totalCents)
+            : existingOrder
               ? "released"
               : paidCents > 0
                 ? "partially_paid"

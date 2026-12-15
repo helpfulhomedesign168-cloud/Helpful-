@@ -37,7 +37,7 @@ function hktDateInput(value: string) {
 }
 
 const STATUS_LABELS: Record<string, string> = {
-  issued: "待收足訂金",
+  issued: "已開單",
   partially_paid: "收款中",
   paid: "已收足",
   released: "已發工程部",
@@ -142,7 +142,7 @@ export function LiveInvoices() {
           <div className="submission-filters">
             <select aria-label="Invoice狀態" value={status} onChange={(e) => setStatus(e.target.value)}>
               <option value="all">全部狀態</option>
-              <option value="issued">待收足訂金</option>
+              <option value="issued">已開單</option>
               <option value="partially_paid">收款中</option>
               <option value="paid">已收足</option>
               <option value="released">已發工程部</option>
@@ -302,6 +302,7 @@ export function LiveInvoiceDetail() {
   const canViewPayments = !["admin_staff", "cs", "group_buy_cs", "cs_supervisor"].includes(user?.role ?? "");
   const canIssueReceipt = ["invoice_clerk", "admin"].includes(user?.role ?? "");
   const canEditPayment = ["invoice_clerk", "admin"].includes(user?.role ?? "");
+  const canRelease = ["invoice_clerk", "admin", "admin_staff"].includes(user?.role ?? "");
   useEffect(() => {
     let cancelled = false;
     Promise.all([
@@ -537,6 +538,7 @@ export function LiveInvoiceDetail() {
               退款
             </Button>
           )}
+          {canRelease && !invoice.workOrder && !["voided", "refunded", "partially_refunded", "completed"].includes(invoice.status) && <Button variant="primary" onClick={() => nav(`/invoices/${id}/step4`)}>出工程單</Button>}
           <Badge strong={invoice.status === "completed"}>{statusLabel(invoice.status)}</Badge>
         </div>
       </div>
@@ -547,7 +549,8 @@ export function LiveInvoiceDetail() {
           {canViewPayments && <div className="invoice-balance-card"><span>尚欠餘額</span><strong className={(invoice.outstandingCents ?? Math.max(0, invoice.totalCents - invoice.validPaidCents)) > 0 ? "balance-outstanding" : "balance-settled"}>{money((invoice.outstandingCents ?? Math.max(0, invoice.totalCents - invoice.validPaidCents)) / 100)}</strong>{(invoice.outstandingCents ?? Math.max(0, invoice.totalCents - invoice.validPaidCents)) > 0 ? <small>未收足</small> : <small>{invoice.refundedCents ? "已退款／已收清" : "已收清"}</small>}</div>}
           <div><span>客戶</span><strong>{invoice.customer.name}</strong><small>{invoice.customer.phone}</small></div>
         </div>
-        {invoice.paymentStatus && !invoice.paymentStatus.completed && <p className="release-gate-note">尚未收足：累計有效收款需達 {money(invoice.paymentStatus.csReleaseDueCents / 100)}（成交額{invoice.paymentStatus.csReleasePercent}%）。核對付款後會自動建立工程單及通知CS。</p>}
+        {invoice.workOrder && <p className="release-gate-note">已出工程單：{invoice.workOrder.number}（{invoice.workOrder.status === "assigned" ? "已安排" : invoice.workOrder.status === "unassigned" ? "待分配" : invoice.workOrder.status}）</p>}
+        {!invoice.workOrder && !["voided", "refunded", "partially_refunded", "completed"].includes(invoice.status) && <p className="release-gate-note">尚未出工程單：可由公司命脈決定即時出工程單，毋須等收款達指定金額。</p>}
         <div className="form-grid two">
           <div><span className="muted">發票日期</span><p>{invoice.createdAt.slice(0, 10)}</p></div>
           <div><span className="muted">Sales</span><p>{invoice.salesName || "—"}{invoice.team ? ` · Team ${invoice.team}` : ""}{invoice.isAdditional ? " · 後加單" : ""}</p></div>

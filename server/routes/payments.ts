@@ -9,21 +9,15 @@ import {
   invoicePaymentPlan,
   invoiceVersions,
   invoices,
-  municipalOrders,
-  notifications,
   numberSequences,
   payments,
   receipts,
-  users,
   workOrders,
 } from "../db/schema";
 import type { AppEnv } from "../auth";
 import { requireAuth } from "../auth";
 import { requireCapability } from "../guards";
 import { signedPaymentProof } from "../storage";
-import { workOrderReleaseCents, workOrderReleaseRate } from "../releaseThreshold";
-import { workOrderNumberFromInvoice } from "../workOrderNumber";
-import { ensureMunicipalOrder } from "../municipalOrder";
 
 const paymentSchema = z.object({
   installment: z.number().int().min(1).max(20),
@@ -88,17 +82,15 @@ async function applyValidPayment(
     .from(payments)
     .where(eq(payments.invoiceId, invoiceId));
   const validPaidCents = Number(totals?.valid ?? 0);
-  const releaseRate = workOrderReleaseRate(invoice.categories);
-  const threshold = workOrderReleaseCents(invoice.categories, invoice.totalCents);
-  let status = invoice.status;
-  let order = (
-    await tx
-      .select()
-      .from(workOrders)
-      .where(eq(workOrders.invoiceId, invoiceId))
-      .limit(1)
-  )[0];
+  const [order] = await tx
+    .select()
+    .from(workOrders)
+    .where(eq(workOrders.invoiceId, invoiceId))
+    .limit(1);
 
+  // Payments only update collection status. Work-order release is an explicit
+  // company decision (Step 4 / invoice release action), never a deposit gate.
+  let status = invoice.status;
   if (order?.status === "completed") {
     status = "completed";
   } else if (validPaidCents >= invoice.totalCents) {
@@ -109,71 +101,6 @@ async function applyValidPayment(
     status = "partially_paid";
   } else {
     status = "issued";
-  }
-  if (!order && validPaidCents >= threshold) {
-    const [version] = await tx
-      .select()
-      .from(invoiceVersions)
-      .where(
-        and(
-          eq(invoiceVersions.invoiceId, invoiceId),
-          eq(invoiceVersions.versionNo, invoice.currentVersion),
-        ),
-      )
-      .limit(1);
-    if (!version) throw new Error("INVOICE_VERSION_NOT_FOUND");
-    const now = new Date();
-    const workOrderNumber = workOrderNumberFromInvoice(invoice.number) ?? `D${String(now.getFullYear()).slice(2)}${String(await allocateNumber(tx, "work_order", String(now.getFullYear()).slice(2), 5))}`;
-    // Only a pure group-buy invoice goes straight to the single group-buy CS.
-    const pureGroupBuy = invoice.categories.length === 1 && invoice.categories[0] === "group-buy";
-    const [groupBuyCs] = pureGroupBuy
-      ? await tx
-          .select({ id: users.id })
-          .from(users)
-          .where(and(eq(users.role, "group_buy_cs"), eq(users.active, true)))
-          .limit(1)
-      : [];
-    const [createdOrder] = await tx
-      .insert(workOrders)
-      .values({
-        number: workOrderNumber,
-        invoiceId,
-        versionId: version.id,
-        status: groupBuyCs ? "assigned" : "unassigned",
-        csOwnerId: groupBuyCs?.id ?? null,
-        releasedAt: now,
-      })
-      .returning();
-    order = createdOrder;
-    status = validPaidCents >= invoice.totalCents ? "paid" : "released";
-
-    await ensureMunicipalOrder(tx, invoice, createdOrder.id);
-    const supervisors = await tx
-      .select({ id: users.id })
-      .from(users)
-      .where(and(eq(users.role, "cs_supervisor"), eq(users.active, true)));
-    if (supervisors.length) {
-      await tx.insert(notifications).values(
-        supervisors.map((supervisor: { id: string }) => ({
-          userId: supervisor.id,
-          title: groupBuyCs ? "新團購工程單已安排" : "新工程單待分配",
-          body: groupBuyCs
-            ? `發票 ${invoice.number} 已收足 ${(releaseRate * 100).toFixed(0)}%，工程單 ${createdOrder.number} 已安排給團購CS。`
-            : `發票 ${invoice.number} 已收足 ${(releaseRate * 100).toFixed(0)}%，工程單 ${createdOrder.number} 待安排。`,
-          entityType: "work_order",
-          entityId: createdOrder.id,
-        })),
-      );
-    }
-    if (groupBuyCs) {
-      await tx.insert(notifications).values({
-        userId: groupBuyCs.id,
-        title: "新團購工程單",
-        body: `發票 ${invoice.number} 已收足 ${(releaseRate * 100).toFixed(0)}%，工程單 ${createdOrder.number} 已安排給你。`,
-        entityType: "work_order",
-        entityId: createdOrder.id,
-      });
-    }
   }
 
   await tx
@@ -193,7 +120,7 @@ async function applyValidPayment(
     },
     requestId,
   });
-  return { invoice: { ...invoice, validPaidCents, status }, order };
+  return { invoice: { ...invoice, validPaidCents, status }, order: order ?? null };
 }
 
 async function invoiceOr404(invoiceId: string) {

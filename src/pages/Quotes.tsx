@@ -1519,7 +1519,7 @@ export function QuoteEditor() {
       });
       if (draftId) await apiRequest(`/invoice-drafts/${draftId}`, accessToken, { method: "DELETE" }).catch(() => {});
       run(() => created, `發票${created.number}已建立`);
-      nav("/invoices");
+      nav(`/invoices/${created.id}/step4`);
     } catch (error) {
       run(() => {
         throw error;

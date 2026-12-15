@@ -234,7 +234,7 @@ function signedMoney(cents: number) {
 }
 
 const STATUS_LABELS: Record<string, string> = {
-  issued: "待收訂金", partially_paid: "收款中", paid: "已收足", released: "已發工程",
+  issued: "已開單", partially_paid: "收款中", paid: "已收足", released: "已發工程",
   completed: "已完成工程", voided: "已退訂", refunded: "已退款",
 };
 

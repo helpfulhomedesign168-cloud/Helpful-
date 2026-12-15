@@ -13840,3 +13840,12 @@ textarea::placeholder {
 .sales-breakdown-table th, .sales-breakdown-table td { white-space: normal; word-break: break-word; padding-left: 8px; padding-right: 8px; }
 
 .excel-invoice-no .excel-invoice-handwritten { color: #6b7280; border-top: 0; padding-top: 0; font-size: 11pt; }
+
+.step4-page { max-width: 980px; margin: 0 auto; }
+.step4-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+.step4-summary span { display: block; color: #6b7280; font-size: 13px; margin-bottom: 6px; }
+.step4-summary strong { display: block; font-size: 18px; }
+.step4-radio-row { display: flex; gap: 24px; padding: 8px 0; }
+.step4-radio-row label, .step4-page .checkbox-label { display: inline-flex; align-items: center; gap: 8px; }
+.step4-actions { display: flex; justify-content: flex-end; gap: 12px; margin-top: 20px; }
+@media (max-width: 700px) { .step4-summary { grid-template-columns: 1fr 1fr; } }

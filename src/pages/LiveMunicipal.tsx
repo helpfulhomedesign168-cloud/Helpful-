@@ -98,7 +98,7 @@ export function LiveMunicipalOrders() {
         {loading ? <p className="muted">正在讀取市建單…</p> : error ? (
           <Empty title="未能讀取市建單" description={error} />
         ) : rows.length === 0 ? (
-          <Empty title="暫無市建單" description="8萬資助 Invoice 收足 50% 後會自動建立市建單。" />
+          <Empty title="暫無市建單" description="8萬資助 Invoice 會建立市建單。" />
         ) : (
           <div className="table-scroll">
             <table className="invoice-list-table live-work-table">

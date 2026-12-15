@@ -776,7 +776,7 @@ function DemoInvoices() {
     const order = orderByInvoice.get(invoice.id);
     if (order?.status === "completed") return "已完成工程";
     if (order?.csReleasedAt) return "已發工程部";
-    return "待收足訂金";
+    return "已開單";
   };
   const quoteOf = (invoice: Invoice) =>
     engine.getQuote(actor, invoice.quoteId);
@@ -844,7 +844,7 @@ function DemoInvoices() {
               onChange={(event) => setStatusFilter(event.target.value)}
             >
               <option value="all">全部狀態</option>
-              <option value="pending">待收足訂金</option>
+              <option value="pending">已開單</option>
               <option value="released">已發工程部</option>
               <option value="completed">已完成工程</option>
               <option value="voided">已退訂</option>
@@ -1165,15 +1165,12 @@ function DemoInvoiceDetail() {
           <strong>
             {status.releasedToCS
               ? `已發工程單 ${order?.number ?? ""}`
-              : `累計達 ${money(status.csReleaseDue)} 後發工程部`}
+              : "尚未出工程單"}
           </strong>
         </div>
       </div>
       {!status.releasedToCS && (
-        <p className="release-gate-note">
-          尚未發CS：累計有效收款需達 {money(status.csReleaseDue)}（自費30%、8萬資助／團購50%）。
-          核對付款後會自動建立工程單及通知CS，毋須另按。
-        </p>
+        <p className="release-gate-note">尚未出工程單：由公司命脈在 Invoice Step 4／Invoice 頁決定出工程單。</p>
       )}
       <Section
         title="收款狀況及收據"
@@ -1643,7 +1640,7 @@ function DemoHandoff() {
         {shown.length === 0 ? (
           <Empty
             title="暫無接單資料"
-            description="開單後累計有效收款達指定訂金門檻（自費30%、其他50%），工程單才會自動發到這裏。"
+            description="公司命脈出工程單後，工程單會發到這裏。"
           />
         ) : (
           <div className="table-scroll">

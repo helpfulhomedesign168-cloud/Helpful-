@@ -143,12 +143,11 @@ export type InvoiceDetailData = InvoiceSummary & {
     commissionExcludedForSales?: boolean;
   }[];
   version: { id: string; versionNo: number; reason: string | null; createdAt: string };
+  workOrder?: { id: string; number: string; status: string; csOwnerId?: string | null; csOwnerRole?: string | null } | null;
   paymentStatus?: {
     validPaidCents: number;
     pendingPaidCents: number;
     percentPaid: number;
-    csReleaseDueCents: number;
-    csReleasePercent: number;
     completed: boolean;
     installments: Array<{
       installment: number;
