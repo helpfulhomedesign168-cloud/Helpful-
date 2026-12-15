@@ -38591,6 +38591,61 @@ workOrdersRoute.get(
   }
 );
 workOrdersRoute.get(
+  "/summary",
+  requireAuth,
+  requireCapability("workorder.read"),
+  async (c2) => {
+    const user = c2.get("user");
+    const month = c2.req.query("month")?.trim();
+    const category = c2.req.query("category")?.trim();
+    const salesName = c2.req.query("salesName")?.trim();
+    const cs2 = c2.req.query("cs")?.trim();
+    const q = c2.req.query("q")?.trim();
+    const conditions = [];
+    if (user.role === "cs" || user.role === "group_buy_cs") {
+      conditions.push(eq(workOrders.csOwnerId, user.id));
+    }
+    if (month) conditions.push(sql`to_char(${workOrders.releasedAt}, 'YYYY-MM') = ${month}`);
+    if (category) conditions.push(sql`${invoices.categories} @> ${JSON.stringify([category])}::jsonb`);
+    if (salesName) conditions.push(eq(invoices.salesName, salesName));
+    if (cs2 === "unassigned") conditions.push(isNull(workOrders.csOwnerId));
+    else if (cs2) conditions.push(eq(users.name, cs2));
+    if (q) {
+      conditions.push(or(
+        ilike(workOrders.number, `%${q}%`),
+        ilike(invoices.number, `%${q}%`),
+        ilike(customers.name, `%${q}%`),
+        ilike(customers.phone, `%${q}%`)
+      ));
+    }
+    const grouped = await getDb().select({
+      role: users.role,
+      cents: sql`coalesce(sum(${invoices.totalCents}), 0)::bigint`,
+      count: sql`count(*)::int`
+    }).from(workOrders).innerJoin(invoices, eq(workOrders.invoiceId, invoices.id)).innerJoin(customers, eq(invoices.customerId, customers.id)).leftJoin(users, eq(workOrders.csOwnerId, users.id)).where(conditions.length ? and(...conditions) : void 0).groupBy(users.role);
+    let totalCents = 0;
+    let count = 0;
+    let engineeringCents = 0;
+    let engineeringCount = 0;
+    let groupBuyCents = 0;
+    let groupBuyCount = 0;
+    for (const row of grouped) {
+      const cents = Number(row.cents ?? 0);
+      const rowCount = Number(row.count ?? 0);
+      totalCents += cents;
+      count += rowCount;
+      if (row.role === "group_buy_cs") {
+        groupBuyCents += cents;
+        groupBuyCount += rowCount;
+      } else {
+        engineeringCents += cents;
+        engineeringCount += rowCount;
+      }
+    }
+    return c2.json({ totalCents, count, engineeringCents, engineeringCount, groupBuyCents, groupBuyCount });
+  }
+);
+workOrdersRoute.get(
   "/:id",
   requireAuth,
   requireCapability("workorder.read"),

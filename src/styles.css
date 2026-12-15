@@ -13877,3 +13877,15 @@ textarea::placeholder {
 
 .line-package-items { display: flex; flex-direction: column; gap: 1px; margin: 4px 0 6px; color: #111827; font-size: 19px; line-height: 1.45; }
 .line-package-items > div { white-space: pre-wrap; }
+
+.workorder-summary-strip { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 18px 28px; margin-bottom: 20px; padding: 20px 24px; border: 1px solid var(--line); border-radius: 16px; background: #fff; }
+.workorder-summary-main { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 14px; }
+.workorder-summary-main > span { flex-basis: 100%; color: #6b7280; font-size: 13px; }
+.workorder-summary-main strong { color: #1f2937; font-size: 28px; line-height: 1.1; }
+.workorder-summary-main small { color: #7b8492; font-size: 13px; }
+.workorder-summary-depts { display: flex; gap: 28px; }
+.workorder-summary-depts div { display: flex; flex-direction: column; gap: 2px; min-width: 150px; padding-left: 18px; border-left: 1px solid #e3e8f0; }
+.workorder-summary-depts span { color: #6b7280; font-size: 12px; }
+.workorder-summary-depts strong { color: #374151; font-size: 17px; }
+.workorder-summary-depts small { color: #7b8492; font-size: 12px; }
+@media (max-width: 700px) { .workorder-summary-depts { gap: 16px; } .workorder-summary-depts div { min-width: 0; padding-left: 10px; } }

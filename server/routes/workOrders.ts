@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { and, desc, eq, ilike, or, sql } from "drizzle-orm";
+import { and, desc, eq, ilike, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "../db/client";
 import {
@@ -224,6 +224,69 @@ workOrdersRoute.get(
       return c.json(withPercent.map((row) => ({ ...row, validPaidCents: 0 })));
     }
     return c.json(withPercent);
+  },
+);
+
+workOrdersRoute.get(
+  "/summary",
+  requireAuth,
+  requireCapability("workorder.read"),
+  async (c) => {
+    const user = c.get("user");
+    const month = c.req.query("month")?.trim();
+    const category = c.req.query("category")?.trim();
+    const salesName = c.req.query("salesName")?.trim();
+    const cs = c.req.query("cs")?.trim();
+    const q = c.req.query("q")?.trim();
+    const conditions = [];
+    if (user.role === "cs" || user.role === "group_buy_cs") {
+      conditions.push(eq(workOrders.csOwnerId, user.id));
+    }
+    if (month) conditions.push(sql`to_char(${workOrders.releasedAt}, 'YYYY-MM') = ${month}`);
+    if (category) conditions.push(sql`${invoices.categories} @> ${JSON.stringify([category])}::jsonb`);
+    if (salesName) conditions.push(eq(invoices.salesName, salesName));
+    if (cs === "unassigned") conditions.push(isNull(workOrders.csOwnerId));
+    else if (cs) conditions.push(eq(users.name, cs));
+    if (q) {
+      conditions.push(or(
+        ilike(workOrders.number, `%${q}%`),
+        ilike(invoices.number, `%${q}%`),
+        ilike(customers.name, `%${q}%`),
+        ilike(customers.phone, `%${q}%`),
+      ));
+    }
+    const grouped = await getDb()
+      .select({
+        role: users.role,
+        cents: sql<number>`coalesce(sum(${invoices.totalCents}), 0)::bigint`,
+        count: sql<number>`count(*)::int`,
+      })
+      .from(workOrders)
+      .innerJoin(invoices, eq(workOrders.invoiceId, invoices.id))
+      .innerJoin(customers, eq(invoices.customerId, customers.id))
+      .leftJoin(users, eq(workOrders.csOwnerId, users.id))
+      .where(conditions.length ? and(...conditions) : undefined)
+      .groupBy(users.role);
+    let totalCents = 0;
+    let count = 0;
+    let engineeringCents = 0;
+    let engineeringCount = 0;
+    let groupBuyCents = 0;
+    let groupBuyCount = 0;
+    for (const row of grouped) {
+      const cents = Number(row.cents ?? 0);
+      const rowCount = Number(row.count ?? 0);
+      totalCents += cents;
+      count += rowCount;
+      if (row.role === "group_buy_cs") {
+        groupBuyCents += cents;
+        groupBuyCount += rowCount;
+      } else {
+        engineeringCents += cents;
+        engineeringCount += rowCount;
+      }
+    }
+    return c.json({ totalCents, count, engineeringCents, engineeringCount, groupBuyCents, groupBuyCount });
   },
 );
 
