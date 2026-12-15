@@ -13865,7 +13865,7 @@ textarea::placeholder {
 .municipal-timeline-subrow td { padding-top: 6px; padding-bottom: 10px; background: #f8fafc; }
 .municipal-inline-timeline { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-size: 12px; }
 .municipal-inline-label { color: #7b8492; white-space: nowrap; }
-.municipal-inline-track { width: min(42vw, 360px); height: 10px; overflow: hidden; border-radius: 999px; background: #e8edf4; }
+.municipal-inline-track { width: min(42vw, 360px); height: 10px; overflow: hidden; border-radius: 999px; background: #fff3c4; }
 .municipal-timeline-fill { height: 100%; border-radius: inherit; background: #4c7ca8; }
 .municipal-timeline-fill.overdue { background: #d97706; }
 .municipal-inline-status { color: #46566a; white-space: nowrap; }
