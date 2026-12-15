@@ -96,10 +96,6 @@ export function LiveMunicipalOrders() {
   }
 
   const pager = usePagination(rows, "", 10);
-  const sentRows = rows
-    .filter((row) => Boolean(row.sentDate))
-    .sort((a, b) => (a.sentDate ?? "").localeCompare(b.sentDate ?? ""));
-  const timelinePager = usePagination(sentRows, "", 10);
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Hong_Kong", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
   const utcDay = (date: string) => { const [y, m, d] = date.split("-").map(Number); return Date.UTC(y, m - 1, d); };
   const addDays = (date: string, days: number) => { const value = new Date(utcDay(date) + days * 86400000); return `${value.getUTCFullYear()}-${String(value.getUTCMonth() + 1).padStart(2, "0")}-${String(value.getUTCDate()).padStart(2, "0")}`; };
@@ -119,36 +115,60 @@ export function LiveMunicipalOrders() {
               <table className="invoice-list-table live-work-table">
                 <thead><tr><th>市建單</th><th>正單</th><th>Invoice</th><th>客戶</th><th>申請編號</th><th>批核金額</th><th>寄出</th><th /></tr></thead>
                 <tbody>
-                  {pager.items.map((row) => (
-                    <tr key={row.id} className="invoice-clickable-row" onClick={() => nav(`/municipal-orders/${row.id}`)}>
-                      <td><strong>{row.number}</strong></td>
-                      <td>{row.principalOrderNumber || "未出工程單"}</td>
-                      <td>{row.invoiceNumber}</td>
-                      <td><strong>{row.customerName}</strong><small>{row.customerAddress || row.customerDistrict || "—"}</small></td>
-                      <td>{row.grantApplicationNumber || "待批核"}</td>
-                      <td>{row.grantApprovedAmountCents ? money(row.grantApprovedAmountCents / 100) : "—"}</td>
-                      <td onClick={(event) => event.stopPropagation()}>
-                        <div className="municipal-sent-control">
-                          <input
-                            type="date"
-                            aria-label={`寄出日期 ${row.number}`}
-                            value={sentDrafts[row.id] ?? row.sentDate ?? ""}
-                            disabled={sentSavingId === row.id}
-                            onChange={(event) => setSentDrafts((current) => ({ ...current, [row.id]: event.target.value }))}
-                          />
-                          <Button
-                            type="button"
-                            disabled={sentSavingId === row.id || !(sentDrafts[row.id] ?? row.sentDate ?? "")}
-                            onClick={() => void confirmSent(row)}
-                          >
-                            {sentSavingId === row.id ? "儲存中…" : "確認"}
-                          </Button>
-                          <small className={row.sentDate ? "municipal-sent-state sent" : "municipal-sent-state"}>{row.sentDate ? `已寄出 ${row.sentDate}` : "未寄出"}</small>
-                        </div>
-                      </td>
-                      <td><Button variant="ghost" onClick={(event) => { event.stopPropagation(); nav(`/municipal-orders/${row.id}`); }}>查看</Button></td>
-                    </tr>
-                  ))}
+                  {pager.items.map((row) => {
+                    const elapsed = row.sentDate ? Math.floor((utcDay(today) - utcDay(row.sentDate)) / 86400000) : null;
+                    const clamped = elapsed === null ? 0 : Math.max(0, Math.min(45, elapsed));
+                    const remaining = elapsed === null ? null : 45 - elapsed;
+                    const due = row.sentDate ? addDays(row.sentDate, 45) : null;
+                    const missing = !row.grantApplicationNumber || !row.grantApprovedAmountCents;
+                    return (
+                      <React.Fragment key={row.id}>
+                        <tr className="invoice-clickable-row" onClick={() => nav(`/municipal-orders/${row.id}`)}>
+                          <td><strong>{row.number}</strong></td>
+                          <td>{row.principalOrderNumber || "未出工程單"}</td>
+                          <td>{row.invoiceNumber}</td>
+                          <td><strong>{row.customerName}</strong><small>{row.customerAddress || row.customerDistrict || "—"}</small></td>
+                          <td>{row.grantApplicationNumber || "待批核"}</td>
+                          <td>{row.grantApprovedAmountCents ? money(row.grantApprovedAmountCents / 100) : "—"}</td>
+                          <td onClick={(event) => event.stopPropagation()}>
+                            <div className="municipal-sent-control">
+                              <input
+                                type="date"
+                                aria-label={`寄出日期 ${row.number}`}
+                                value={sentDrafts[row.id] ?? row.sentDate ?? ""}
+                                disabled={sentSavingId === row.id}
+                                onChange={(event) => setSentDrafts((current) => ({ ...current, [row.id]: event.target.value }))}
+                              />
+                              <Button
+                                type="button"
+                                disabled={sentSavingId === row.id || !(sentDrafts[row.id] ?? row.sentDate ?? "")}
+                                onClick={() => void confirmSent(row)}
+                              >
+                                {sentSavingId === row.id ? "儲存中…" : "確認"}
+                              </Button>
+                              <small className={row.sentDate ? "municipal-sent-state sent" : "municipal-sent-state"}>{row.sentDate ? `已寄出 ${row.sentDate}` : "未寄出"}</small>
+                            </div>
+                          </td>
+                          <td><Button variant="ghost" onClick={(event) => { event.stopPropagation(); nav(`/municipal-orders/${row.id}`); }}>查看</Button></td>
+                        </tr>
+                        {row.sentDate && (
+                          <tr className="municipal-timeline-subrow">
+                            <td colSpan={8}>
+                              <div className="municipal-inline-timeline">
+                                <span className="municipal-inline-label">45 日進度</span>
+                                <div className="municipal-inline-track" role="progressbar" aria-valuemin={0} aria-valuemax={45} aria-valuenow={clamped}>
+                                  <div className={remaining !== null && remaining < 0 ? "municipal-timeline-fill overdue" : "municipal-timeline-fill"} style={{ width: `${(clamped / 45) * 100}%` }} />
+                                </div>
+                                <span className={remaining !== null && remaining < 0 ? "timeline-overdue" : "municipal-inline-status"}>{remaining === null ? "" : remaining < 0 ? `已逾期 ${Math.abs(remaining)} 日` : remaining === 0 ? "今日到期" : `剩餘 ${remaining} 日`}</span>
+                                <span className="municipal-inline-due">到期 {due}</span>
+                                {elapsed !== null && elapsed >= 45 && missing && <span className="municipal-deadline-inline">請填妥申請編號和批核金額</span>}
+                              </div>
+                            </td>
+                          </tr>
+                        )}
+                      </React.Fragment>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -156,45 +176,7 @@ export function LiveMunicipalOrders() {
           </>
         )}
       </div>
-      {!loading && rows.length > 0 && (
-        <div className="list-panel municipal-timeline-panel">
-          <h2 className="section-title">寄出後 45 日時間表</h2>
-          {sentRows.length === 0 ? <p className="muted">尚未有已寄出的市建單。</p> : (
-            <>
-              <div className="table-scroll">
-                <table className="invoice-list-table live-work-table municipal-timeline-table">
-                  <thead><tr><th>市建單</th><th>客戶</th><th>寄出</th><th>到期</th><th>狀態</th><th>45 日進度</th></tr></thead>
-                  <tbody>
-                    {timelinePager.items.map((row) => {
-                      const elapsed = Math.floor((utcDay(today) - utcDay(row.sentDate!)) / 86400000);
-                      const clamped = Math.max(0, Math.min(45, elapsed));
-                      const remaining = 45 - elapsed;
-                      const due = addDays(row.sentDate!, 45);
-                      const missing = !row.grantApplicationNumber || !row.grantApprovedAmountCents;
-                      return (
-                        <tr key={row.id}>
-                          <td><strong>{row.number}</strong></td>
-                          <td>{row.customerName}</td>
-                          <td>{row.sentDate}</td>
-                          <td>{due}</td>
-                          <td className={remaining < 0 ? "timeline-overdue" : ""}>{remaining < 0 ? `已逾期 ${Math.abs(remaining)} 日` : remaining === 0 ? "今日到期" : `剩餘 ${remaining} 日`}</td>
-                          <td>
-                            <div className="municipal-compact-track" role="progressbar" aria-valuemin={0} aria-valuemax={45} aria-valuenow={clamped}>
-                              <div className={remaining < 0 ? "municipal-timeline-fill overdue" : "municipal-timeline-fill"} style={{ width: `${(clamped / 45) * 100}%` }} />
-                            </div>
-                            <small className={elapsed >= 45 && missing ? "municipal-deadline-inline" : "municipal-timeline-caption"}>{elapsed >= 45 && missing ? "已到 45 日，請填妥申請編號和批核金額。" : missing ? "申請編號／批核金額：未填妥" : "申請編號／批核金額：已填妥"}</small>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-              <Pagination page={timelinePager.page} pages={timelinePager.pages} total={timelinePager.total} onChange={timelinePager.setPage} />
-            </>
-          )}
-        </div>
-      )}
+
     </>
   );
 }
