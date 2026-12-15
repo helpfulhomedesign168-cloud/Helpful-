@@ -19,6 +19,7 @@ import { hasCapability } from "../permissions";
 
 const updateSchema = z.object({
   sent: z.boolean().optional(),
+  sentDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
   notes: z.string().trim().max(1000).nullable().optional(),
   discountCents: z.number().int().nonnegative().optional(),
   salesName: z.string().trim().max(120).nullable().optional(),
@@ -67,6 +68,7 @@ municipalRoute.get(
         number: municipalOrders.number,
         status: municipalOrders.status,
         sent: municipalOrders.sent,
+        sentDate: municipalOrders.sentDate,
         createdAt: municipalOrders.createdAt,
         invoiceId: invoices.id,
         invoiceNumber: invoices.number,
@@ -105,6 +107,8 @@ municipalRoute.get(
         id: municipalOrders.id,
         number: municipalOrders.number,
         status: municipalOrders.status,
+        sent: municipalOrders.sent,
+        sentDate: municipalOrders.sentDate,
         createdAt: municipalOrders.createdAt,
         discountCents: municipalOrders.discountCents,
         notes: municipalOrders.notes,
@@ -305,7 +309,8 @@ municipalRoute.patch(
       await tx
         .update(municipalOrders)
         .set({
-          sent: parsed.data.sent,
+          sent: parsed.data.sentDate !== undefined ? Boolean(parsed.data.sentDate) : parsed.data.sent,
+          sentDate: parsed.data.sentDate,
           notes: parsed.data.notes,
           discountCents: parsed.data.discountCents,
           salesName: parsed.data.salesName,

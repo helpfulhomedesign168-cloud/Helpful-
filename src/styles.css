@@ -13856,3 +13856,20 @@ textarea::placeholder {
 .step4-page .checkbox-label input[type="checkbox"] { width: auto; flex: 0 0 auto; }
 .step4-actions { display: flex; justify-content: flex-end; gap: 12px; margin-top: 20px; }
 @media (max-width: 700px) { .step4-summary { grid-template-columns: 1fr 1fr; } }
+
+.municipal-sent-control { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 230px; }
+.municipal-sent-control input[type="date"] { width: 150px; min-height: 38px; padding: 6px 8px; font-size: 13px; }
+.municipal-sent-control .btn { min-height: 38px; padding: 6px 12px; }
+.municipal-sent-state { display: block; flex-basis: 100%; color: #7b8492; font-size: 12px; }
+.municipal-sent-state.sent { color: #2f6b4f; }
+.municipal-timeline-panel { margin-top: 20px; }
+.municipal-timeline-list { display: grid; gap: 16px; margin-top: 14px; }
+.municipal-timeline-row { padding: 14px 16px; border: 1px solid #dbe3ee; border-radius: 10px; background: #fff; }
+.municipal-timeline-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 18px; font-size: 13px; color: #667085; }
+.municipal-timeline-head strong { color: #1f2937; font-size: 15px; }
+.timeline-overdue { color: #b42318; font-weight: 600; }
+.municipal-timeline-track { height: 12px; margin: 10px 0 7px; overflow: hidden; border-radius: 999px; background: #e8edf4; }
+.municipal-timeline-fill { height: 100%; border-radius: inherit; background: #4c7ca8; }
+.municipal-timeline-fill.overdue { background: #d97706; }
+.municipal-timeline-foot { display: flex; justify-content: space-between; gap: 12px; color: #7b8492; font-size: 12px; }
+.municipal-deadline-alert { margin: 9px 0 0; padding: 8px 10px; border-radius: 7px; background: #fff1e6; color: #a4471a; font-size: 13px; }

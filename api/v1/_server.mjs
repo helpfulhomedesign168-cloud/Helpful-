@@ -34230,6 +34230,7 @@ var municipalOrders = pgTable("municipal_orders", {
   workOrderId: uuid("work_order_id").unique().references(() => workOrders.id),
   status: text("status").default("active").notNull(),
   sent: boolean("sent").default(false).notNull(),
+  sentDate: date("sent_date"),
   discountCents: integer("discount_cents").default(0).notNull(),
   notes: text("notes"),
   salesName: text("sales_name"),
@@ -39442,6 +39443,7 @@ photosRoute.delete(
 // server/routes/municipal.ts
 var updateSchema3 = external_exports.object({
   sent: external_exports.boolean().optional(),
+  sentDate: external_exports.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
   notes: external_exports.string().trim().max(1e3).nullable().optional(),
   discountCents: external_exports.number().int().nonnegative().optional(),
   salesName: external_exports.string().trim().max(120).nullable().optional(),
@@ -39483,6 +39485,7 @@ municipalRoute.get(
       number: municipalOrders.number,
       status: municipalOrders.status,
       sent: municipalOrders.sent,
+      sentDate: municipalOrders.sentDate,
       createdAt: municipalOrders.createdAt,
       invoiceId: invoices.id,
       invoiceNumber: invoices.number,
@@ -39514,6 +39517,8 @@ municipalRoute.get(
       id: municipalOrders.id,
       number: municipalOrders.number,
       status: municipalOrders.status,
+      sent: municipalOrders.sent,
+      sentDate: municipalOrders.sentDate,
       createdAt: municipalOrders.createdAt,
       discountCents: municipalOrders.discountCents,
       notes: municipalOrders.notes,
@@ -39658,7 +39663,8 @@ municipalRoute.patch(
         );
       }
       await tx.update(municipalOrders).set({
-        sent: parsed.data.sent,
+        sent: parsed.data.sentDate !== void 0 ? Boolean(parsed.data.sentDate) : parsed.data.sent,
+        sentDate: parsed.data.sentDate,
         notes: parsed.data.notes,
         discountCents: parsed.data.discountCents,
         salesName: parsed.data.salesName,
