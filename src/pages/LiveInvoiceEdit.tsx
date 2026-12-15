@@ -37,6 +37,10 @@ type EditLine = {
   unitPrice: string;
 };
 
+function hktDateValue(value: string | Date) {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Hong_Kong", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(value));
+}
+
 function todayLocal() {
   const now = new Date();
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
@@ -71,10 +75,13 @@ export function LiveInvoiceEdit() {
     name: "",
     phone: "",
     whatsapp: "",
+    contactName: "",
+    contactPhone: "",
     address: "",
     district: "",
   });
   const [lines, setLines] = useState<EditLine[]>([]);
+  const [invoiceDate, setInvoiceDate] = useState("");
   const [reason, setReason] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -86,6 +93,7 @@ export function LiveInvoiceEdit() {
       .then((data) => {
         if (cancelled) return;
         setInvoice(data);
+        setInvoiceDate(data.invoiceDate ?? data.createdAt.slice(0, 10));
         setInvoiceDiscount(data.discountCents ? String(data.discountCents / 100) : "");
         setInvoiceNote(data.notes ?? "");
         setSalesName(data.salesName ?? "");
@@ -103,6 +111,8 @@ export function LiveInvoiceEdit() {
           name: data.customer.name,
           phone: data.customer.phone,
           whatsapp: data.customer.whatsapp ?? "",
+          contactName: data.customer.contactName ?? "",
+          contactPhone: data.customer.contactPhone ?? "",
           address: data.customer.address ?? "",
           district: data.customer.district ?? "",
         });
@@ -239,7 +249,7 @@ export function LiveInvoiceEdit() {
         {
           method: "POST",
           body: JSON.stringify({
-            date: invoice.createdAt.slice(0, 10) || todayLocal(),
+            date: invoiceDate || invoice.createdAt.slice(0, 10) || todayLocal(),
             salesName: salesName.trim() || undefined,
             supervisorName: supervisorName.trim() || undefined,
             team: team || null,
@@ -264,6 +274,8 @@ export function LiveInvoiceEdit() {
               name: customer.name,
               phone: customer.phone,
               whatsapp: customer.whatsapp || undefined,
+              contactName: customer.contactName || undefined,
+              contactPhone: customer.contactPhone || undefined,
               address: customer.address || undefined,
               district: customer.district || undefined,
             },
@@ -314,6 +326,10 @@ export function LiveInvoiceEdit() {
       </div>
       <form className="list-panel live-invoice-edit" onSubmit={save}>
         <section className="live-edit-section">
+          <div className="form-grid two">
+            <Field label="開單日期" required><input type="date" value={invoiceDate} onChange={(e) => setInvoiceDate(e.target.value)} required /></Field>
+            <Field label="打單日期"><input value={hktDateValue(invoice.createdAt)} readOnly /></Field>
+          </div>
           <div className="live-edit-section-head"><div><h2>銷售資料</h2><p>更新 Sales、主管、Team 及單種。</p></div><Badge>{isAdditional ? "後加單" : "正式單"}</Badge></div>
           <div className="form-grid three">
             <Field label="Sales">
@@ -350,7 +366,8 @@ export function LiveInvoiceEdit() {
           <div className="form-grid two">
             <Field label="客戶姓名" required><input value={customer.name} onChange={(e) => setCustomer({ ...customer, name: e.target.value })} required /></Field>
             <Field label="聯絡電話" required><input value={customer.phone} readOnly /></Field>
-            <Field label="WhatsApp"><input value={customer.whatsapp} onChange={(e) => setCustomer({ ...customer, whatsapp: e.target.value })} /></Field>
+            <Field label="聯絡人姓名"><input value={customer.contactName} onChange={(e) => setCustomer({ ...customer, contactName: e.target.value })} /></Field>
+            <Field label="聯絡人電話"><input value={customer.contactPhone} onChange={(e) => setCustomer({ ...customer, contactPhone: e.target.value })} /></Field>
             <Field label="地區"><input value={customer.district} onChange={(e) => setCustomer({ ...customer, district: e.target.value })} /></Field>
             <div className="field-span-2"><Field label="地址"><input value={customer.address} onChange={(e) => setCustomer({ ...customer, address: e.target.value })} /></Field></div>
           </div>

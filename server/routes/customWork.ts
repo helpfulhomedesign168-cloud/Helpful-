@@ -72,6 +72,7 @@ async function addAdditionalInvoice(
       number,
       customerId: source.customerId,
       status: "issued",
+      invoiceDate: hktDate(new Date()),
       currentVersion: 1,
       categories: source.categories,
       salesName: source.salesName,

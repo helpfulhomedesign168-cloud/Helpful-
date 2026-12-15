@@ -115,6 +115,7 @@ municipalRoute.get(
         invoice: {
           id: invoices.id,
           number: invoices.number,
+          invoiceDate: invoices.invoiceDate,
           categories: invoices.categories,
           totalCents: invoices.totalCents,
           validPaidCents: invoices.validPaidCents,

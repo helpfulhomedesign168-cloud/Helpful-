@@ -877,6 +877,8 @@ export function LiveWorkOrderDetail() {
             name: current.customer.name,
             phone: current.customer.phone,
             whatsapp: current.customer.whatsapp ?? undefined,
+            contactName: current.customer.contactName ?? undefined,
+            contactPhone: current.customer.contactPhone ?? undefined,
             address: current.customer.address ?? undefined,
             district: current.customer.district ?? undefined,
           },

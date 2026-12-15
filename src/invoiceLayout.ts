@@ -114,8 +114,8 @@ export function invoiceDocumentFromLive(invoice: InvoiceDetailData, payments: Ap
   const amounts = invoiceAmounts(invoice);
   return {
     number: invoice.number,
-    date: invoiceDate(invoice.createdAt),
-    isoDate: invoice.createdAt,
+    date: invoiceDate(invoice.invoiceDate ?? invoice.createdAt),
+    isoDate: invoice.invoiceDate ?? invoice.createdAt,
     customer: {
       name: invoice.customer.name,
       phone: invoice.customer.phone,

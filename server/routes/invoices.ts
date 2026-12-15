@@ -98,6 +98,8 @@ const createSchema = z.object({
     name: z.string().trim().min(1).max(120),
     phone: z.string().trim().min(5).max(30),
     whatsapp: z.string().trim().max(30).optional(),
+    contactName: z.string().trim().max(120).optional(),
+    contactPhone: z.string().trim().max(30).optional(),
     address: z.string().trim().max(300).optional(),
     district: z.string().trim().max(80).optional(),
   }),
@@ -345,6 +347,7 @@ async function invoiceDetail(id: string) {
       number: invoices.number,
       status: invoices.status,
       currentVersion: invoices.currentVersion,
+      invoiceDate: invoices.invoiceDate,
       categories: invoices.categories,
       salesName: invoices.salesName,
       supervisorName: invoices.supervisorName,
@@ -370,6 +373,8 @@ async function invoiceDetail(id: string) {
         name: customers.name,
         phone: customers.phone,
         whatsapp: customers.whatsapp,
+        contactName: customers.contactName,
+        contactPhone: customers.contactPhone,
         address: customers.address,
         district: customers.district,
       },
@@ -788,6 +793,8 @@ invoicesRoute.post(
         (input.notes === undefined || same(input.notes, current.notes)) &&
         same(input.customer.name, currentCustomer[0].name) &&
         same(input.customer.whatsapp ?? null, currentCustomer[0].whatsapp) &&
+        same(input.customer.contactName ?? null, currentCustomer[0].contactName) &&
+        same(input.customer.contactPhone ?? null, currentCustomer[0].contactPhone) &&
         same(input.customer.address ?? null, currentCustomer[0].address) &&
         same(input.customer.district ?? null, currentCustomer[0].district) &&
         same(
@@ -953,6 +960,8 @@ invoicesRoute.post(
         .set({
           name: input.customer.name,
           whatsapp: input.customer.whatsapp ?? currentCustomer[0].whatsapp,
+          contactName: input.customer.contactName ?? currentCustomer[0].contactName,
+          contactPhone: input.customer.contactPhone ?? currentCustomer[0].contactPhone,
           address: input.customer.address ?? currentCustomer[0].address,
           district: input.customer.district ?? currentCustomer[0].district,
           updatedAt: new Date(),
@@ -994,6 +1003,7 @@ invoicesRoute.post(
         .update(invoices)
         .set({
           status: recomputedStatus,
+          invoiceDate: input.date,
           categories: input.categories,
           salesName: input.salesName,
           supervisorName: input.supervisorName,
@@ -1291,6 +1301,8 @@ invoicesRoute.post(
           .set({
             name: input.customer.name,
             whatsapp: input.customer.whatsapp ?? existingCustomer[0].whatsapp,
+            contactName: input.customer.contactName ?? existingCustomer[0].contactName,
+            contactPhone: input.customer.contactPhone ?? existingCustomer[0].contactPhone,
             address: input.customer.address ?? existingCustomer[0].address,
             district: input.customer.district ?? existingCustomer[0].district,
             updatedAt: new Date(),
@@ -1356,6 +1368,7 @@ invoicesRoute.post(
           number,
           customerId,
           status: "issued",
+          invoiceDate: input.date,
           currentVersion: 1,
           categories: input.categories,
           salesName: input.salesName,

@@ -449,6 +449,13 @@
       "when": 1797242002614,
       "tag": "0063_schema_baseline",
       "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1797300953545,
+      "tag": "0064_customer_contact_invoice_date",
+      "breakpoints": true
     }
   ]
 }

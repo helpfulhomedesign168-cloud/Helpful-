@@ -112,10 +112,10 @@ function addHeader(sheet: import("exceljs").Worksheet, invoice: InvoiceDetailDat
   const number = mergeRows(sheet, 2, 8, 2, 9, options?.number ?? invoice.number);
   style(sheet, 2, 8, 9, { size: 20, bold: true, color: "FFC00000", align: "right" });
   const dateLabel = sheet.getCell(3, 8);
-  dateLabel.value = "日期 :";
+  dateLabel.value = "開單日期 :";
   style(sheet, 3, 8, 8, { size: 11, align: "right", wrap: false });
   const date = sheet.getCell(3, 9);
-  date.value = invoiceDate(invoice.createdAt);
+  date.value = invoiceDate(invoice.invoiceDate ?? invoice.createdAt);
   date.numFmt = "dd / mm / yyyy";
   style(sheet, 3, 9, 9, { size: 11, align: "center", numFmt: "dd / mm / yyyy" });
   mergeRows(sheet, 4, 2, 4, 9, `九龍荔枝角長義街 2-4 號新昌工業大廈 2 樓 202A 室\ninfo@helpfulhomedesign.com.hk   |   ${options?.contactPhone ?? "+852 6600 2878"}   |   +852 3615 0180`);

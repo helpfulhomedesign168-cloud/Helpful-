@@ -25,7 +25,7 @@ function InvoicePage({ data, lines, index, total, title, showCategories, showPay
         <>
           <header className="excel-invoice-header">
             <img className="excel-invoice-logo" src="/company-logo.png" alt="好幫手家居裝修設計有限公司" />
-            <div className="excel-invoice-no"><strong>{data.number}</strong><span>日期 : <b>{data.date}</b></span></div>
+            <div className="excel-invoice-no"><strong>{data.number}</strong><span>開單日期 : <b>{data.date}</b></span></div>
           </header>
           <div className="excel-company-line">九龍荔枝角長義街 2-4 號新昌工業大廈 2 樓 202A 室<br />info@helpfulhomedesign.com.hk　|　{contactPhone}　|　+852 3615 0180</div>
           {showCategories && <div className="excel-category-flags" aria-label="發票分類">

@@ -649,14 +649,22 @@ export function CustomerForm({
             autoComplete="name"
           />
         </Field>
-        <Field label="身份證號碼">
+        <Field label="聯絡人姓名" required>
           <input
-            value={value.idNumber}
-            onChange={(e) => set("idNumber", e.target.value)}
+            value={value.contactName ?? ""}
+            onChange={(e) => set("contactName", e.target.value)}
+            placeholder="第二位聯絡人"
           />
         </Field>
         {phoneField("phone", "聯絡電話", true)}
-        {phoneField("whatsapp", "WhatsApp電話", true)}
+        <Field label="聯絡人電話" required>
+          <input
+            type="tel"
+            value={value.contactPhone ?? ""}
+            onChange={(e) => set("contactPhone", e.target.value)}
+            placeholder="聯絡人電話"
+          />
+        </Field>
       </div>
       <div className="customer-address-grid">
         <div className="customer-pair">
@@ -854,9 +862,12 @@ export function QuoteEditor() {
     editingInvoice || orderEdit || resumeStep === "2" ? 2 : 1,
   );
   const today = new Date();
-  const todayValue = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+  const todayValue = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Hong_Kong", year: "numeric", month: "2-digit", day: "2-digit" }).format(today);
+  const hktDateValue = (value: string) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Hong_Kong", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(value));
   const [invoiceDate, setInvoiceDate] = useState(
-    existingInvoice?.createdAt.slice(0, 10) ?? todayValue,
+    (existingInvoice as { invoiceDate?: string } | undefined)?.invoiceDate ??
+      existingInvoice?.createdAt.slice(0, 10) ??
+      todayValue,
   );
   const allActors = engine.listActors();
   const salesOptions = allActors.filter((candidate) => candidate.role === "sales");
@@ -930,7 +941,7 @@ export function QuoteEditor() {
   const [styleCategory, setStyleCategory] = useState("all");
   const [styleFactoryId, setStyleFactoryId] = useState("");
   const [liveServices, setLiveServices] = useState<ServiceItem[]>([]);
-  const [liveCustomers, setLiveCustomers] = useState<Array<{ id: string; name: string; phone: string; whatsapp: string | null; address: string | null; district: string | null }>>([]);
+  const [liveCustomers, setLiveCustomers] = useState<Array<{ id: string; name: string; phone: string; whatsapp: string | null; contactName?: string | null; contactPhone?: string | null; address: string | null; district: string | null }>>([]);
   const [liveStyleSuppliers, setLiveStyleSuppliers] = useState<ProductStyleSupplier[]>([]);
   const [liveStyleSeries, setLiveStyleSeries] = useState<ProductStyleSeries[]>([]);
   useEffect(() => {
@@ -1231,7 +1242,7 @@ export function QuoteEditor() {
 
   useEffect(() => {
     if (!live || !accessToken) return;
-    apiRequest<Array<{ id: string; name: string; phone: string; whatsapp: string | null; address: string | null; district: string | null }>>("/customers", accessToken)
+    apiRequest<Array<{ id: string; name: string; phone: string; whatsapp: string | null; contactName?: string | null; contactPhone?: string | null; address: string | null; district: string | null }>>("/customers", accessToken)
       .then(setLiveCustomers)
       .catch(() => setLiveCustomers([]));
   }, [live, accessToken]);
@@ -1342,6 +1353,8 @@ export function QuoteEditor() {
             name: customer.name,
             phone: customer.phone,
             whatsapp: customer.whatsapp || undefined,
+            contactName: customer.contactName || undefined,
+            contactPhone: customer.contactPhone || undefined,
             address: customer.address || undefined,
             district: customer.district || undefined,
           });
@@ -1479,6 +1492,8 @@ export function QuoteEditor() {
             name: customer.name,
             phone: customer.phone,
             whatsapp: customer.whatsapp || undefined,
+            contactName: customer.contactName || undefined,
+            contactPhone: customer.contactPhone || undefined,
             address: customer.address || undefined,
             district: customer.district || undefined,
           },
@@ -1838,6 +1853,8 @@ export function QuoteEditor() {
         name: row.name,
         phone: row.phone,
         whatsapp: row.whatsapp ?? "",
+        contactName: row.contactName ?? "",
+        contactPhone: row.contactPhone ?? "",
         address: row.address ?? "",
         district: row.district ?? "",
       }))
@@ -1939,9 +1956,9 @@ export function QuoteEditor() {
           {(!wizard || wizardStep === 1) && directInvoice && (
             <Section number="01" title="銷售員資料">
               <div className="form-grid three">
-                <Field label="發票日期" required>
+                <Field label="開單日期" required>
                   <input
-                    aria-label="發票日期"
+                    aria-label="開單日期"
                     type="date"
                     value={invoiceDate}
                     onChange={(event) => setInvoiceDate(event.target.value)}
@@ -2471,8 +2488,11 @@ export function QuoteEditor() {
               <div className="handoff-print-grid">
                 <div className="handoff-print-settings">
                   <h3>發票摘要</h3>
-                  <Field label="發票日期">
-                    <input type="date" value={invoiceDate} readOnly />
+                  <Field label="開單日期" required>
+                    <input type="date" value={invoiceDate} onChange={(event) => setInvoiceDate(event.target.value)} required />
+                  </Field>
+                  <Field label="打單日期">
+                    <input value={existingInvoice ? hktDateValue(existingInvoice.createdAt) : todayValue} readOnly />
                   </Field>
                   <Field label="銷售員">
                     <input

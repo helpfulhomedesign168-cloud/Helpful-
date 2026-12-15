@@ -48,6 +48,8 @@ export interface Customer {
   name: string;
   phone: string;
   whatsapp: string;
+  contactName?: string;
+  contactPhone?: string;
   email: string;
   idName: string;
   idNumber: string;
@@ -1014,6 +1016,8 @@ export const EMPTY_CUSTOMER: Customer = {
   name: "",
   phone: "",
   whatsapp: "",
+  contactName: "",
+  contactPhone: "",
   email: "",
   idName: "",
   idNumber: "",

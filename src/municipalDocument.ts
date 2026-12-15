@@ -14,7 +14,7 @@ export type MunicipalDocumentOrder = {
   customerPhone?: string | null;
   customerAddress?: string | null;
   customerDistrict?: string | null;
-  invoice: { id: string; number: string };
+  invoice: { id: string; number: string; invoiceDate?: string | null };
   lines: Array<{
     id: string;
     name: string;
@@ -43,8 +43,8 @@ export function municipalDocumentData(order: MunicipalDocumentOrder): InvoiceDoc
   const totalCents = Math.max(0, subtotalCents - discountCents);
   return {
     number: order.number,
-    date: invoiceDate(order.createdAt),
-    isoDate: order.createdAt,
+    date: invoiceDate(order.invoice.invoiceDate ?? order.createdAt),
+    isoDate: order.invoice.invoiceDate ?? order.createdAt,
     customer: {
       name: order.customerName || "—",
       phone: order.customerPhone || "—",
@@ -70,7 +70,7 @@ export function municipalExportInvoice(order: MunicipalDocumentOrder): InvoiceDe
     totalCents: data.totalCents,
     validPaidCents: 0,
     salesName: order.salesName ?? null,
-    createdAt: order.createdAt,
+    createdAt: order.invoice.invoiceDate ?? order.createdAt,
     customerName: data.customer.name,
     customerPhone: data.customer.phone,
     currentVersion: 1,

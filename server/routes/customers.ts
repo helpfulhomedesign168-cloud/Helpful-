@@ -12,6 +12,8 @@ const updateSchema = z.object({
   name: z.string().trim().min(1).max(120).optional(),
   phone: z.string().trim().min(5).max(30).optional(),
   whatsapp: z.string().trim().max(30).nullable().optional(),
+  contactName: z.string().trim().max(120).nullable().optional(),
+  contactPhone: z.string().trim().max(30).nullable().optional(),
   address: z.string().trim().max(300).nullable().optional(),
   district: z.string().trim().max(80).nullable().optional(),
 });
@@ -20,6 +22,8 @@ const createSchema = z.object({
   name: z.string().trim().min(1).max(120),
   phone: z.string().trim().min(5).max(30),
   whatsapp: z.string().trim().max(30).optional(),
+  contactName: z.string().trim().max(120).optional(),
+  contactPhone: z.string().trim().max(30).optional(),
   address: z.string().trim().max(300).optional(),
   district: z.string().trim().max(80).optional(),
 });

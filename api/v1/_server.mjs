@@ -33893,6 +33893,8 @@ var customers = pgTable("customers", {
   name: text("name").notNull(),
   phone: text("phone").notNull().unique(),
   whatsapp: text("whatsapp"),
+  contactName: text("contact_name"),
+  contactPhone: text("contact_phone"),
   address: text("address"),
   district: text("district"),
   idNumberCiphertext: text("id_number_ciphertext"),
@@ -33925,6 +33927,7 @@ var invoices = pgTable("invoices", {
   number: text("number").notNull().unique(),
   customerId: uuid("customer_id").notNull().references(() => customers.id),
   status: invoiceStatusEnum("status").default("issued").notNull(),
+  invoiceDate: date("invoice_date").notNull(),
   currentVersion: integer("current_version").default(1).notNull(),
   categories: jsonb("categories").$type().notNull(),
   salesName: text("sales_name"),
@@ -35360,6 +35363,8 @@ var updateSchema = external_exports.object({
   name: external_exports.string().trim().min(1).max(120).optional(),
   phone: external_exports.string().trim().min(5).max(30).optional(),
   whatsapp: external_exports.string().trim().max(30).nullable().optional(),
+  contactName: external_exports.string().trim().max(120).nullable().optional(),
+  contactPhone: external_exports.string().trim().max(30).nullable().optional(),
   address: external_exports.string().trim().max(300).nullable().optional(),
   district: external_exports.string().trim().max(80).nullable().optional()
 });
@@ -35367,6 +35372,8 @@ var createSchema = external_exports.object({
   name: external_exports.string().trim().min(1).max(120),
   phone: external_exports.string().trim().min(5).max(30),
   whatsapp: external_exports.string().trim().max(30).optional(),
+  contactName: external_exports.string().trim().max(120).optional(),
+  contactPhone: external_exports.string().trim().max(30).optional(),
   address: external_exports.string().trim().max(300).optional(),
   district: external_exports.string().trim().max(80).optional()
 });
@@ -36704,6 +36711,8 @@ var createSchema3 = external_exports.object({
     name: external_exports.string().trim().min(1).max(120),
     phone: external_exports.string().trim().min(5).max(30),
     whatsapp: external_exports.string().trim().max(30).optional(),
+    contactName: external_exports.string().trim().max(120).optional(),
+    contactPhone: external_exports.string().trim().max(30).optional(),
     address: external_exports.string().trim().max(300).optional(),
     district: external_exports.string().trim().max(80).optional()
   }),
@@ -36909,6 +36918,7 @@ async function invoiceDetail(id) {
     number: invoices.number,
     status: invoices.status,
     currentVersion: invoices.currentVersion,
+    invoiceDate: invoices.invoiceDate,
     categories: invoices.categories,
     salesName: invoices.salesName,
     supervisorName: invoices.supervisorName,
@@ -36934,6 +36944,8 @@ async function invoiceDetail(id) {
       name: customers.name,
       phone: customers.phone,
       whatsapp: customers.whatsapp,
+      contactName: customers.contactName,
+      contactPhone: customers.contactPhone,
       address: customers.address,
       district: customers.district
     }
@@ -37256,7 +37268,7 @@ invoicesRoute.post(
       }).from(invoiceLines).where(eq(invoiceLines.versionId, currentVersion.id)).orderBy(invoiceLines.sortOrder, invoiceLines.id);
       const same2 = (left, right) => (left ?? null) === (right ?? null);
       const currentDiscount = current.priceAdjustmentReason === "\u7E3D\u50F9\u6298\u6263" ? Math.max(0, -current.priceAdjustmentCents) : 0;
-      const headerUnchanged = same2(input2.salesName, current.salesName) && same2(input2.supervisorName, current.supervisorName) && same2(input2.team ?? null, current.team) && (input2.isAdditional ?? false) === current.isAdditional && same2(input2.parentInvoiceId ?? null, current.parentInvoiceId) && canonicalJson(input2.categories) === canonicalJson(current.categories) && (input2.discountCents ?? currentDiscount) === currentDiscount && Number(input2.discountRate ?? current.discountRate) === Number(current.discountRate) && (input2.notes === void 0 || same2(input2.notes, current.notes)) && same2(input2.customer.name, currentCustomer[0].name) && same2(input2.customer.whatsapp ?? null, currentCustomer[0].whatsapp) && same2(input2.customer.address ?? null, currentCustomer[0].address) && same2(input2.customer.district ?? null, currentCustomer[0].district) && same2(
+      const headerUnchanged = same2(input2.salesName, current.salesName) && same2(input2.supervisorName, current.supervisorName) && same2(input2.team ?? null, current.team) && (input2.isAdditional ?? false) === current.isAdditional && same2(input2.parentInvoiceId ?? null, current.parentInvoiceId) && canonicalJson(input2.categories) === canonicalJson(current.categories) && (input2.discountCents ?? currentDiscount) === currentDiscount && Number(input2.discountRate ?? current.discountRate) === Number(current.discountRate) && (input2.notes === void 0 || same2(input2.notes, current.notes)) && same2(input2.customer.name, currentCustomer[0].name) && same2(input2.customer.whatsapp ?? null, currentCustomer[0].whatsapp) && same2(input2.customer.contactName ?? null, currentCustomer[0].contactName) && same2(input2.customer.contactPhone ?? null, currentCustomer[0].contactPhone) && same2(input2.customer.address ?? null, currentCustomer[0].address) && same2(input2.customer.district ?? null, currentCustomer[0].district) && same2(
         input2.categories.includes("grant-80k") ? input2.grant?.applicationNumber ?? null : null,
         input2.categories.includes("grant-80k") ? current.grantApplicationNumber ?? null : null
       ) && same2(
@@ -37369,6 +37381,8 @@ invoicesRoute.post(
         await tx.update(customers).set({
           name: input2.customer.name,
           whatsapp: input2.customer.whatsapp ?? currentCustomer[0].whatsapp,
+          contactName: input2.customer.contactName ?? currentCustomer[0].contactName,
+          contactPhone: input2.customer.contactPhone ?? currentCustomer[0].contactPhone,
           address: input2.customer.address ?? currentCustomer[0].address,
           district: input2.customer.district ?? currentCustomer[0].district,
           updatedAt: /* @__PURE__ */ new Date()
@@ -37398,6 +37412,7 @@ invoicesRoute.post(
         const recomputedStatus = current.status === "completed" ? "completed" : paidCents >= totalCents ? "paid" : existingOrder && paidCents >= workOrderReleaseCents(input2.categories, totalCents) ? "released" : paidCents > 0 ? "partially_paid" : "issued";
         const [updatedInvoice] = await tx.update(invoices).set({
           status: recomputedStatus,
+          invoiceDate: input2.date,
           categories: input2.categories,
           salesName: input2.salesName,
           supervisorName: input2.supervisorName,
@@ -37651,6 +37666,8 @@ invoicesRoute.post(
           await tx.update(customers).set({
             name: input2.customer.name,
             whatsapp: input2.customer.whatsapp ?? existingCustomer[0].whatsapp,
+            contactName: input2.customer.contactName ?? existingCustomer[0].contactName,
+            contactPhone: input2.customer.contactPhone ?? existingCustomer[0].contactPhone,
             address: input2.customer.address ?? existingCustomer[0].address,
             district: input2.customer.district ?? existingCustomer[0].district,
             updatedAt: /* @__PURE__ */ new Date()
@@ -37700,6 +37717,7 @@ invoicesRoute.post(
           number: number5,
           customerId,
           status: "issued",
+          invoiceDate: input2.date,
           currentVersion: 1,
           categories: input2.categories,
           salesName: input2.salesName,
@@ -39447,6 +39465,7 @@ municipalRoute.get(
       invoice: {
         id: invoices.id,
         number: invoices.number,
+        invoiceDate: invoices.invoiceDate,
         categories: invoices.categories,
         totalCents: invoices.totalCents,
         validPaidCents: invoices.validPaidCents,
@@ -42088,6 +42107,7 @@ async function addAdditionalInvoice(tx, source, request, priceCents, actorId) {
     number: number5,
     customerId: source.customerId,
     status: "issued",
+    invoiceDate: hktDate(/* @__PURE__ */ new Date()),
     currentVersion: 1,
     categories: source.categories,
     salesName: source.salesName,

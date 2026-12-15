@@ -78,6 +78,7 @@ export type InvoiceSummary = {
   categories: string[];
   discountRate?: string | number;
   team?: string | null;
+  invoiceDate?: string | null;
   isAdditional?: boolean;
   saleCommissionEligible?: boolean;
   parentInvoiceId?: string | null;
@@ -118,6 +119,8 @@ export type InvoiceDetailData = InvoiceSummary & {
     name: string;
     phone: string;
     whatsapp: string | null;
+    contactName?: string | null;
+    contactPhone?: string | null;
     address: string | null;
     district: string | null;
   };

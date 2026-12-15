@@ -112,6 +112,8 @@ export const customers = pgTable("customers", {
   name: text("name").notNull(),
   phone: text("phone").notNull().unique(),
   whatsapp: text("whatsapp"),
+  contactName: text("contact_name"),
+  contactPhone: text("contact_phone"),
   address: text("address"),
   district: text("district"),
   idNumberCiphertext: text("id_number_ciphertext"),
@@ -149,6 +151,7 @@ export const invoices = pgTable("invoices", {
     .notNull()
     .references(() => customers.id),
   status: invoiceStatusEnum("status").default("issued").notNull(),
+  invoiceDate: date("invoice_date").notNull(),
   currentVersion: integer("current_version").default(1).notNull(),
   categories: jsonb("categories").$type<string[]>().notNull(),
   salesName: text("sales_name"),
