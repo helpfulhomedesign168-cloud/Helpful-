@@ -141,6 +141,8 @@ export function LiveInvoiceStep4() {
   const hasOrder = Boolean(invoice.workOrder);
   const closed = ["voided", "refunded", "partially_refunded", "completed"].includes(invoice.status);
   const canPay = Boolean(invoice.paymentStatus);
+  const validatedPreviewCents = withPayment && paymentConfirm ? paymentAmountCents : 0;
+  const displayedValidPaidCents = Math.min(invoice.totalCents, invoice.validPaidCents + validatedPreviewCents);
 
   return (
     <div className="step4-page">
@@ -156,7 +158,7 @@ export function LiveInvoiceStep4() {
           <div><span>Invoice</span><strong>{invoice.number}</strong></div>
           <div><span>客戶</span><strong>{invoice.customer.name}</strong></div>
           <div><span>成交總額</span><strong>{money(invoice.totalCents / 100)}</strong></div>
-          <div><span>已核有效收款</span><strong>{money(invoice.validPaidCents / 100)}</strong></div>
+          <div><span>已核有效收款{validatedPreviewCents > 0 ? "（連同今次）" : ""}</span><strong>{money(displayedValidPaidCents / 100)}</strong></div>
         </div>
       </Section>
       {hasOrder ? (
@@ -176,12 +178,13 @@ export function LiveInvoiceStep4() {
               </select>
             </Field>
             {releaseNow === "yes" ? (
-              <Field label="發去工程部或是團購部" required>
+              <div className="field">
+                <span className="field-label">發去工程部或是團購部<span aria-hidden="true" className="required">＊</span></span>
                 <div className="step4-radio-row">
-                  <label><input type="radio" name="step4-department" checked={department === "engineering"} onChange={() => setDepartment("engineering")} /> 工程部</label>
-                  <label><input type="radio" name="step4-department" checked={department === "group_buy"} onChange={() => setDepartment("group_buy")} /> 團購部</label>
+                  <label><input type="radio" name="step4-department" checked={department === "engineering"} onChange={() => setDepartment("engineering")} /> <span>工程部</span></label>
+                  <label><input type="radio" name="step4-department" checked={department === "group_buy"} onChange={() => setDepartment("group_buy")} /> <span>團購部</span></label>
                 </div>
-              </Field>
+              </div>
             ) : (
               <p className="muted">之後可以在 Invoice 頁按「出工程單」再安排，不受收款金額限制。</p>
             )}
