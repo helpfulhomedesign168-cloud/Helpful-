@@ -101,7 +101,7 @@ function createInsuranceLine(): QuoteLine {
   } as QuoteLine;
 }
 
-type LiveStaff = { id: string; name: string; role: string };
+type LiveStaff = { id: string; name: string; role: string; team?: string | null };
 import {
   Badge,
   Button,
@@ -136,6 +136,7 @@ type DirectDraftData = {
   grantApprovedAmount: string;
   invoiceDiscount: string;
   invoiceNote: string;
+  handwrittenNumber: string;
   planChoice: PaymentPlanChoice;
   customPlan: Array<{ label: string; amount: string }>;
   insuranceDeleted: boolean;
@@ -649,6 +650,7 @@ export function CustomerForm({
             autoComplete="name"
           />
         </Field>
+        {phoneField("phone", "聯絡電話", true)}
         <Field label="聯絡人姓名" required>
           <input
             value={value.contactName ?? ""}
@@ -656,7 +658,6 @@ export function CustomerForm({
             placeholder="第二位聯絡人"
           />
         </Field>
-        {phoneField("phone", "聯絡電話", true)}
         <Field label="聯絡人電話" required>
           <input
             type="tel"
@@ -692,6 +693,8 @@ export function CustomerForm({
                 "旺角",
                 "尖沙咀",
                 "深水埗",
+                "土瓜灣",
+                "藍田",
               ].map((district) => (
                 <option key={district}>{district}</option>
               ))}
@@ -913,6 +916,9 @@ export function QuoteEditor() {
   );
   const [invoiceDiscount, setInvoiceDiscount] = useState("");
   const [invoiceNote, setInvoiceNote] = useState("");
+  const [handwrittenNumber, setHandwrittenNumber] = useState(
+    (existingInvoice as { handwrittenNumber?: string | null } | undefined)?.handwrittenNumber ?? "",
+  );
   const [planChoice, setPlanChoice] = useState<PaymentPlanChoice>("custom");
   const [customPlan, setCustomPlan] = useState<Array<{ label: string; amount: string }>>([
     { label: "第一期訂金", amount: "" },
@@ -1011,6 +1017,7 @@ export function QuoteEditor() {
         if (data.grantApprovedAmount !== undefined) setGrantApprovedAmount(data.grantApprovedAmount);
         if (data.invoiceDiscount !== undefined) setInvoiceDiscount(data.invoiceDiscount);
         if (data.invoiceNote !== undefined) setInvoiceNote(data.invoiceNote);
+        if (data.handwrittenNumber !== undefined) setHandwrittenNumber(data.handwrittenNumber);
         if (data.planChoice) setPlanChoice(data.planChoice);
         if (Array.isArray(data.customPlan)) setCustomPlan(data.customPlan);
         if (typeof data.insuranceDeleted === "boolean") setInsuranceDeleted(data.insuranceDeleted);
@@ -1228,6 +1235,7 @@ export function QuoteEditor() {
     totalCents: effectiveTotalCents,
     adjustmentCents: effectiveTotalCents - lineTotalCents,
     notes: invoiceNote.trim() || null,
+    handwrittenNumber: handwrittenNumber.trim() || null,
     plan: directPaymentPlan.map((stage) => ({
       label: `第${stage.installment}期${stage.label ? ` · ${stage.label}` : ""}`,
       percentage: stage.percentage,
@@ -1475,6 +1483,7 @@ export function QuoteEditor() {
           discountRate: discount,
           discountCents: invoiceDiscountCents,
           notes: invoiceNote.trim() || undefined,
+          handwrittenNumber: handwrittenNumber.trim() || undefined,
           paymentPlan: directPaymentPlan.map((stage) => ({
             label: stage.label,
             amountCents: Math.round(stage.amount * 100),
@@ -1547,6 +1556,7 @@ export function QuoteEditor() {
       grantApprovedAmount,
       invoiceDiscount,
       invoiceNote,
+      handwrittenNumber,
       planChoice,
       customPlan,
       insuranceDeleted,
@@ -1955,6 +1965,7 @@ export function QuoteEditor() {
         <div className="editor-main">
           {(!wizard || wizardStep === 1) && directInvoice && (
             <Section number="01" title="銷售員資料">
+              <Field label="手寫單編號"><input value={handwrittenNumber} onChange={(event) => setHandwrittenNumber(event.target.value)} placeholder="例如：手寫單編號" /></Field>
               <div className="form-grid three">
                 <Field label="開單日期" required>
                   <input
@@ -1969,7 +1980,12 @@ export function QuoteEditor() {
                     <select
                       aria-label="Sales主管"
                       value={liveSupervisorName}
-                      onChange={(event) => setLiveSupervisorName(event.target.value)}
+                      onChange={(event) => {
+                        const name = event.target.value;
+                        setLiveSupervisorName(name);
+                        const selected = liveStaff.find((staff) => staff.name === name);
+                        if (selected?.team === "A" || selected?.team === "B" || selected?.team === "C") setInvoiceTeam(selected.team);
+                      }}
                     >
                       <option value="">請選擇 Sales主管</option>
                       {liveSupervisorName && !liveStaff.some((staff) => ["supervisor", "head"].includes(staff.role) && staff.name === liveSupervisorName) && <option value={liveSupervisorName}>{liveSupervisorName}（現有）</option>}

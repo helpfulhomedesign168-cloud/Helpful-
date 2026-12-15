@@ -27,7 +27,7 @@ staffRoute.get("/", requireAuth, async (c) => {
   });
   if (!visibleRoles.length) return c.json([]);
   const rows = await getDb()
-    .select({ id: users.id, name: users.name, role: users.role })
+    .select({ id: users.id, name: users.name, role: users.role, team: users.team })
     .from(users)
     .where(and(eq(users.active, true), inArray(users.role, visibleRoles)))
     .orderBy(asc(users.name));

@@ -456,6 +456,13 @@
       "when": 1797300953545,
       "tag": "0064_customer_contact_invoice_date",
       "breakpoints": true
+    },
+    {
+      "idx": 65,
+      "version": "7",
+      "when": 1797302449357,
+      "tag": "0065_invoice_handwritten_number",
+      "breakpoints": true
     }
   ]
 }

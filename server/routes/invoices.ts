@@ -81,6 +81,7 @@ const createSchema = z.object({
   discountRate: z.number().min(0).max(1).optional(),
   discountCents: z.number().int().nonnegative().optional(),
   notes: z.string().trim().max(1000).optional(),
+  handwrittenNumber: z.string().trim().max(120).optional(),
   handwrittenTotalCents: z.number().int().positive().optional(),
   paymentPlan: z.array(paymentPlanRowSchema).min(1).max(10).optional(),
   team: z.enum(["A", "B", "C"]).nullable().optional(),
@@ -361,6 +362,7 @@ async function invoiceDetail(id: string) {
       grantApprovedAmountCents: invoices.grantApprovedAmountCents,
       totalCents: invoices.totalCents,
       notes: invoices.notes,
+      handwrittenNumber: invoices.handwrittenNumber,
       handwrittenTotalCents: invoices.handwrittenTotalCents,
       handwrittenProofFileId: invoices.handwrittenProofFileId,
       priceAdjustmentCents: invoices.priceAdjustmentCents,
@@ -796,6 +798,7 @@ invoicesRoute.post(
         same(input.customer.whatsapp ?? null, currentCustomer[0].whatsapp) &&
         same(input.customer.contactName ?? null, currentCustomer[0].contactName) &&
         same(input.customer.contactPhone ?? null, currentCustomer[0].contactPhone) &&
+        (input.handwrittenNumber === undefined || same(input.handwrittenNumber || null, current.handwrittenNumber || null)) &&
         same(input.customer.address ?? null, currentCustomer[0].address) &&
         same(input.customer.district ?? null, currentCustomer[0].district) &&
         same(
@@ -1023,6 +1026,7 @@ invoicesRoute.post(
             : null,
           totalCents,
           notes: input.notes !== undefined ? input.notes : current.notes,
+          handwrittenNumber: input.handwrittenNumber !== undefined ? (input.handwrittenNumber.trim() || null) : current.handwrittenNumber,
           handwrittenTotalCents: input.handwrittenTotalCents ?? current.handwrittenTotalCents,
           priceAdjustmentCents: adjustment.cents,
           priceAdjustmentReason: adjustment.reason,
@@ -1387,6 +1391,7 @@ invoicesRoute.post(
             : null,
           totalCents,
           notes: input.notes ?? null,
+          handwrittenNumber: input.handwrittenNumber?.trim() || null,
           handwrittenTotalCents: input.handwrittenTotalCents ?? null,
           priceAdjustmentCents: adjustment.cents,
           priceAdjustmentReason: adjustment.reason,

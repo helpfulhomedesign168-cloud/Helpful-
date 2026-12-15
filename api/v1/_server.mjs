@@ -33943,6 +33943,7 @@ var invoices = pgTable("invoices", {
   grantApprovedAmountCents: integer("grant_approved_amount_cents"),
   totalCents: integer("total_cents").notNull(),
   notes: text("notes"),
+  handwrittenNumber: text("handwritten_number"),
   priceAdjustmentCents: integer("price_adjustment_cents").default(0).notNull(),
   priceAdjustmentReason: text("price_adjustment_reason"),
   priceAdjustedBy: uuid("price_adjusted_by").references(() => users.id),
@@ -36696,6 +36697,7 @@ var createSchema3 = external_exports.object({
   discountRate: external_exports.number().min(0).max(1).optional(),
   discountCents: external_exports.number().int().nonnegative().optional(),
   notes: external_exports.string().trim().max(1e3).optional(),
+  handwrittenNumber: external_exports.string().trim().max(120).optional(),
   handwrittenTotalCents: external_exports.number().int().positive().optional(),
   paymentPlan: external_exports.array(paymentPlanRowSchema).min(1).max(10).optional(),
   team: external_exports.enum(["A", "B", "C"]).nullable().optional(),
@@ -36932,6 +36934,7 @@ async function invoiceDetail(id) {
     grantApprovedAmountCents: invoices.grantApprovedAmountCents,
     totalCents: invoices.totalCents,
     notes: invoices.notes,
+    handwrittenNumber: invoices.handwrittenNumber,
     handwrittenTotalCents: invoices.handwrittenTotalCents,
     handwrittenProofFileId: invoices.handwrittenProofFileId,
     priceAdjustmentCents: invoices.priceAdjustmentCents,
@@ -37269,7 +37272,7 @@ invoicesRoute.post(
       }).from(invoiceLines).where(eq(invoiceLines.versionId, currentVersion.id)).orderBy(invoiceLines.sortOrder, invoiceLines.id);
       const same2 = (left, right) => (left ?? null) === (right ?? null);
       const currentDiscount = current.priceAdjustmentReason === "\u7E3D\u50F9\u6298\u6263" ? Math.max(0, -current.priceAdjustmentCents) : 0;
-      const headerUnchanged = same2(input2.salesName, current.salesName) && same2(input2.supervisorName, current.supervisorName) && same2(input2.team ?? null, current.team) && (input2.isAdditional ?? false) === current.isAdditional && same2(input2.parentInvoiceId ?? null, current.parentInvoiceId) && canonicalJson(input2.categories) === canonicalJson(current.categories) && (input2.discountCents ?? currentDiscount) === currentDiscount && Number(input2.discountRate ?? current.discountRate) === Number(current.discountRate) && (input2.notes === void 0 || same2(input2.notes, current.notes)) && same2(input2.customer.name, currentCustomer[0].name) && same2(input2.customer.whatsapp ?? null, currentCustomer[0].whatsapp) && same2(input2.customer.contactName ?? null, currentCustomer[0].contactName) && same2(input2.customer.contactPhone ?? null, currentCustomer[0].contactPhone) && same2(input2.customer.address ?? null, currentCustomer[0].address) && same2(input2.customer.district ?? null, currentCustomer[0].district) && same2(
+      const headerUnchanged = same2(input2.salesName, current.salesName) && same2(input2.supervisorName, current.supervisorName) && same2(input2.team ?? null, current.team) && (input2.isAdditional ?? false) === current.isAdditional && same2(input2.parentInvoiceId ?? null, current.parentInvoiceId) && canonicalJson(input2.categories) === canonicalJson(current.categories) && (input2.discountCents ?? currentDiscount) === currentDiscount && Number(input2.discountRate ?? current.discountRate) === Number(current.discountRate) && (input2.notes === void 0 || same2(input2.notes, current.notes)) && same2(input2.customer.name, currentCustomer[0].name) && same2(input2.customer.whatsapp ?? null, currentCustomer[0].whatsapp) && same2(input2.customer.contactName ?? null, currentCustomer[0].contactName) && same2(input2.customer.contactPhone ?? null, currentCustomer[0].contactPhone) && (input2.handwrittenNumber === void 0 || same2(input2.handwrittenNumber || null, current.handwrittenNumber || null)) && same2(input2.customer.address ?? null, currentCustomer[0].address) && same2(input2.customer.district ?? null, currentCustomer[0].district) && same2(
         input2.categories.includes("grant-80k") ? input2.grant?.applicationNumber ?? null : null,
         input2.categories.includes("grant-80k") ? current.grantApplicationNumber ?? null : null
       ) && same2(
@@ -37425,6 +37428,7 @@ invoicesRoute.post(
           grantApprovedAmountCents: hasGrant ? input2.grant?.approvedAmountCents : null,
           totalCents,
           notes: input2.notes !== void 0 ? input2.notes : current.notes,
+          handwrittenNumber: input2.handwrittenNumber !== void 0 ? input2.handwrittenNumber.trim() || null : current.handwrittenNumber,
           handwrittenTotalCents: input2.handwrittenTotalCents ?? current.handwrittenTotalCents,
           priceAdjustmentCents: adjustment.cents,
           priceAdjustmentReason: adjustment.reason,
@@ -37732,6 +37736,7 @@ invoicesRoute.post(
           grantApprovedAmountCents: hasGrant ? input2.grant?.approvedAmountCents : null,
           totalCents,
           notes: input2.notes ?? null,
+          handwrittenNumber: input2.handwrittenNumber?.trim() || null,
           handwrittenTotalCents: input2.handwrittenTotalCents ?? null,
           priceAdjustmentCents: adjustment.cents,
           priceAdjustmentReason: adjustment.reason,
@@ -39184,7 +39189,7 @@ staffRoute.get("/", requireAuth, async (c2) => {
     return canCreateInvoice;
   });
   if (!visibleRoles.length) return c2.json([]);
-  const rows = await getDb().select({ id: users.id, name: users.name, role: users.role }).from(users).where(and(eq(users.active, true), inArray(users.role, visibleRoles))).orderBy(asc(users.name));
+  const rows = await getDb().select({ id: users.id, name: users.name, role: users.role, team: users.team }).from(users).where(and(eq(users.active, true), inArray(users.role, visibleRoles))).orderBy(asc(users.name));
   return c2.json(rows);
 });
 
@@ -39467,6 +39472,7 @@ municipalRoute.get(
         id: invoices.id,
         number: invoices.number,
         invoiceDate: invoices.invoiceDate,
+        handwrittenNumber: invoices.handwrittenNumber,
         categories: invoices.categories,
         totalCents: invoices.totalCents,
         validPaidCents: invoices.validPaidCents,

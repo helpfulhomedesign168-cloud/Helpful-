@@ -106,6 +106,7 @@ export type InvoiceDetailData = InvoiceSummary & {
   grantApplicationNumber: string | null;
   grantApprovedAmountCents: number | null;
   handwrittenTotalCents?: number | null;
+  handwrittenNumber?: string | null;
   handwrittenProofUrl?: string | null;
   discountCents?: number;
   financialsRedacted?: boolean;

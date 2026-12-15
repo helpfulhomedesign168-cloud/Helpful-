@@ -95,6 +95,7 @@ export type InvoiceDocumentData = {
   adjustmentCents: number;
   plan: InvoicePlanRow[];
   notes?: string | null;
+  handwrittenNumber?: string | null;
   depositPayment?: { date: string; method: string };
 };
 
@@ -134,6 +135,7 @@ export function invoiceDocumentFromLive(invoice: InvoiceDetailData, payments: Ap
     adjustmentCents: amounts.adjustmentCents,
     plan: amounts.plan,
     notes: invoice.notes,
+    handwrittenNumber: invoice.handwrittenNumber ?? null,
     depositPayment: depositPaymentFromPayments(payments),
   };
 }

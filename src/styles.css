@@ -13836,3 +13836,5 @@ textarea::placeholder {
 .commission-payout-toolbar .business-order-field select { width: 100%; min-width: 0; }
 .sales-breakdown-table { table-layout: fixed; width: 100%; }
 .sales-breakdown-table th, .sales-breakdown-table td { white-space: normal; word-break: break-word; padding-left: 8px; padding-right: 8px; }
+
+.excel-invoice-no .excel-invoice-handwritten { color: #6b7280; border-top: 0; padding-top: 0; font-size: 11pt; }

@@ -14,7 +14,7 @@ export type MunicipalDocumentOrder = {
   customerPhone?: string | null;
   customerAddress?: string | null;
   customerDistrict?: string | null;
-  invoice: { id: string; number: string; invoiceDate?: string | null };
+  invoice: { id: string; number: string; invoiceDate?: string | null; handwrittenNumber?: string | null };
   lines: Array<{
     id: string;
     name: string;
@@ -57,6 +57,7 @@ export function municipalDocumentData(order: MunicipalDocumentOrder): InvoiceDoc
     adjustmentCents: -discountCents,
     plan: [],
     notes: order.notes,
+    handwrittenNumber: order.invoice.handwrittenNumber ?? null,
   };
 }
 

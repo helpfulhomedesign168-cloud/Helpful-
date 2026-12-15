@@ -327,6 +327,8 @@ export interface Invoice {
   discountValue?: number;
   netTotal: number;
   createdAt: string;
+  invoiceDate?: string;
+  handwrittenNumber?: string | null;
   actorId: string;
   supervisorId: string;
   category?: InvoiceCategory;

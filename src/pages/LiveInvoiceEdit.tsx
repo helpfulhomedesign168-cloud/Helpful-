@@ -18,7 +18,7 @@ const CATEGORY_OPTIONS = [
   ["group-buy", "團購"],
 ] as const;
 
-type StaffOption = { id: string; name: string; role: string };
+type StaffOption = { id: string; name: string; role: string; team?: string | null };
 type ServiceOption = { id: string; code: string; name: string; category: string; unit: string; priceCents: number; metadata?: { details?: string; notes?: string } | null };
 
 type EditLine = {
@@ -82,6 +82,7 @@ export function LiveInvoiceEdit() {
   });
   const [lines, setLines] = useState<EditLine[]>([]);
   const [invoiceDate, setInvoiceDate] = useState("");
+  const [handwrittenNumber, setHandwrittenNumber] = useState("");
   const [reason, setReason] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -94,6 +95,7 @@ export function LiveInvoiceEdit() {
         if (cancelled) return;
         setInvoice(data);
         setInvoiceDate(data.invoiceDate ?? data.createdAt.slice(0, 10));
+        setHandwrittenNumber(data.handwrittenNumber ?? "");
         setInvoiceDiscount(data.discountCents ? String(data.discountCents / 100) : "");
         setInvoiceNote(data.notes ?? "");
         setSalesName(data.salesName ?? "");
@@ -258,6 +260,7 @@ export function LiveInvoiceEdit() {
             categories,
             discountCents: invoiceDiscountCents,
             notes: invoiceNote.trim() || undefined,
+            handwrittenNumber: handwrittenNumber.trim() || undefined,
             paymentPlan: planPayload,
             expectedVersion: invoice.currentVersion,
             discountRate: Number(invoice.discountRate ?? 1),
@@ -326,6 +329,7 @@ export function LiveInvoiceEdit() {
       </div>
       <form className="list-panel live-invoice-edit" onSubmit={save}>
         <section className="live-edit-section">
+          <Field label="手寫單編號"><input value={handwrittenNumber} onChange={(e) => setHandwrittenNumber(e.target.value)} placeholder="例如：手寫單編號" /></Field>
           <div className="form-grid two">
             <Field label="開單日期" required><input type="date" value={invoiceDate} onChange={(e) => setInvoiceDate(e.target.value)} required /></Field>
             <Field label="打單日期"><input value={hktDateValue(invoice.createdAt)} readOnly /></Field>
@@ -340,7 +344,7 @@ export function LiveInvoiceEdit() {
               </select>
             </Field>
             <Field label="Sales主管">
-              <select value={supervisorName} onChange={(e) => setSupervisorName(e.target.value)}>
+              <select value={supervisorName} onChange={(e) => { setSupervisorName(e.target.value); const selected = staffOptions.find((staff) => staff.name === e.target.value); if (selected?.team === "A" || selected?.team === "B" || selected?.team === "C") setTeam(selected.team); }}>
                 <option value="">請選擇 Sales主管</option>
                 {supervisorName && !staffOptions.some((staff) => ["supervisor", "head"].includes(staff.role) && staff.name === supervisorName) && <option value={supervisorName}>{supervisorName}（現有）</option>}
                 {staffOptions.filter((staff) => ["supervisor", "head"].includes(staff.role)).map((staff) => <option key={staff.id} value={staff.name}>{staff.name}</option>)}
