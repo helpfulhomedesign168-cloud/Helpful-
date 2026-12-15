@@ -767,7 +767,7 @@ export function QuoteWizardProgress({
     : QUOTE_WIZARD_STEPS;
   return (
     <div
-      className={`quote-wizard-progress ${directInvoice ? "direct" : ""}`}
+      className={`quote-wizard-progress ${directInvoice ? "direct" : ""} ${editInvoice ? "editing" : ""}`}
     >
       {steps.map(([number, label], index) => {
         const done = step > index + 1;

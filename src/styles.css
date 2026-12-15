@@ -12301,8 +12301,12 @@ textarea::placeholder {
 }
 
 .quote-wizard-progress.direct {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  max-width: 720px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  max-width: 960px;
+}
+.quote-wizard-progress.direct.editing {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  max-width: 520px;
 }
 .direct-line-card {
   gap: 10px 28px;
