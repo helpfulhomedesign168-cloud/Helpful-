@@ -762,6 +762,7 @@ export function QuoteWizardProgress({
           ["1", "發票資料"],
           ["2", "工程項目"],
           ["3", "確認發票"],
+          ["4", "出工程單"],
         ]
     : QUOTE_WIZARD_STEPS;
   return (
