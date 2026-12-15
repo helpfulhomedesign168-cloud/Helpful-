@@ -116,7 +116,7 @@ import {
   Pagination,
   usePagination,
 } from "../components/ui";
-const MANUAL_PRICE_REASONS = ["Sale報唔啱價", "環境影響加價", "其他"] as const;
+const MANUAL_PRICE_REASONS = ["Sale報唔啱價", "環境影響加價", "其他", "免費"] as const;
 
 type PaymentPlanChoice = "auto" | "group-buy" | "grant-80k" | "self-pay" | "custom";
 type DirectDraftData = {
@@ -2972,20 +2972,20 @@ export function QuoteEditor() {
         <Dialog title="夾硬改價（單項）" onClose={() => { setManualLineIndex(null); if (!manualLineReason) { setManualLineValue(""); setManualLineReasonType(""); setManualLineReasonOther(""); } }}>
           <p className="dialog-intro">{lines[manualLineIndex].itemSnapshot.name}。原價：{money((pricing.lineAmounts.find((entry) => entry.id === lines[manualLineIndex].id)?.amount ?? 0) * discount)}</p>
           <div className="form-grid two">
-            <Field label="成交價" required><input aria-label="項目成交價" type="number" min="0.01" step="0.01" value={manualLineValue} onChange={(e) => setManualLineValue(e.target.value)} /></Field>
+            <Field label="成交價" required><input aria-label="項目成交價" type="number" min="0" step="0.01" value={manualLineValue} onChange={(e) => { const next = e.target.value; setManualLineValue(next); if (Number(next) !== 0 && manualLineReasonType === "免費") setManualLineReasonType(""); }} /></Field>
             <Field label="調整"><input readOnly value={manualLineValue ? money(Number(manualLineValue) - (pricing.lineAmounts.find((entry) => entry.id === lines[manualLineIndex].id)?.amount ?? 0) * discount) : "—"} /></Field>
           </div>
           <Field label="原因" required>
             <select aria-label="項目改價原因" value={manualLineReasonType} onChange={(e) => setManualLineReasonType(e.target.value)}>
               <option value="">請選擇原因</option>
-              {MANUAL_PRICE_REASONS.map((reason) => <option key={reason} value={reason}>{reason}</option>)}
+              {MANUAL_PRICE_REASONS.filter((reason) => reason !== "免費" || Number(manualLineValue) === 0).map((reason) => <option key={reason} value={reason}>{reason}</option>)}
             </select>
           </Field>
           {manualLineReasonType === "其他" && <Field label="其他原因" required><input aria-label="其他項目改價原因" value={manualLineReasonOther} onChange={(e) => setManualLineReasonOther(e.target.value)} placeholder="請輸入原因" /></Field>}
           {manualLineReasonType === "其他" && <label className="switch-row"><span>顯示於單據</span><input type="checkbox" role="switch" checked={manualShowReason} onChange={(e) => setManualShowReason(e.target.checked)} /><span className="switch-track" /></label>}
           <div className="dialog-actions">
             <Button type="button" onClick={() => { update(manualLineIndex, { manualAmountCents: undefined, manualReason: undefined, insuranceAuto: true }); setManualLineIndex(null); setManualLineValue(""); setManualLineReasonType(""); setManualLineReasonOther(""); }}>取消改價</Button>
-            <Button type="button" variant="primary" disabled={!manualLineValue || Number(manualLineValue) <= 0 || !manualLineReason || manualLineReason.length < 3} onClick={() => { update(manualLineIndex, { manualAmountCents: Math.round(Number(manualLineValue) * 100), manualReason: manualLineReason, insuranceAuto: false, showReasonOnInvoice: manualLineReasonType === "其他" ? manualShowReason : false }); setManualLineIndex(null); }}>確認成交價</Button>
+            <Button type="button" variant="primary" disabled={!manualLineValue || Number(manualLineValue) < 0 || !manualLineReason || (Number(manualLineValue) === 0 ? manualLineReasonType !== "免費" : manualLineReasonType === "免費" || manualLineReason.length < 3)} onClick={() => { update(manualLineIndex, { manualAmountCents: Math.round(Number(manualLineValue) * 100), manualReason: manualLineReason, insuranceAuto: false, showReasonOnInvoice: manualLineReasonType === "其他" ? manualShowReason : false }); setManualLineIndex(null); }}>確認成交價</Button>
           </div>
         </Dialog>
       )}

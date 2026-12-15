@@ -28,6 +28,19 @@ describe("invoice line authority", () => {
     expect(() => normalizeLineAmounts([line], "finance_supervisor")).toThrow();
   });
 
+  it("accepts a zero-price line only with the 免費 reason", () => {
+    const [normalized] = normalizeLineAmounts(
+      [{ quantity: 1, unitPriceCents: 100_000, manualAmountCents: 0, manualAmountReason: "免費" }],
+      "invoice_clerk",
+    );
+    expect(normalized.amountCents).toBe(0);
+    expect(normalized._priceAdjustmentCents).toBe(-100_000);
+    expect(() => normalizeLineAmounts(
+      [{ quantity: 1, unitPriceCents: 100_000, manualAmountCents: 0, manualAmountReason: "其他" }],
+      "invoice_clerk",
+    )).toThrow();
+  });
+
   it("does not record a no-op line adjustment", () => {
     const [normalized] = normalizeLineAmounts(
       [{ quantity: 1, unitPriceCents: 100_000, manualAmountCents: 100_000, manualAmountReason: "no-op" }],

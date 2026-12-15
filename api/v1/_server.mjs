@@ -36399,7 +36399,8 @@ function normalizeLineAmounts(lines, role) {
     }
     if (!canManuallyPriceLine(role)) throw new LinePriceError("PRICE_ADJUST_FORBIDDEN");
     if (!line2.manualAmountReason?.trim()) throw new LinePriceError("PRICE_ADJUST_REASON_REQUIRED");
-    if (line2.manualAmountCents <= 0) throw new LinePriceError("INVALID_TOTAL");
+    if (line2.manualAmountCents < 0) throw new LinePriceError("INVALID_TOTAL");
+    if (line2.manualAmountCents === 0 && line2.manualAmountReason.trim() !== "\u514D\u8CBB") throw new LinePriceError("INVALID_TOTAL");
     return {
       ...line2,
       amountCents: line2.manualAmountCents,
@@ -36677,8 +36678,8 @@ var lineSchema = external_exports.object({
   unitPriceCents: external_exports.number().int().nonnegative(),
   amountCents: external_exports.number().int().nonnegative().optional(),
   amountOverrideReason: external_exports.string().trim().max(300).optional(),
-  manualAmountCents: external_exports.number().int().positive().optional(),
-  manualAmountReason: external_exports.string().trim().min(3).max(300).optional(),
+  manualAmountCents: external_exports.number().int().nonnegative().optional(),
+  manualAmountReason: external_exports.string().trim().min(2).max(300).optional(),
   productStyleText: external_exports.string().trim().max(500).optional(),
   notes: external_exports.string().trim().max(1e3).optional(),
   showReasonOnInvoice: external_exports.boolean().optional(),

@@ -31,7 +31,8 @@ export function normalizeLineAmounts<T extends LineAmountInput>(lines: T[], role
     }
     if (!canManuallyPriceLine(role)) throw new LinePriceError("PRICE_ADJUST_FORBIDDEN");
     if (!line.manualAmountReason?.trim()) throw new LinePriceError("PRICE_ADJUST_REASON_REQUIRED");
-    if (line.manualAmountCents <= 0) throw new LinePriceError("INVALID_TOTAL");
+    if (line.manualAmountCents < 0) throw new LinePriceError("INVALID_TOTAL");
+    if (line.manualAmountCents === 0 && line.manualAmountReason.trim() !== "免費") throw new LinePriceError("INVALID_TOTAL");
     return {
       ...line,
       amountCents: line.manualAmountCents,
