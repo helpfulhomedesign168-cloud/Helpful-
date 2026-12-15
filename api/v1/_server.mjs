@@ -37163,6 +37163,7 @@ invoicesRoute.get(
       id: invoices.id,
       number: invoices.number,
       status: invoices.status,
+      invoiceDate: invoices.invoiceDate,
       categories: invoices.categories,
       totalCents: invoices.totalCents,
       validPaidCents: invoices.validPaidCents,
