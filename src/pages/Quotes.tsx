@@ -963,7 +963,6 @@ export function QuoteEditor() {
         setLiveServices(
           rows.map((row) => ({
             ...(row.metadata ?? {}),
-            details: row.category === "套餐" ? ((row.metadata as { packageItems?: string } | null)?.packageItems ?? (row.metadata?.details ?? "")) : row.metadata?.details,
             id: row.id,
             code: row.code,
             name: row.name,
@@ -1112,6 +1111,7 @@ export function QuoteEditor() {
   const manualLineReason = manualLineReasonType === "其他"
     ? manualLineReasonOther.trim()
     : manualLineReasonType;
+  const serviceDetails = (service: QuoteLine["itemSnapshot"]) => service.category === "套餐" && service.details?.trim() === service.packageItems?.trim() ? "" : service.details;
   const effectiveLineCents = (line: QuoteLine) => {
     if (line.manualAmountCents !== undefined) return line.manualAmountCents;
     const amount = pricing.lineAmounts.find((entry) => entry.id === line.id)?.amount ?? 0;
@@ -1214,7 +1214,8 @@ export function QuoteEditor() {
         line.itemSnapshot.name,
         line.position,
         line.style,
-        line.itemSnapshot.details,
+        serviceDetails(line.itemSnapshot),
+        line.itemSnapshot.category === "套餐" ? line.itemSnapshot.packageItems : null,
         line.notes,
         line.showReasonOnInvoice ? line.manualReason : null,
         line.productStyle ? `${line.productStyle.factoryName} · ${line.productStyle.seriesName} · ${line.productStyle.productCode}` : null,
@@ -1513,7 +1514,7 @@ export function QuoteEditor() {
             manualAmountReason: line.manualReason,
             autoCreateService: Boolean(line.manual && !line.customWork && !isInsuranceLine(line)),
             showReasonOnInvoice: line.showReasonOnInvoice,
-            notes: [line.itemSnapshot.details, line.notes].filter(Boolean).join(" · ") || undefined,
+            notes: [serviceDetails(line.itemSnapshot), line.itemSnapshot.category === "套餐" ? line.itemSnapshot.packageItems : null, line.notes].filter(Boolean).join(" · ") || undefined,
             productStyleText: line.productStyle
               ? `${line.productStyle.factoryName} · ${line.productStyle.seriesName} · ${line.productStyle.productCode}`
               : undefined,
@@ -2204,16 +2205,17 @@ export function QuoteEditor() {
                         </span>
                         <div>
                           <div className="line-title-row"><h3>{s.name}</h3>{(!l.manual || l.itemId.startsWith("free-")) && !l.customWork && <button type="button" className="line-title-edit" onClick={() => { setRenameIndex(i); setRenameValue(s.name); setRenameDetails(s.details ?? ""); }}>更改</button>}</div>
-                          {s.details && s.category === "套餐" ? (
+                          {serviceDetails(s) && (
+                            <small className="line-service-details">
+                              {serviceDetails(s)}
+                            </small>
+                          )}
+                          {s.category === "套餐" && s.packageItems && (
                             <div className="line-package-items">
-                              {s.details.split(/\r?\n/).map((item) => item.trim()).filter(Boolean).map((item, index) => (
+                              {s.packageItems.split(/\r?\n/).map((item) => item.trim()).filter(Boolean).map((item, index) => (
                                 <div key={`${index}-${item}`}>{item}</div>
                               ))}
                             </div>
-                          ) : s.details && (
-                            <small className="line-service-details">
-                              {s.details}
-                            </small>
                           )}
                           {l.pricePending ? (
                             <span className="quote-pending">待報價</span>

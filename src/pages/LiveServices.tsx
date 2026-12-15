@@ -106,7 +106,10 @@ export function LiveServices() {
       {editing && <Dialog wide title={editing.id ? "修改工程項目" : "新增工程項目"} onClose={() => setEditing(null)}>
         <div className="service-form-top"><Field label="工程名稱" required><input value={editing.name} onChange={(e) => set({ name: e.target.value })} /></Field><Field label="工程分類" required><select value={editing.category} onChange={(e) => { const category = e.target.value; set({ category, ...(category === "套餐" ? { metadata: { ...(editing.metadata ?? {}), packageItems: editing.metadata?.packageItems ?? "", linkedServiceIds: [] } } : {}) }); }}>{categories.map((category) => <option key={category}>{category}</option>)}</select></Field><Field label="工程範圍" required><select value={editing.metadata?.scope ?? ""} onChange={(e) => setMeta({ scope: e.target.value })}>{SCOPES.map((scope) => <option key={scope}>{scope}</option>)}</select></Field></div>
         {editing.category === "套餐" ? (
-          <Field label="套餐項目"><textarea className="service-details-input" value={editing.metadata?.packageItems ?? ""} onChange={(e) => setMeta({ packageItems: e.target.value })} placeholder="輸入套餐包括的項目" /></Field>
+          <>
+            <Field label="套餐詳細"><textarea className="service-details-input" value={editing.metadata?.details ?? ""} onChange={(e) => setMeta({ details: e.target.value })} placeholder="輸入套餐詳細" /></Field>
+            <Field label="套餐項目"><textarea className="service-details-input" value={editing.metadata?.packageItems ?? ""} onChange={(e) => setMeta({ packageItems: e.target.value })} placeholder="輸入套餐包括的項目，每行一項" /></Field>
+          </>
         ) : (
           <Field label="工程詳細"><textarea className="service-details-input" value={editing.metadata?.details ?? ""} onChange={(e) => setMeta({ details: e.target.value })} /></Field>
         )}
