@@ -8,7 +8,7 @@ import { Button, Empty, PageHead } from "../components/ui";
 type Draft = {
   id: string;
   title: string;
-  data: { customer?: { name?: string; phone?: string }; totalCents?: number; lines?: unknown[] };
+  data: { customer?: { name?: string; phone?: string; address?: string }; totalCents?: number; lines?: unknown[] };
   createdByName: string;
   updatedAt: string;
 };
@@ -62,7 +62,7 @@ export function LiveInvoiceDrafts() {
                 {rows.map((row) => (
                   <tr key={row.id}>
                     <td><strong>{row.title}</strong></td>
-                    <td>{row.data.customer?.name || "未填客戶"}<small>{row.data.customer?.phone || ""}</small></td>
+                    <td>{row.data.customer?.name || "未填客戶"}<small>{row.data.customer?.address || "—"}</small></td>
                     <td>{row.data.lines?.length ?? 0} 項</td>
                     <td>{new Date(row.updatedAt).toLocaleString("zh-HK")}</td>
                     <td>{row.createdByName}</td>
