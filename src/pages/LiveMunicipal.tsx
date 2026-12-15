@@ -99,6 +99,7 @@ export function LiveMunicipalOrders() {
   const sentRows = rows
     .filter((row) => Boolean(row.sentDate))
     .sort((a, b) => (a.sentDate ?? "").localeCompare(b.sentDate ?? ""));
+  const timelinePager = usePagination(sentRows, "", 10);
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Hong_Kong", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
   const utcDay = (date: string) => { const [y, m, d] = date.split("-").map(Number); return Date.UTC(y, m - 1, d); };
   const addDays = (date: string, days: number) => { const value = new Date(utcDay(date) + days * 86400000); return `${value.getUTCFullYear()}-${String(value.getUTCMonth() + 1).padStart(2, "0")}-${String(value.getUTCDate()).padStart(2, "0")}`; };
@@ -158,35 +159,39 @@ export function LiveMunicipalOrders() {
       {!loading && rows.length > 0 && (
         <div className="list-panel municipal-timeline-panel">
           <h2 className="section-title">寄出後 45 日時間表</h2>
-          <p className="muted">寄出日期確認後開始計算 45 日；到期後如未填申請編號及批核金額，會在此提示。</p>
           {sentRows.length === 0 ? <p className="muted">尚未有已寄出的市建單。</p> : (
-            <div className="municipal-timeline-list">
-              {sentRows.map((row) => {
-                const elapsed = Math.floor((utcDay(today) - utcDay(row.sentDate!)) / 86400000);
-                const clamped = Math.max(0, Math.min(45, elapsed));
-                const remaining = 45 - elapsed;
-                const due = addDays(row.sentDate!, 45);
-                const missing = !row.grantApplicationNumber || !row.grantApprovedAmountCents;
-                return (
-                  <div className="municipal-timeline-row" key={row.id}>
-                    <div className="municipal-timeline-head">
-                      <strong>{row.number}</strong>
-                      <span>{row.customerName}</span>
-                      <span>寄出 {row.sentDate} · 到期 {due}</span>
-                      <span className={remaining < 0 ? "timeline-overdue" : ""}>{remaining < 0 ? `已逾期 ${Math.abs(remaining)} 日` : remaining === 0 ? "今日到期" : `剩餘 ${remaining} 日`}</span>
-                    </div>
-                    <div className="municipal-timeline-track" role="progressbar" aria-valuemin={0} aria-valuemax={45} aria-valuenow={clamped}>
-                      <div className={remaining < 0 ? "municipal-timeline-fill overdue" : "municipal-timeline-fill"} style={{ width: `${(clamped / 45) * 100}%` }} />
-                    </div>
-                    <div className="municipal-timeline-foot">
-                      <span>寄出日起計 45 日</span>
-                      <span>{missing ? "申請編號／批核金額：未填妥" : "申請編號／批核金額：已填妥"}</span>
-                    </div>
-                    {elapsed >= 45 && missing && <p className="municipal-deadline-alert">已到 45 日，請填妥申請編號和批核金額。</p>}
-                  </div>
-                );
-              })}
-            </div>
+            <>
+              <div className="table-scroll">
+                <table className="invoice-list-table live-work-table municipal-timeline-table">
+                  <thead><tr><th>市建單</th><th>客戶</th><th>寄出</th><th>到期</th><th>狀態</th><th>45 日進度</th></tr></thead>
+                  <tbody>
+                    {timelinePager.items.map((row) => {
+                      const elapsed = Math.floor((utcDay(today) - utcDay(row.sentDate!)) / 86400000);
+                      const clamped = Math.max(0, Math.min(45, elapsed));
+                      const remaining = 45 - elapsed;
+                      const due = addDays(row.sentDate!, 45);
+                      const missing = !row.grantApplicationNumber || !row.grantApprovedAmountCents;
+                      return (
+                        <tr key={row.id}>
+                          <td><strong>{row.number}</strong></td>
+                          <td>{row.customerName}</td>
+                          <td>{row.sentDate}</td>
+                          <td>{due}</td>
+                          <td className={remaining < 0 ? "timeline-overdue" : ""}>{remaining < 0 ? `已逾期 ${Math.abs(remaining)} 日` : remaining === 0 ? "今日到期" : `剩餘 ${remaining} 日`}</td>
+                          <td>
+                            <div className="municipal-compact-track" role="progressbar" aria-valuemin={0} aria-valuemax={45} aria-valuenow={clamped}>
+                              <div className={remaining < 0 ? "municipal-timeline-fill overdue" : "municipal-timeline-fill"} style={{ width: `${(clamped / 45) * 100}%` }} />
+                            </div>
+                            <small className={elapsed >= 45 && missing ? "municipal-deadline-inline" : "municipal-timeline-caption"}>{elapsed >= 45 && missing ? "已到 45 日，請填妥申請編號和批核金額。" : missing ? "申請編號／批核金額：未填妥" : "申請編號／批核金額：已填妥"}</small>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              <Pagination page={timelinePager.page} pages={timelinePager.pages} total={timelinePager.total} onChange={timelinePager.setPage} />
+            </>
           )}
         </div>
       )}
