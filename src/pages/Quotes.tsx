@@ -1012,7 +1012,8 @@ export function QuoteEditor() {
         if (data.invoiceDiscount !== undefined) setInvoiceDiscount(data.invoiceDiscount);
         if (data.invoiceNote !== undefined) setInvoiceNote(data.invoiceNote);
         if (data.handwrittenNumber !== undefined) setHandwrittenNumber(data.handwrittenNumber);
-        if (data.planChoice) setPlanChoice(data.planChoice);
+        // Payment plan is entered directly; legacy template choices are ignored.
+        setPlanChoice("custom");
         if (Array.isArray(data.customPlan)) setCustomPlan(data.customPlan);
         if (typeof data.insuranceDeleted === "boolean") setInsuranceDeleted(data.insuranceDeleted);
         setWizardStep(2);
@@ -2582,14 +2583,7 @@ export function QuoteEditor() {
                       <Field label="備註（選填）"><textarea aria-label="發票備註" rows={2} maxLength={1000} value={invoiceNote} onChange={(event) => setInvoiceNote(event.target.value)} placeholder="輸入會顯示在 Invoice 的備註" /></Field>
                     </>
                   )}
-                  {live && <Field label="付款計劃" required>
-                    <select value={planChoice} onChange={(event) => setPlanChoice(event.target.value as PaymentPlanChoice)}>
-                      {(Object.keys(PAYMENT_PLAN_NAMES) as PaymentPlanChoice[]).map((choice) => (
-                        <option key={choice} value={choice}>{PAYMENT_PLAN_NAMES[choice]}</option>
-                      ))}
-                    </select>
-                  </Field>}
-                  {live && planChoice === "custom" && (
+                  {live && (
                     <div className="payment-plan-editor">
                       {customPlan.map((row, index) => {
                         const amountCents = Math.max(0, Math.round((Number(row.amount) || 0) * 100));
