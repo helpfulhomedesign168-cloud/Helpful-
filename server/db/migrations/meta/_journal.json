@@ -484,6 +484,13 @@
       "when": 1797404860493,
       "tag": "0068_work_order_closing",
       "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "7",
+      "when": 1797415949495,
+      "tag": "0069_manual_quantity_pricing",
+      "breakpoints": true
     }
   ]
 }

@@ -2268,7 +2268,7 @@ export function QuoteEditor() {
                         ) : (
                           <Field
                             label={
-                              s.measure === "fixed" ? "項目數量" : "數量／套數"
+                              s.measure === "fixed" ? "項目數量" : "數量"
                             }
                             required
                           >

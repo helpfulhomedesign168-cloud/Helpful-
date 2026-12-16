@@ -177,7 +177,7 @@ function addItems(sheet: import("exceljs").Worksheet, invoice: InvoiceDetailData
       ...(detailLines.length ? [{ font: { name: FONT, size: 10.5, color: { argb: "FF6B7280" } }, text: `\n${detailLines.join("\n")}` }] : []),
     ] } as any;
     sheet.getCell(row, 7).value = invoiceQuantity(line);
-    sheet.getCell(row, 8).value = line.isTotalPrice || (line.priceAdjustmentCents ?? 0) !== 0 ? "總價" : documentMoney(invoiceUnitPrice(line) / 100);
+    sheet.getCell(row, 8).value = documentMoney(line.amountCents / 100);
     sheet.getCell(row, 9).value = documentMoney(line.amountCents / 100);
     style(sheet, row, 1, 9, { size: 11.5, valign: "top" });
     style(sheet, row, 1, 1, { size: 11.5, align: "center" });
