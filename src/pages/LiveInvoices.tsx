@@ -51,14 +51,12 @@ function statusLabel(status: string) {
   return STATUS_LABELS[status] ?? status;
 }
 
-function invoiceStatusLabel(invoice: { status: string; workOrderId?: string | null; workOrderCsOwnerRole?: string | null }) {
+function invoiceStatusLabel(invoice: { status: string; validPaidCents?: number; workOrderId?: string | null; workOrderCsOwnerRole?: string | null }) {
   if (invoice.status === "completed") return "已完成工程";
   if (["voided", "refunded", "partially_refunded"].includes(invoice.status)) return "已退訂";
   if (invoice.workOrderCsOwnerRole === "group_buy_cs") return "已發團購部";
   if (invoice.workOrderId) return "已發工程部";
-  // Workflow status: payment progress (partially_paid / paid) is shown by the
-  // collection bar; an invoice without a work order belongs to 未收訂金 in the
-  // same five-status taxonomy used by the status filter.
+  if (Number(invoice.validPaidCents ?? 0) > 0) return "已收部分訂金";
   return "未收訂金";
 }
 
@@ -116,7 +114,8 @@ export function LiveInvoices() {
       if (status === "voided") return ["voided", "refunded", "partially_refunded"].includes(row.status);
       if (status === "released_engineering") return Boolean(row.workOrderId) && row.workOrderCsOwnerRole !== "group_buy_cs" && !terminal;
       if (status === "released_group_buy") return Boolean(row.workOrderId) && row.workOrderCsOwnerRole === "group_buy_cs" && !terminal;
-      if (status === "issued") return !row.workOrderId && !terminal;
+      if (status === "issued") return !row.workOrderId && !terminal && Number(row.validPaidCents ?? 0) <= 0;
+      if (status === "partial_deposit") return !row.workOrderId && !terminal && Number(row.validPaidCents ?? 0) > 0;
       return true;
     })
     .sort((a, b) => {
@@ -150,6 +149,7 @@ export function LiveInvoices() {
             <select aria-label="Invoice狀態" value={status} onChange={(e) => setStatus(e.target.value)}>
               <option value="all">全部狀態</option>
               <option value="issued">未收訂金</option>
+              <option value="partial_deposit">已收部分訂金</option>
               <option value="released_engineering">已發工程部</option>
               <option value="released_group_buy">已發團購部</option>
               <option value="voided">已退訂</option>
