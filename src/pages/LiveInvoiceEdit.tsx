@@ -21,6 +21,14 @@ const CATEGORY_OPTIONS = [
 type StaffOption = { id: string; name: string; role: string; team?: string | null };
 type ServiceOption = { id: string; code: string; name: string; category: string; unit: string; priceCents: number; measure?: string; metadata?: { details?: string; notes?: string } | null };
 
+const INVOICE_EDIT_REASONS = [
+  "開單時打錯了",
+  "Sale/客人要更改",
+  "Sale寫單寫得太衰，誤會了",
+  "公司要求要改",
+  "唔好理，總知就係要改",
+] as const;
+
 type EditLine = {
   notes?: string;
   productStyleText?: string | null;
@@ -242,7 +250,7 @@ export function LiveInvoiceEdit() {
     event.preventDefault();
     if (!invoice || !accessToken) return;
     if (!reason.trim()) {
-      setError("請填寫修改原因。");
+      setError("請選擇修改原因。");
       return;
     }
     if (lines.length === 0 || lines.some((line) => !line.name.trim())) {
@@ -370,7 +378,7 @@ export function LiveInvoiceEdit() {
           </div>
           <div className="form-grid two">
             <Field label="單類"><label className="checkbox-label"><input type="checkbox" checked={isAdditional} onChange={(e) => setIsAdditional(e.target.checked)} /> 後加單</label></Field>
-            <Field label="修改原因" required><input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="例如：客戶加項" /></Field>
+            <Field label="修改原因" required><select value={reason} onChange={(e) => setReason(e.target.value)} required><option value="">請選擇修改原因</option>{INVOICE_EDIT_REASONS.map((item) => <option key={item} value={item}>{item}</option>)}</select></Field>
           </div>
           <Field label="單種" required>
             <div className="live-category-options">{CATEGORY_OPTIONS.map(([value, label]) => <label key={value}><input type="checkbox" checked={categories.includes(value)} onChange={() => toggleCategory(value)} />{label}</label>)}</div>
