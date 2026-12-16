@@ -13894,3 +13894,7 @@ textarea::placeholder {
 .payment-progress-track { display: flex; }
 .payment-progress-track > span { flex: 0 0 auto; }
 .payment-progress-track > .payment-progress-pending { background: #93c5fd; }
+
+.edit-dimension-fields { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 170px; }
+.edit-dimension-fields input { width: 65px; }
+.edit-dimension-fields select { width: 65px; }

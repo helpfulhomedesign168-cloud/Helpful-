@@ -133,6 +133,10 @@ export type InvoiceDetailData = InvoiceSummary & {
     name: string;
     position: string | null;
     quantity: string;
+    measure?: "area" | "length" | "quantity" | "fixed" | null;
+    length?: number | null;
+    width?: number | null;
+    dimensionUnit?: "呎" | "寸" | null;
     unit: string;
     unitPriceCents: number;
     amountCents: number;

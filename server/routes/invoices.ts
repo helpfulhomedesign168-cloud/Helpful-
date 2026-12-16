@@ -52,6 +52,10 @@ const lineSchema = z.object({
   name: z.string().trim().min(1).max(200),
   position: z.string().trim().max(120).optional(),
   quantity: z.number().positive().max(100000),
+  measure: z.enum(["area", "length", "quantity", "fixed"]).optional(),
+  length: z.number().nonnegative().optional(),
+  width: z.number().nonnegative().optional(),
+  dimensionUnit: z.enum(["呎", "寸"]).optional(),
   unit: z.string().trim().min(1).max(40),
   unitPriceCents: z.number().int().nonnegative(),
   amountCents: z.number().int().nonnegative().optional(),
@@ -521,6 +525,10 @@ async function invoiceDetail(id: string) {
       priceAdjustmentReason: (line.metadata as Record<string, unknown> | null)?.manualAmountReason ?? null,
       productStyleText: line.productStyleText,
       notes: (line.metadata as Record<string, unknown> | null)?.notes ?? null,
+      measure: ((line.metadata as Record<string, unknown> | null)?.measure as string | null) ?? null,
+      length: ((line.metadata as Record<string, unknown> | null)?.length as number | null) ?? null,
+      width: ((line.metadata as Record<string, unknown> | null)?.width as number | null) ?? null,
+      dimensionUnit: ((line.metadata as Record<string, unknown> | null)?.dimensionUnit as string | null) ?? null,
       showReasonOnInvoice: Boolean((line.metadata as Record<string, unknown> | null)?.showReasonOnInvoice),
       autoCreateService: Boolean((line.metadata as Record<string, unknown> | null)?.autoCreateService),
       commissionExcludedForSales: Boolean((line.metadata as Record<string, unknown> | null)?.commissionExcludedForSales),
@@ -1087,8 +1095,9 @@ invoicesRoute.post(
           amountCents: line.amountCents,
           sortOrder: index,
           productStyleText: line.productStyleText ?? null,
-          metadata: line._priceAdjustmentCents !== 0 || line.notes?.trim() || line.autoCreateService || line.commissionExcludedForSales
+          metadata: line._priceAdjustmentCents !== 0 || line.notes?.trim() || line.autoCreateService || line.commissionExcludedForSales || line.measure
             ? {
+                ...(line.measure ? { measure: line.measure, length: line.length, width: line.width, dimensionUnit: line.dimensionUnit } : {}),
                 ...(line._priceAdjustmentCents !== 0 ? {
                   priceAdjustmentCents: line._priceAdjustmentCents,
                   manualAmountReason: line._manualReason,
@@ -1134,6 +1143,7 @@ invoicesRoute.post(
         tx,
         { id: invoiceId, number: current.number, categories: input.categories },
         existingOrder?.id ?? null,
+        { syncLines: true },
       );
       await tx.insert(auditLogs).values({
         actorId,
@@ -1458,8 +1468,9 @@ invoicesRoute.post(
           amountCents: line.amountCents,
           sortOrder: index,
           productStyleText: line.productStyleText ?? null,
-          metadata: line._priceAdjustmentCents !== 0 || line.notes?.trim() || line.autoCreateService
+          metadata: line._priceAdjustmentCents !== 0 || line.notes?.trim() || line.autoCreateService || line.measure
             ? {
+                ...(line.measure ? { measure: line.measure, length: line.length, width: line.width, dimensionUnit: line.dimensionUnit } : {}),
                 ...(line._priceAdjustmentCents !== 0 ? {
                   priceAdjustmentCents: line._priceAdjustmentCents,
                   manualAmountReason: line._manualReason,

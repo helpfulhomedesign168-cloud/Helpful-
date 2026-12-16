@@ -19,7 +19,7 @@ const CATEGORY_OPTIONS = [
 ] as const;
 
 type StaffOption = { id: string; name: string; role: string; team?: string | null };
-type ServiceOption = { id: string; code: string; name: string; category: string; unit: string; priceCents: number; metadata?: { details?: string; notes?: string } | null };
+type ServiceOption = { id: string; code: string; name: string; category: string; unit: string; priceCents: number; measure?: string; metadata?: { details?: string; notes?: string } | null };
 
 type EditLine = {
   notes?: string;
@@ -34,6 +34,10 @@ type EditLine = {
   position: string;
   quantity: string;
   unit: string;
+  measure?: string | null;
+  length?: string;
+  width?: string;
+  dimensionUnit?: "呎" | "寸";
   unitPrice: string;
 };
 
@@ -125,6 +129,10 @@ export function LiveInvoiceEdit() {
             position: line.position ?? "",
             productStyleText: line.productStyleText ?? null,
             quantity: String(Number(line.quantity)),
+            measure: line.measure ?? null,
+            length: line.length == null ? "" : String(line.length),
+            width: line.width == null ? "" : String(line.width),
+            dimensionUnit: line.dimensionUnit ?? "寸",
             unit: line.unit,
             unitPrice: String(line.unitPriceCents / 100),
             manualAmountCents: (line.priceAdjustmentCents ?? 0) !== 0 ? line.amountCents : undefined,
@@ -195,6 +203,10 @@ export function LiveInvoiceEdit() {
       name: service.name,
       position: "",
       quantity: "1",
+      measure: service.measure ?? null,
+      length: "",
+      width: "",
+      dimensionUnit: "寸",
       unit: service.unit,
       unitPrice: String(service.priceCents / 100),
       productStyleText: null,
@@ -287,6 +299,10 @@ export function LiveInvoiceEdit() {
               position: line.position.trim() || undefined,
               productStyleText: line.productStyleText || undefined,
               quantity: Number(line.quantity) || 0,
+              measure: line.measure ?? undefined,
+              length: line.length === "" || line.length === undefined ? undefined : Number(line.length),
+              width: line.width === "" || line.width === undefined ? undefined : Number(line.width),
+              dimensionUnit: line.dimensionUnit,
               unit: line.unit.trim() || "項",
               unitPriceCents: Math.round((Number(line.unitPrice) || 0) * 100),
               amountCents: line.manualAmountCents ?? Math.round(
@@ -380,13 +396,22 @@ export function LiveInvoiceEdit() {
           <div className="live-edit-section-head"><div><h2>工程項目</h2><p>可逐項修改數量、單價；「改價」會改該項成交價。</p></div><Button type="button" onClick={() => setPickerOpen(true)}><Plus size={18} /> 新增項目</Button></div>
           <div className="table-scroll">
             <table className="invoice-list-table live-line-table">
-              <thead><tr><th>名稱</th><th>數量</th><th>單位</th><th>單價</th><th className="numeric">金額</th><th /></tr></thead>
+              <thead><tr><th>名稱</th><th>數量</th><th>單位</th><th>尺寸</th><th>單價</th><th className="numeric">金額</th><th /></tr></thead>
               <tbody>
                 {lines.map((line) => (
                   <tr key={line.key}>
                     <td><input value={line.name} onChange={(e) => updateLine(line.key, { name: e.target.value })} required /></td>
                     <td><input type="number" min="0.01" step="0.01" value={line.quantity} onChange={(e) => updateLine(line.key, { quantity: e.target.value })} required /></td>
                     <td><input value={line.unit} onChange={(e) => updateLine(line.key, { unit: e.target.value })} required /></td>
+                    <td>
+                      {line.measure === "area" || line.measure === "length" ? (
+                        <div className="edit-dimension-fields">
+                          <input aria-label="長度" type="number" min="0" step="0.01" value={line.length ?? ""} onChange={(e) => updateLine(line.key, { length: e.target.value })} placeholder={line.measure === "area" ? "闊度" : "長度"} />
+                          {line.measure === "area" && <><span>×</span><input aria-label="寬度" type="number" min="0" step="0.01" value={line.width ?? ""} onChange={(e) => updateLine(line.key, { width: e.target.value })} placeholder="高度" /></>}
+                          <select aria-label="尺寸單位" value={line.dimensionUnit ?? "寸"} onChange={(e) => updateLine(line.key, { dimensionUnit: e.target.value as "呎" | "寸" })}><option value="呎">呎</option><option value="寸">寸</option></select>
+                        </div>
+                      ) : <span className="muted">—</span>}
+                    </td>
                     <td><input type="number" min="0" step="0.01" value={line.unitPrice} onChange={(e) => updateLine(line.key, { unitPrice: e.target.value })} required /></td>
                     <td className="numeric">{money((line.manualAmountCents ?? Math.round((Number(line.quantity) || 0) * (Number(line.unitPrice) || 0) * 100)) / 100)}{["invoice_clerk", "admin"].includes(user?.role ?? "") && <Button type="button" variant="ghost" onClick={() => { const idx = lines.findIndex((item) => item.key === line.key); setManualLineIndex(idx); setManualLineValue(String((line.manualAmountCents ?? Math.round((Number(line.quantity) || 0) * (Number(line.unitPrice) || 0) * 100)) / 100)); setManualLineReasonType(line.manualReason && !MANUAL_PRICE_REASONS.includes(line.manualReason as never) ? "其他" : (line.manualReason ?? "")); setManualLineReasonOther(line.manualReason && !MANUAL_PRICE_REASONS.includes(line.manualReason as never) ? line.manualReason : ""); setManualShowReason(Boolean(line.showReasonOnInvoice)); }}>改價</Button>}</td>
                     <td><button type="button" className="icon-button" aria-label="移除項目" onClick={() => setLines((current) => current.filter((item) => item.key !== line.key))}><Trash2 size={18} /></button></td>

@@ -41,10 +41,10 @@ async function copyInvoiceLinesToMunicipal(tx: Tx, invoiceId: string, municipalO
     name: line.name,
     description: (line.metadata as Record<string, unknown> | null)?.notes as string | undefined ?? null,
     position: line.position,
-    measure: null,
-    length: null,
-    width: null,
-    dimensionUnit: null,
+    measure: ((line.metadata as Record<string, unknown> | null)?.measure as string | null) ?? null,
+    length: ((line.metadata as Record<string, unknown> | null)?.length as number | null) ?? null,
+    width: ((line.metadata as Record<string, unknown> | null)?.width as number | null) ?? null,
+    dimensionUnit: ((line.metadata as Record<string, unknown> | null)?.dimensionUnit as string | null) ?? null,
     quantity: line.quantity,
     unit: line.unit,
     unitPriceCents: Number(line.quantity) > 0 ? Math.round(line.amountCents / Number(line.quantity)) : line.unitPriceCents,
@@ -54,13 +54,15 @@ async function copyInvoiceLinesToMunicipal(tx: Tx, invoiceId: string, municipalO
   })));
 }
 
-async function fillMunicipalHeader(tx: Tx, invoiceId: string, municipalOrderId: string) {
+async function fillMunicipalHeader(tx: Tx, invoiceId: string, municipalOrderId: string, force = false) {
   const [row] = await tx
     .select({
       salesName: invoices.salesName,
       supervisorName: invoices.supervisorName,
       team: invoices.team,
       notes: invoices.notes,
+      priceAdjustmentCents: invoices.priceAdjustmentCents,
+      priceAdjustmentReason: invoices.priceAdjustmentReason,
       customerName: customers.name,
       customerPhone: customers.phone,
       customerContactName: customers.contactName,
@@ -79,12 +81,13 @@ async function fillMunicipalHeader(tx: Tx, invoiceId: string, municipalOrderId: 
     .from(municipalOrders)
     .where(eq(municipalOrders.id, municipalOrderId))
     .limit(1);
-  if (existing?.customerName && (existing.customerContactName || existing.customerContactPhone)) return;
+  if (!force && existing?.customerName && (existing.customerContactName || existing.customerContactPhone)) return;
   await tx.update(municipalOrders).set({
     salesName: row.salesName,
     supervisorName: row.supervisorName,
     team: row.team,
     notes: row.notes,
+    discountCents: row.priceAdjustmentReason === "總價折扣" ? Math.max(0, -Number(row.priceAdjustmentCents ?? 0)) : 0,
     customerName: row.customerName,
     customerPhone: row.customerPhone,
     customerContactName: row.customerContactName,
@@ -115,7 +118,7 @@ export async function ensureMunicipalOrder(
         .where(eq(municipalOrders.id, existing.id));
     }
     await copyInvoiceLinesToMunicipal(tx, invoice.id, existing.id, Boolean(options?.syncLines));
-    await fillMunicipalHeader(tx, invoice.id, existing.id);
+    await fillMunicipalHeader(tx, invoice.id, existing.id, Boolean(options?.syncLines));
     return existing.id as string;
   }
   const [created] = await tx

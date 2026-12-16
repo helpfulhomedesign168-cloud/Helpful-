@@ -36591,10 +36591,10 @@ async function copyInvoiceLinesToMunicipal(tx, invoiceId, municipalOrderId, repl
     name: line2.name,
     description: line2.metadata?.notes ?? null,
     position: line2.position,
-    measure: null,
-    length: null,
-    width: null,
-    dimensionUnit: null,
+    measure: line2.metadata?.measure ?? null,
+    length: line2.metadata?.length ?? null,
+    width: line2.metadata?.width ?? null,
+    dimensionUnit: line2.metadata?.dimensionUnit ?? null,
     quantity: line2.quantity,
     unit: line2.unit,
     unitPriceCents: Number(line2.quantity) > 0 ? Math.round(line2.amountCents / Number(line2.quantity)) : line2.unitPriceCents,
@@ -36603,12 +36603,14 @@ async function copyInvoiceLinesToMunicipal(tx, invoiceId, municipalOrderId, repl
     productStyleText: line2.productStyleText
   })));
 }
-async function fillMunicipalHeader(tx, invoiceId, municipalOrderId) {
+async function fillMunicipalHeader(tx, invoiceId, municipalOrderId, force = false) {
   const [row] = await tx.select({
     salesName: invoices.salesName,
     supervisorName: invoices.supervisorName,
     team: invoices.team,
     notes: invoices.notes,
+    priceAdjustmentCents: invoices.priceAdjustmentCents,
+    priceAdjustmentReason: invoices.priceAdjustmentReason,
     customerName: customers.name,
     customerPhone: customers.phone,
     customerContactName: customers.contactName,
@@ -36619,12 +36621,13 @@ async function fillMunicipalHeader(tx, invoiceId, municipalOrderId) {
   }).from(invoices).leftJoin(customers, eq(customers.id, invoices.customerId)).where(eq(invoices.id, invoiceId)).limit(1);
   if (!row) return;
   const [existing] = await tx.select({ customerName: municipalOrders.customerName, customerContactName: municipalOrders.customerContactName, customerContactPhone: municipalOrders.customerContactPhone }).from(municipalOrders).where(eq(municipalOrders.id, municipalOrderId)).limit(1);
-  if (existing?.customerName && (existing.customerContactName || existing.customerContactPhone)) return;
+  if (!force && existing?.customerName && (existing.customerContactName || existing.customerContactPhone)) return;
   await tx.update(municipalOrders).set({
     salesName: row.salesName,
     supervisorName: row.supervisorName,
     team: row.team,
     notes: row.notes,
+    discountCents: row.priceAdjustmentReason === "\u7E3D\u50F9\u6298\u6263" ? Math.max(0, -Number(row.priceAdjustmentCents ?? 0)) : 0,
     customerName: row.customerName,
     customerPhone: row.customerPhone,
     customerContactName: row.customerContactName,
@@ -36642,7 +36645,7 @@ async function ensureMunicipalOrder(tx, invoice, workOrderId, options) {
       await tx.update(municipalOrders).set({ workOrderId, updatedAt: /* @__PURE__ */ new Date() }).where(eq(municipalOrders.id, existing.id));
     }
     await copyInvoiceLinesToMunicipal(tx, invoice.id, existing.id, Boolean(options?.syncLines));
-    await fillMunicipalHeader(tx, invoice.id, existing.id);
+    await fillMunicipalHeader(tx, invoice.id, existing.id, Boolean(options?.syncLines));
     return existing.id;
   }
   const [created] = await tx.insert(municipalOrders).values({
@@ -36675,6 +36678,10 @@ var lineSchema = external_exports.object({
   name: external_exports.string().trim().min(1).max(200),
   position: external_exports.string().trim().max(120).optional(),
   quantity: external_exports.number().positive().max(1e5),
+  measure: external_exports.enum(["area", "length", "quantity", "fixed"]).optional(),
+  length: external_exports.number().nonnegative().optional(),
+  width: external_exports.number().nonnegative().optional(),
+  dimensionUnit: external_exports.enum(["\u544E", "\u5BF8"]).optional(),
   unit: external_exports.string().trim().min(1).max(40),
   unitPriceCents: external_exports.number().int().nonnegative(),
   amountCents: external_exports.number().int().nonnegative().optional(),
@@ -37055,6 +37062,10 @@ async function invoiceDetail(id) {
       priceAdjustmentReason: line2.metadata?.manualAmountReason ?? null,
       productStyleText: line2.productStyleText,
       notes: line2.metadata?.notes ?? null,
+      measure: line2.metadata?.measure ?? null,
+      length: line2.metadata?.length ?? null,
+      width: line2.metadata?.width ?? null,
+      dimensionUnit: line2.metadata?.dimensionUnit ?? null,
       showReasonOnInvoice: Boolean(line2.metadata?.showReasonOnInvoice),
       autoCreateService: Boolean(line2.metadata?.autoCreateService),
       commissionExcludedForSales: Boolean(line2.metadata?.commissionExcludedForSales)
@@ -37481,7 +37492,8 @@ invoicesRoute.post(
             amountCents: line2.amountCents,
             sortOrder: index2,
             productStyleText: line2.productStyleText ?? null,
-            metadata: line2._priceAdjustmentCents !== 0 || line2.notes?.trim() || line2.autoCreateService || line2.commissionExcludedForSales ? {
+            metadata: line2._priceAdjustmentCents !== 0 || line2.notes?.trim() || line2.autoCreateService || line2.commissionExcludedForSales || line2.measure ? {
+              ...line2.measure ? { measure: line2.measure, length: line2.length, width: line2.width, dimensionUnit: line2.dimensionUnit } : {},
               ...line2._priceAdjustmentCents !== 0 ? {
                 priceAdjustmentCents: line2._priceAdjustmentCents,
                 manualAmountReason: line2._manualReason,
@@ -37520,7 +37532,8 @@ invoicesRoute.post(
         await ensureMunicipalOrder(
           tx,
           { id: invoiceId, number: current.number, categories: input2.categories },
-          existingOrder?.id ?? null
+          existingOrder?.id ?? null,
+          { syncLines: true }
         );
         await tx.insert(auditLogs).values({
           actorId,
@@ -37796,7 +37809,8 @@ invoicesRoute.post(
             amountCents: line2.amountCents,
             sortOrder: index2,
             productStyleText: line2.productStyleText ?? null,
-            metadata: line2._priceAdjustmentCents !== 0 || line2.notes?.trim() || line2.autoCreateService ? {
+            metadata: line2._priceAdjustmentCents !== 0 || line2.notes?.trim() || line2.autoCreateService || line2.measure ? {
+              ...line2.measure ? { measure: line2.measure, length: line2.length, width: line2.width, dimensionUnit: line2.dimensionUnit } : {},
               ...line2._priceAdjustmentCents !== 0 ? {
                 priceAdjustmentCents: line2._priceAdjustmentCents,
                 manualAmountReason: line2._manualReason,
