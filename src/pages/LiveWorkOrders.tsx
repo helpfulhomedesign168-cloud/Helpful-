@@ -378,18 +378,14 @@ export function LiveWorkOrders({ mode }: { mode: "handoff" | "orders" }) {
                     className="invoice-clickable-row"
                     tabIndex={0}
                     onMouseEnter={() => {
-                      if (mode === "orders") {
-                        void apiRequest(`/work-orders/${row.id}`, accessToken).catch(() => {});
-                      }
+                      void apiRequest(`/work-orders/${row.id}`, accessToken).catch(() => {});
                     }}
                     onFocus={() => {
-                      if (mode === "orders") {
-                        void apiRequest(`/work-orders/${row.id}`, accessToken).catch(() => {});
-                      }
+                      void apiRequest(`/work-orders/${row.id}`, accessToken).catch(() => {});
                     }}
-                    onClick={() => mode === "orders" && nav(`/orders/${row.id}`)}
+                    onClick={() => nav(`/orders/${row.id}`)}
                     onKeyDown={(event) => {
-                      if (mode === "orders" && (event.key === "Enter" || event.key === " ")) {
+                      if (event.key === "Enter" || event.key === " ") {
                         event.preventDefault();
                         nav(`/orders/${row.id}`);
                       }
@@ -405,6 +401,9 @@ export function LiveWorkOrders({ mode }: { mode: "handoff" | "orders" }) {
                     <td><span className={row.status === "unassigned" ? "unassigned-status" : ""}><Badge strong={row.status === "completed"}>{workOrderStatusLabel(row)}</Badge></span></td>
                     <td>
                       <div className="table-actions">
+                        {mode === "handoff" && <Button variant="ghost" onClick={(event) => { event.stopPropagation(); nav(`/orders/${row.id}`); }}>
+                          查看工程單
+                        </Button>}
                         <Button variant="ghost" onClick={(event) => { event.stopPropagation(); nav(`/invoices/${row.invoiceId}`); }}>
                           預覽 Invoice
                         </Button>
