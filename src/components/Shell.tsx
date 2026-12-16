@@ -164,6 +164,7 @@ export function Shell() {
             ["/receipts", "收據登記", FileText],
             ["/customers", "客戶", Users],
             ["/municipal-orders", "市建單", FileText],
+            ["/services", "工程價目", Tags],
           ]
       : actor.role === "clerk" || actor.role === "finance_supervisor"
           ? [

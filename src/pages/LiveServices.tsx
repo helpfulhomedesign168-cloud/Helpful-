@@ -44,7 +44,7 @@ export function LiveServices() {
   const [linkPicker, setLinkPicker] = useState(false);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
-  const canEdit = ["admin", "admin_staff", "cs_supervisor"].includes(user?.role ?? "");
+  const canEdit = ["admin", "admin_staff", "cs_supervisor", "invoice_clerk"].includes(user?.role ?? "");
   const canDelete = ["admin", "cs_supervisor"].includes(user?.role ?? "");
   async function load() {
     try {

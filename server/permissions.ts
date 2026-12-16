@@ -51,6 +51,7 @@ const baseClerk: Capability[] = [
   "municipal.read",
   "municipal.write",
   "custom_work.create",
+  "catalog.manage",
 ];
 
 const finance: Capability[] = [

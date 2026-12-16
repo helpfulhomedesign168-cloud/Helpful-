@@ -35267,7 +35267,8 @@ var baseClerk = [
   "workorder.read",
   "municipal.read",
   "municipal.write",
-  "custom_work.create"
+  "custom_work.create",
+  "catalog.manage"
 ];
 var finance = [
   "customer.read",
