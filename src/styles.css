@@ -3587,6 +3587,7 @@ textarea {
 .contractor-table td:nth-child(4) {
   color: #4f574b;
   line-height: 1.45;
+  text-align: right;
 }
 .contractor-table td:nth-child(5) {
   text-align: right;
