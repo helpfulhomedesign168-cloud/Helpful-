@@ -278,6 +278,8 @@ export function LiveInvoiceDetail() {
   const [paymentMethod, setPaymentMethod] = useState("fps");
   const [paymentAccount, setPaymentAccount] = useState<string>(BANK_ACCOUNTS.fps[0]);
   const [paymentCustody, setPaymentCustody] = useState<"company" | "sales">("company");
+  const [paymentReference, setPaymentReference] = useState("");
+  const [paymentNotes, setPaymentNotes] = useState("");
   const [paymentDate, setPaymentDate] = useState(todayLocal);
   const [paymentSaving, setPaymentSaving] = useState(false);
   const [proofFileId, setProofFileId] = useState("");
@@ -369,6 +371,8 @@ export function LiveInvoiceDetail() {
           custody: paymentCustody,
           cleared: confirm,
           paidAt: paymentDate,
+          reference: paymentReference.trim() || undefined,
+          notes: paymentNotes.trim() || undefined,
           confirm,
           proofFileId: proofFileId || undefined,
         }),
@@ -379,6 +383,8 @@ export function LiveInvoiceDetail() {
       setPaymentCustody("company");
       setProofFileId("");
       setProofName("");
+      setPaymentReference("");
+      setPaymentNotes("");
       setPaymentNotice(
         confirm
           ? "付款已確認，Invoice 已更新。"
@@ -521,12 +527,20 @@ export function LiveInvoiceDetail() {
     }
   }
 
+  function selectPaymentStage(value: number) {
+    setPaymentStage(value);
+    const stage = invoice?.paymentStatus?.installments.find((row) => row.installment === value);
+    if (stage) setPaymentAmount(String(Math.max(0, stage.amountCents - stage.receivedCents - stage.pendingCents) / 100));
+  }
+
   function openPayment(stage: { installment: number; amountCents: number; receivedCents: number; pendingCents: number }) {
     setPaymentStage(stage.installment);
     setPaymentAmount(String(Math.max(0, stage.amountCents - stage.receivedCents - stage.pendingCents) / 100));
     setPaymentDate(todayLocal());
     setProofFileId("");
     setProofName("");
+    setPaymentReference("");
+    setPaymentNotes("");
     setPaymentNotice("");
     setPaymentOpen(true);
   }
@@ -770,6 +784,13 @@ export function LiveInvoiceDetail() {
               {paymentNotice && <p className="form-error">{paymentNotice}</p>}
               <p className="payment-stage-limit">本期最低應收：<strong>{money(stageRemainingCents / 100)}</strong><span className="payment-stage-divider">·</span>可預收至：<strong>{money(totalRemainingCents / 100)}</strong>{paymentOverTotal && <span className="form-error"> 已超過發票尚可收金額</span>}</p>
               <div className="form-grid two">
+                <Field label="期數" required>
+                  <select value={paymentStage} onChange={(event) => selectPaymentStage(Number(event.target.value))}>
+                    {(invoice.paymentStatus?.installments ?? []).map((stage) => (
+                      <option key={stage.installment} value={stage.installment}>{stage.label}（尚欠 {money(Math.max(0, stage.amountCents - stage.receivedCents - stage.pendingCents) / 100)}）</option>
+                    ))}
+                  </select>
+                </Field>
                 <Field label="付款金額" required>
                   <input
                     type="number"
@@ -797,47 +818,49 @@ export function LiveInvoiceDetail() {
                     <option value="na">N/A</option>
                   </select>
                 </Field>
+                <Field label="入數戶口" required>
+                  <select value={paymentAccount} onChange={(e) => setPaymentAccount(e.target.value)} disabled={accountOptions(paymentMethod).length === 0}>
+                    {accountOptions(paymentMethod).length === 0 ? <option value="">N/A</option> : accountOptions(paymentMethod).map((account) => <option key={account} value={account}>{account}</option>)}
+                  </select>
+                </Field>
+                <Field label="收款位置">
+                  <select value={paymentCustody} onChange={(event) => setPaymentCustody(event.target.value as "company" | "sales")}>
+                    <option value="company">公司戶口／公司</option>
+                    <option value="sales">Sales 保管</option>
+                  </select>
+                </Field>
+                <Field label="參考資料"><input value={paymentReference} onChange={(e) => setPaymentReference(e.target.value)} /></Field>
+                <Field label="備註"><input value={paymentNotes} onChange={(e) => setPaymentNotes(e.target.value)} /></Field>
+                <Field label="上載入數單">
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp,application/pdf"
+                    disabled={proofUploading}
+                    onChange={async (event) => {
+                      const file = event.target.files?.[0];
+                      if (!file || !accessToken) return;
+                      setProofUploading(true);
+                      try {
+                        const data = new FormData();
+                        data.append("file", file);
+                        const uploaded = await apiUpload<{ id: string; filename: string }>(
+                          `/invoices/${id}/proofs`,
+                          accessToken,
+                          data,
+                        );
+                        setProofFileId(uploaded.id);
+                        setProofName(uploaded.filename);
+                      } catch (e) {
+                        setPaymentNotice(e instanceof ApiError ? e.message : "付款證明上載失敗。");
+                      } finally {
+                        setProofUploading(false);
+                        event.target.value = "";
+                      }
+                    }}
+                  />
+                  {proofUploading ? <small>上載中…</small> : proofName ? <small>已上載：{proofName}</small> : null}
+                </Field>
               </div>
-              {accountOptions(paymentMethod).length > 0 && <Field label="入數戶口" required>
-                <div className="payment-account-options">
-                  {accountOptions(paymentMethod).map((account) => <label key={account}><input type="radio" name="payment-account" checked={paymentAccount === account} onChange={() => setPaymentAccount(account)} /> {account}</label>)}
-                </div>
-              </Field>}
-              <Field label="收款位置">
-                <select value={paymentCustody} onChange={(event) => setPaymentCustody(event.target.value as "company" | "sales")}>
-                  <option value="company">公司戶口／公司</option>
-                  <option value="sales">Sales 保管</option>
-                </select>
-              </Field>
-              <Field label="付款證明">
-                <input
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp,application/pdf"
-                  disabled={proofUploading}
-                  onChange={async (event) => {
-                    const file = event.target.files?.[0];
-                    if (!file || !accessToken) return;
-                    setProofUploading(true);
-                    try {
-                      const data = new FormData();
-                      data.append("file", file);
-                      const uploaded = await apiUpload<{ id: string; filename: string }>(
-                        `/invoices/${id}/proofs`,
-                        accessToken,
-                        data,
-                      );
-                      setProofFileId(uploaded.id);
-                      setProofName(uploaded.filename);
-                    } catch (e) {
-                      setPaymentNotice(e instanceof ApiError ? e.message : "付款證明上載失敗。");
-                    } finally {
-                      setProofUploading(false);
-                      event.target.value = "";
-                    }
-                  }}
-                />
-                {proofUploading ? <small>上載中…</small> : proofName ? <small>已上載：{proofName}</small> : null}
-              </Field>
               <div className="dialog-actions">
                 <Button type="button" onClick={() => setPaymentOpen(false)}>取消</Button>
                 <Button
