@@ -653,6 +653,7 @@ invoicesRoute.get(
         categories: invoices.categories,
         totalCents: invoices.totalCents,
         validPaidCents: invoices.validPaidCents,
+        pendingPaidCents: sql<number>`coalesce((select sum(p.amount_cents) from payments p where p.invoice_id = ${invoices.id} and p.status = 'pending'), 0)::int`,
         salesName: invoices.salesName,
         discountRate: invoices.discountRate,
         team: invoices.team,
@@ -676,7 +677,7 @@ invoicesRoute.get(
       .orderBy(desc(invoices.createdAt))
       .limit(limit);
     if (!hasCapability(user.role, "payment.read") && !hasCapability(user.role, "payment.progress.read")) {
-      return c.json(rows.map((row) => ({ ...row, validPaidCents: 0 })));
+      return c.json(rows.map((row) => ({ ...row, validPaidCents: 0, pendingPaidCents: 0 })));
     }
     return c.json(rows);
   },

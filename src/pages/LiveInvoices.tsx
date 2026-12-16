@@ -183,6 +183,10 @@ export function LiveInvoices() {
                   const percent = invoice.totalCents
                     ? Math.round((invoice.validPaidCents / invoice.totalCents) * 100)
                     : 0;
+                  const pendingPaidCents = invoice.pendingPaidCents ?? 0;
+                  const pendingPercent = invoice.totalCents
+                    ? Math.min(100 - percent, Math.round((pendingPaidCents / invoice.totalCents) * 100))
+                    : 0;
                   return (
                     <tr
                       key={invoice.id}
@@ -209,11 +213,12 @@ export function LiveInvoices() {
                       <td>
                         <div className="payment-progress">
                           <div className="payment-progress-label">
-                            <span>已核 {money(invoice.validPaidCents / 100)}</span>
+                            <span>已核 {money(invoice.validPaidCents / 100)}{pendingPaidCents > 0 ? ` · 待核 ${money(pendingPaidCents / 100)}` : ""}</span>
                             <strong>{percent}%</strong>
                           </div>
-                          <div className="payment-progress-track" role="progressbar" aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100}>
+                          <div className="payment-progress-track" role="progressbar" aria-valuenow={percent + pendingPercent} aria-valuemin={0} aria-valuemax={100}>
                             <span style={{ width: `${Math.min(100, percent)}%` }} />
+                            {pendingPercent > 0 && <span className="payment-progress-pending" style={{ width: `${pendingPercent}%` }} />}
                           </div>
                         </div>
                       </td>

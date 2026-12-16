@@ -37180,6 +37180,7 @@ invoicesRoute.get(
       categories: invoices.categories,
       totalCents: invoices.totalCents,
       validPaidCents: invoices.validPaidCents,
+      pendingPaidCents: sql`coalesce((select sum(p.amount_cents) from payments p where p.invoice_id = ${invoices.id} and p.status = 'pending'), 0)::int`,
       salesName: invoices.salesName,
       discountRate: invoices.discountRate,
       team: invoices.team,
@@ -37195,7 +37196,7 @@ invoicesRoute.get(
       workOrderCsOwnerRole: users.role
     }).from(invoices).innerJoin(customers, eq(invoices.customerId, customers.id)).leftJoin(parentInvoice, eq(invoices.parentInvoiceId, parentInvoice.id)).leftJoin(workOrders, eq(workOrders.invoiceId, invoices.id)).leftJoin(users, eq(users.id, workOrders.csOwnerId)).where(conditions.length ? and(...conditions) : void 0).orderBy(desc(invoices.createdAt)).limit(limit3);
     if (!hasCapability(user.role, "payment.read") && !hasCapability(user.role, "payment.progress.read")) {
-      return c2.json(rows.map((row) => ({ ...row, validPaidCents: 0 })));
+      return c2.json(rows.map((row) => ({ ...row, validPaidCents: 0, pendingPaidCents: 0 })));
     }
     return c2.json(rows);
   }

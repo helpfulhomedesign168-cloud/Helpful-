@@ -85,6 +85,7 @@ export type InvoiceSummary = {
   parentInvoiceNumber?: string | null;
   totalCents: number;
   validPaidCents: number;
+  pendingPaidCents?: number;
   salesName: string | null;
   createdAt: string;
   customerName: string;

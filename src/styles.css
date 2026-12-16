@@ -13890,3 +13890,7 @@ textarea::placeholder {
 .workorder-summary-depts span { color: #6b7280; font-size: 12px; }
 .workorder-summary-depts strong { color: #374151; font-size: 17px; }
 @media (max-width: 700px) { .workorder-summary-depts { gap: 16px; } .workorder-summary-depts div { min-width: 0; padding-left: 10px; } }
+
+.payment-progress-track { display: flex; }
+.payment-progress-track > span { flex: 0 0 auto; }
+.payment-progress-track > .payment-progress-pending { background: #93c5fd; }
