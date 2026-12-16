@@ -3565,10 +3565,11 @@ textarea {
   width: 17%;
 }
 .contractor-table th:nth-child(3) {
-  width: 13%;
+  width: 45%;
 }
 .contractor-table th:nth-child(4) {
-  width: 32%;
+  width: 12%;
+  text-align: right;
 }
 .contractor-table th:nth-child(5) {
   width: 12%;
