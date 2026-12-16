@@ -53,12 +53,13 @@ function statusLabel(status: string) {
 
 function invoiceStatusLabel(invoice: { status: string; workOrderId?: string | null; workOrderCsOwnerRole?: string | null }) {
   if (invoice.status === "completed") return "已完成工程";
-  if (invoice.status === "voided") return "已退訂";
-  if (invoice.status === "refunded") return "已退款";
-  if (invoice.status === "partially_refunded") return "部分退款";
+  if (["voided", "refunded", "partially_refunded"].includes(invoice.status)) return "已退訂";
   if (invoice.workOrderCsOwnerRole === "group_buy_cs") return "已發團購部";
   if (invoice.workOrderId) return "已發工程部";
-  return statusLabel(invoice.status);
+  // Workflow status: payment progress (partially_paid / paid) is shown by the
+  // collection bar; an invoice without a work order belongs to 未收訂金 in the
+  // same five-status taxonomy used by the status filter.
+  return "未收訂金";
 }
 
 const BANK_ACCOUNTS = {
@@ -79,7 +80,6 @@ export function LiveInvoices() {
   const [sortOrder, setSortOrder] = useState<"newest" | "oldest">("newest");
   const [salesFilter, setSalesFilter] = useState("all");
   const [categoryFilter, setCategoryFilter] = useState("all");
-  const statusFilterValue = status === "released_engineering" || status === "released_group_buy" ? "all" : status;
   const [rows, setRows] = useState<InvoiceSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -91,7 +91,6 @@ export function LiveInvoices() {
     setError("");
     const params = new URLSearchParams({ limit: "100" });
     if (search.trim()) params.set("q", search.trim());
-    if (statusFilterValue !== "all") params.set("status", statusFilterValue);
     apiRequest<InvoiceSummary[]>(`/invoices?${params}`, accessToken)
       .then((data) => {
         if (!cancelled) setRows(data);
@@ -105,15 +104,19 @@ export function LiveInvoices() {
     return () => {
       cancelled = true;
     };
-  }, [accessToken, search, status, statusFilterValue]);
+  }, [accessToken, search]);
 
   const salesNames = Array.from(new Set(rows.map((row) => row.salesName).filter((name): name is string => Boolean(name)))).sort();
   const visibleRows = rows
     .filter((row) => salesFilter === "all" || row.salesName === salesFilter)
     .filter((row) => categoryFilter === "all" || row.categories.includes(categoryFilter))
     .filter((row) => {
-      if (status === "released_engineering") return Boolean(row.workOrderId) && row.workOrderCsOwnerRole !== "group_buy_cs" && !["completed", "voided", "refunded", "partially_refunded"].includes(row.status);
-      if (status === "released_group_buy") return Boolean(row.workOrderId) && row.workOrderCsOwnerRole === "group_buy_cs" && !["completed", "voided", "refunded", "partially_refunded"].includes(row.status);
+      const terminal = ["completed", "voided", "refunded", "partially_refunded"].includes(row.status);
+      if (status === "completed") return row.status === "completed";
+      if (status === "voided") return ["voided", "refunded", "partially_refunded"].includes(row.status);
+      if (status === "released_engineering") return Boolean(row.workOrderId) && row.workOrderCsOwnerRole !== "group_buy_cs" && !terminal;
+      if (status === "released_group_buy") return Boolean(row.workOrderId) && row.workOrderCsOwnerRole === "group_buy_cs" && !terminal;
+      if (status === "issued") return !row.workOrderId && !terminal;
       return true;
     })
     .sort((a, b) => {
@@ -557,7 +560,7 @@ export function LiveInvoiceDetail() {
             </Button>
           )}
           {canRelease && !invoice.workOrder && !["voided", "refunded", "partially_refunded", "completed"].includes(invoice.status) && <Button variant="primary" onClick={() => nav(`/invoices/${id}/step4`)}>出工程單</Button>}
-          <Badge strong={invoice.status === "completed"}>{statusLabel(invoice.status)}</Badge>
+          <Badge strong={invoice.status === "completed"}>{invoiceStatusLabel({ ...invoice, workOrderId: invoice.workOrder?.id ?? invoice.workOrderId, workOrderCsOwnerRole: invoice.workOrder?.csOwnerRole ?? invoice.workOrderCsOwnerRole })}</Badge>
         </div>
       </div>
       <div className="list-panel invoice-detail-panel">
