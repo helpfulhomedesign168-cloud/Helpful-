@@ -15,6 +15,8 @@ type WorkOrderRow = {
   startDate: string | null;
   endDate: string | null;
   releasedAt: string | null;
+  completedAt?: string | null;
+  closedAt?: string | null;
   invoiceId: string;
   invoiceNumber: string;
   salesName: string | null;
@@ -84,6 +86,8 @@ type Deduction = {
 };
 
 type WorkOrderDetailData = WorkOrderRow & {
+  pendingFinalCents: number;
+  closedBy: string | null;
   notes: string | null;
   dateChanges: Array<{ start: string | null; end: string | null; newStart?: string | null; newEnd?: string | null; reason?: string; at: string }>;
   completedAt: string | null;
@@ -123,6 +127,25 @@ const STATUS: Record<string, string> = {
   completed: "已完成",
 };
 
+function workOrderStatusLabel(row: { status: string; closedAt?: string | null }) {
+  if (row.status === "completed") return row.closedAt ? "已 closing" : "工程完成・待收尾數";
+  return STATUS[row.status] ?? row.status;
+}
+
+type WorkOrderClosingSummary = { month: string; collectedCents: number; collectedCount: number; closedCount: number; pendingFinalCents: number; pendingFinalCount: number; outstandingCents: number; outstandingCount: number };
+
+const FINAL_BANK_ACCOUNTS = {
+  bank: ["中國銀行 012 866 2028 1718", "匯豐銀行 004 521 363952 838"],
+  fps: ["中國銀行 130341225", "匯豐銀行 130739378"],
+} as const;
+function finalAccountOptions(method: string) {
+  if (method === "na") return [];
+  return method === "fps" ? FINAL_BANK_ACCOUNTS.fps : FINAL_BANK_ACCOUNTS.bank;
+}
+function todayHktDate() {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Hong_Kong", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+}
+
 function WorkOrderSummaryStrip({
   summary,
   supervisor,
@@ -157,6 +180,23 @@ function WorkOrderSummaryStrip({
   );
 }
 
+function WorkOrderClosingStrip({ summary, monthFilter }: { summary: WorkOrderClosingSummary; monthFilter: string }) {
+  const monthLabel = monthFilter === "all" ? "本月" : `${Number(monthFilter.slice(5, 7))}月份`;
+  return (
+    <div className="workorder-closing-strip">
+      <div className="workorder-closing-main">
+        <span>{monthLabel}收尾</span>
+        <strong>已收回尾數 {money(summary.collectedCents / 100)}</strong>
+        <small>已 closing {summary.closedCount} 張</small>
+      </div>
+      <div className="workorder-closing-depts">
+        <div><span>待收尾數（{summary.outstandingCount}張）</span><strong>{money(summary.outstandingCents / 100)}</strong></div>
+        <div><span>待核對尾數（{summary.pendingFinalCount}張）</span><strong>{money(summary.pendingFinalCents / 100)}</strong></div>
+      </div>
+    </div>
+  );
+}
+
 export function LiveWorkOrders({ mode }: { mode: "handoff" | "orders" }) {
   const { accessToken, user } = useAuth();
   const canAssignCs = ["cs_supervisor", "admin", "admin_staff"].includes(user?.role ?? "");
@@ -175,6 +215,7 @@ export function LiveWorkOrders({ mode }: { mode: "handoff" | "orders" }) {
   const [sortOrder, setSortOrder] = useState<"newest" | "oldest">("newest");
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [summary, setSummary] = useState<WorkOrderSummary | null>(null);
+  const [closingSummary, setClosingSummary] = useState<WorkOrderClosingSummary | null>(null);
   const isSupervisorView = ["cs_supervisor", "admin", "admin_staff"].includes(user?.role ?? "");
 
   async function load() {
@@ -209,6 +250,16 @@ export function LiveWorkOrders({ mode }: { mode: "handoff" | "orders" }) {
       .catch(() => { if (!cancelled) setSummary(null); });
     return () => { cancelled = true; };
   }, [accessToken, mode, monthFilter, categoryFilter, salesFilter, csFilter, search]);
+  useEffect(() => {
+    if (!accessToken) return;
+    const params = new URLSearchParams({ month: monthFilter === "all" ? currentHktMonth() : monthFilter });
+    if (csFilter !== "all") params.set("cs", csFilter);
+    let cancelled = false;
+    apiRequest<WorkOrderClosingSummary>(`/work-orders/closing-summary?${params}`, accessToken)
+      .then((data) => { if (!cancelled) setClosingSummary(data); })
+      .catch(() => { if (!cancelled) setClosingSummary(null); });
+    return () => { cancelled = true; };
+  }, [accessToken, monthFilter, csFilter]);
 
   useEffect(() => {
     if (mode !== "orders" || !accessToken) return;
@@ -262,6 +313,7 @@ export function LiveWorkOrders({ mode }: { mode: "handoff" | "orders" }) {
       <>
         <PageHead title="工程管理" />
         {summary && <WorkOrderSummaryStrip summary={summary} supervisor={isSupervisorView} monthFilter={monthFilter} />}
+        {closingSummary && <WorkOrderClosingStrip summary={closingSummary} monthFilter={monthFilter} />}
         <div className="orders-filter-bar">
           <h2>工程單</h2>
           <div className="orders-filter-controls">
@@ -298,6 +350,7 @@ export function LiveWorkOrders({ mode }: { mode: "handoff" | "orders" }) {
     <>
       <PageHead title={mode === "handoff" ? "工程單" : "工程管理"} />
       {summary && <WorkOrderSummaryStrip summary={summary} supervisor={isSupervisorView} monthFilter={monthFilter} monthOptions={months} onMonthChange={setMonthFilter} />}
+      {closingSummary && <WorkOrderClosingStrip summary={closingSummary} monthFilter={monthFilter} />}
       <div className="list-panel">
         <div className="submission-toolbar">
           <Search value={search} onChange={setSearch} placeholder="搜尋工程單、客戶、電話、Sales或Invoice" />
@@ -349,7 +402,7 @@ export function LiveWorkOrders({ mode }: { mode: "handoff" | "orders" }) {
                     <td>{row.salesName || "—"}</td>
                     <td><CategoryChips categories={row.categories as never} /></td>
                     <td>{row.csOwnerName || <span className="unassigned-tag">未安排</span>}</td>
-                    <td><span className={row.status === "unassigned" ? "unassigned-status" : ""}><Badge strong={row.status === "completed"}>{STATUS[row.status] ?? row.status}</Badge></span></td>
+                    <td><span className={row.status === "unassigned" ? "unassigned-status" : ""}><Badge strong={row.status === "completed"}>{workOrderStatusLabel(row)}</Badge></span></td>
                     <td>
                       <div className="table-actions">
                         <Button variant="ghost" onClick={(event) => { event.stopPropagation(); nav(`/invoices/${row.invoiceId}`); }}>
@@ -561,6 +614,21 @@ export function LiveWorkOrderDetail() {
   const [serviceCategory, setServiceCategory] = useState("全部");
   const [freeForm, setFreeForm] = useState({ name: "", quantity: "1", unit: "項", price: "", notes: "" });
   const [addLineSaving, setAddLineSaving] = useState(false);
+  const [finalOpen, setFinalOpen] = useState(false);
+  const [finalAmount, setFinalAmount] = useState("");
+  const [finalDate, setFinalDate] = useState(todayHktDate);
+  const [finalMethod, setFinalMethod] = useState("fps");
+  const [finalAccount, setFinalAccount] = useState<string>(FINAL_BANK_ACCOUNTS.fps[0]);
+  const [finalCustody, setFinalCustody] = useState<"company" | "sales">("company");
+  const [finalSource, setFinalSource] = useState<"customer" | "contractor" | "other">("customer");
+  const [finalReference, setFinalReference] = useState("");
+  const [finalNotes, setFinalNotes] = useState("");
+  const [finalProofFileId, setFinalProofFileId] = useState("");
+  const [finalProofName, setFinalProofName] = useState("");
+  const [finalProofUploading, setFinalProofUploading] = useState(false);
+  const [finalSaving, setFinalSaving] = useState(false);
+  const [finalNotice, setFinalNotice] = useState("");
+  const [finalError, setFinalError] = useState("");
 
 
   useEffect(() => {
@@ -866,9 +934,84 @@ export function LiveWorkOrderDetail() {
     setFee(String(Math.round(baseCents * 0.6) / 100));
   }, [assignmentOpen, assignmentFeeMode, assignmentLineIds, order]);
 
+  function openFinalPayment() {
+    if (!order) return;
+    const outstanding = Math.max(0, order.invoice.totalCents - order.invoice.validPaidCents);
+    if (outstanding <= 0) return;
+    setFinalAmount(String(outstanding / 100));
+    setFinalDate(todayHktDate());
+    setFinalMethod("fps");
+    setFinalAccount(FINAL_BANK_ACCOUNTS.fps[0]);
+    setFinalCustody("company");
+    setFinalSource("customer");
+    setFinalReference("");
+    setFinalNotes("");
+    setFinalProofFileId("");
+    setFinalProofName("");
+    setFinalError("");
+    setFinalNotice("");
+    setFinalOpen(true);
+  }
+
+  async function uploadFinalProof(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    if (!file || !accessToken || !order) return;
+    setFinalProofUploading(true);
+    setFinalError("");
+    try {
+      const data = new FormData();
+      data.append("file", file);
+      const uploaded = await apiUpload<{ id: string; filename: string }>(`/invoices/${order.invoice.id}/proofs`, accessToken, data);
+      setFinalProofFileId(uploaded.id);
+      setFinalProofName(uploaded.filename);
+    } catch (e) {
+      setFinalError(e instanceof ApiError ? e.message : "上載入數單失敗。");
+    } finally {
+      setFinalProofUploading(false);
+      event.target.value = "";
+    }
+  }
+
+  async function submitFinalPayment(event: React.FormEvent) {
+    event.preventDefault();
+    if (!order) return;
+    const amountCents = Math.round((Number(finalAmount) || 0) * 100);
+    if (amountCents <= 0 || amountCents > outstandingCents) {
+      setFinalError("收款金額不可超過尚欠尾數。");
+      return;
+    }
+    setFinalSaving(true);
+    setFinalError("");
+    try {
+      await apiRequest(`/work-orders/${id}/final-payment`, accessToken, {
+        method: "POST",
+        body: JSON.stringify({
+          amountCents,
+          method: finalMethod,
+          paymentAccount: finalAccount || undefined,
+          custody: finalCustody,
+          paidAt: finalDate,
+          reference: finalReference.trim() || undefined,
+          notes: finalNotes.trim() || undefined,
+          proofFileId: finalProofFileId || undefined,
+          collectionSource: finalSource,
+        }),
+      });
+      setFinalOpen(false);
+      setFinalNotice("已登記尾數收款，待財務核對後會自動 closing。");
+      await load();
+    } catch (e) {
+      setFinalError(e instanceof ApiError ? e.message : "未能登記尾數收款。");
+    } finally {
+      setFinalSaving(false);
+    }
+  }
+
   if (!order) return <p className="muted">正在讀取工程單…</p>;
   const canAddInvoiceLine = ["admin", "invoice_clerk", "cs", "group_buy_cs", "cs_supervisor"].includes(user?.role ?? "");
   const canEdit = ["cs", "group_buy_cs", "cs_supervisor", "admin", "admin_staff"].includes(user?.role ?? "");
+  const canCollectFinal = ["cs", "group_buy_cs", "cs_supervisor", "admin"].includes(user?.role ?? "");
+  const outstandingCents = Math.max(0, order.invoice.totalCents - order.invoice.validPaidCents);
 
   async function openAddLine() {
     setAddLineOpen(true);
@@ -1047,7 +1190,7 @@ export function LiveWorkOrderDetail() {
           <div className="wo-number-line">
             <h1>{order.number}</h1>
             <CategoryChips categories={order.invoice.categories as never} />
-            {order.status === "completed" && <Badge strong>工程完成</Badge>}
+            {order.status === "completed" && <Badge strong>{workOrderStatusLabel(order)}</Badge>}
           </div>
           <button type="button" className="wo-invoice-print" onClick={() => nav(`/documents/invoice/${order.invoice.id}`)}>
             <span>INV-{order.invoice.number}</span>
@@ -1115,7 +1258,44 @@ export function LiveWorkOrderDetail() {
           </>
         )}
       </Section>
+      <Section title="收尾數">
+        <div className="closing-summary-grid">
+          <div><span>Invoice 總額</span><strong>{money(order.invoice.totalCents / 100)}</strong></div>
+          <div><span>已核有效收款</span><strong>{money(order.invoice.validPaidCents / 100)}</strong></div>
+          <div><span>尚欠尾數</span><strong>{money(outstandingCents / 100)}</strong></div>
+          <div><span>收尾狀態</span><strong>{order.closedAt ? "已 closing" : order.status === "completed" ? "工程完成・待收尾數" : "工程未完成"}</strong></div>
+        </div>
+        <div className="closing-lifecycle">
+          <span>發出工程單：{order.releasedAt?.slice(0, 10) || "—"}</span>
+          <span>工程完成：{order.completedAt?.slice(0, 10) || "—"}</span>
+          <span>收尾 closing：{order.closedAt?.slice(0, 10) || "—"}</span>
+        </div>
+        {finalNotice && <p className="muted">{finalNotice}</p>}
+        {!order.closedAt && order.status === "completed" && order.pendingFinalCents > 0 && <p className="muted">已登記尾數收款 {money(order.pendingFinalCents / 100)}，待財務核對。</p>}
+        {!order.closedAt && order.status === "completed" && outstandingCents > 0 && order.pendingFinalCents <= 0 && canCollectFinal && (
+          <Button variant="primary" onClick={openFinalPayment}>登記尾數收款</Button>
+        )}
+        {!order.closedAt && order.status !== "completed" && <p className="muted">工程完成後才可登記尾數收款。</p>}
+      </Section>
       <Button className="full-width completion-button" variant="primary" onClick={() => void complete()} disabled={saving || order.status === "completed"}><Check size={18} /> {order.status === "completed" ? "工程已完成" : "工程完成"}</Button>
+
+      {finalOpen && <Dialog wide title="登記尾數收款" onClose={() => setFinalOpen(false)}>
+        <form onSubmit={submitFinalPayment}>
+          {finalError && <p className="form-error">{finalError}</p>}
+          <div className="form-grid two">
+            <Field label="付款金額" required><input type="number" min="0.01" step="0.01" max={outstandingCents / 100} value={finalAmount} onChange={(e) => setFinalAmount(e.target.value)} required /></Field>
+            <Field label="付款日期" required><input type="date" value={finalDate} onChange={(e) => setFinalDate(e.target.value)} required /></Field>
+            <Field label="入數方式" required><select value={finalMethod} onChange={(e) => { const next = e.target.value; setFinalMethod(next); setFinalAccount(finalAccountOptions(next)[0] ?? ""); }}><option value="fps">FPS</option><option value="transfer">銀行轉賬</option><option value="cash">現金</option><option value="cheque">支票</option><option value="na">N/A</option></select></Field>
+            <Field label="入數戶口" required><select value={finalAccount} onChange={(e) => setFinalAccount(e.target.value)} disabled={finalAccountOptions(finalMethod).length === 0}>{finalAccountOptions(finalMethod).length === 0 ? <option value="">N/A</option> : finalAccountOptions(finalMethod).map((account) => <option key={account} value={account}>{account}</option>)}</select></Field>
+            <Field label="收款位置"><select value={finalCustody} onChange={(e) => setFinalCustody(e.target.value as "company" | "sales")}><option value="company">公司戶口／公司</option><option value="sales">Sales 保管</option></select></Field>
+            <Field label="收款來源" required><select value={finalSource} onChange={(e) => setFinalSource(e.target.value as "customer" | "contractor" | "other")}><option value="customer">客人</option><option value="contractor">師傅帶回公司</option><option value="other">其他</option></select></Field>
+            <Field label="參考資料"><input value={finalReference} onChange={(e) => setFinalReference(e.target.value)} /></Field>
+            <Field label="備註"><input value={finalNotes} onChange={(e) => setFinalNotes(e.target.value)} /></Field>
+            <Field label="上載入數單"><input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" disabled={finalProofUploading} onChange={uploadFinalProof} />{finalProofUploading ? <small>上載中…</small> : finalProofName ? <small>已上載：{finalProofName}</small> : null}</Field>
+          </div>
+          <div className="dialog-actions"><Button type="button" onClick={() => setFinalOpen(false)}>取消</Button><Button type="submit" variant="primary" disabled={finalSaving || finalProofUploading || Math.round((Number(finalAmount) || 0) * 100) <= 0 || Math.round((Number(finalAmount) || 0) * 100) > outstandingCents}>{finalSaving ? "儲存中…" : "登記尾數收款"}</Button></div>
+        </form>
+      </Dialog>}
 
       {addLineOpen && <Dialog wide title="新增工程項目" onClose={() => setAddLineOpen(false)}>
         <div className="service-free-inline">

@@ -1,11 +1,13 @@
 import { Hono } from "hono";
-import { and, desc, eq, ilike, isNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, ilike, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "../db/client";
 import {
   auditLogs,
   customers,
+  files,
   invoiceLines,
+  invoicePaymentPlan,
   invoiceVersions,
   invoices,
   notifications,
@@ -31,6 +33,18 @@ const updateSchema = z.object({
 
 const assignSchema = z.object({
   csOwnerId: z.string().uuid(),
+});
+
+const finalPaymentSchema = z.object({
+  amountCents: z.number().int().positive(),
+  method: z.enum(["cash", "fps", "transfer", "cheque", "na"]),
+  paymentAccount: z.string().trim().max(120).optional(),
+  custody: z.enum(["company", "sales"]).default("company"),
+  paidAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  reference: z.string().trim().max(200).optional(),
+  notes: z.string().trim().max(1000).optional(),
+  proofFileId: z.string().uuid().optional(),
+  collectionSource: z.enum(["customer", "contractor", "other"]).default("customer"),
 });
 
 const extraWorkSchema = z.object({
@@ -104,6 +118,8 @@ async function orderDetail(id: string) {
       dateChanges: workOrders.dateChanges,
       releasedAt: workOrders.releasedAt,
       completedAt: workOrders.completedAt,
+      closedAt: workOrders.closedAt,
+      closedBy: workOrders.closedBy,
       invoice: {
         id: invoices.id,
         number: invoices.number,
@@ -132,6 +148,14 @@ async function orderDetail(id: string) {
     .limit(1);
   if (!rows[0]) return null;
   const order = rows[0];
+  const [pendingFinal] = await db
+    .select({ total: sql<number>`coalesce(sum(${payments.amountCents}), 0)::bigint` })
+    .from(payments)
+    .where(and(
+      eq(payments.invoiceId, order.invoice.id),
+      eq(payments.status, "pending"),
+      eq(payments.isFinal, true),
+    ));
   const version = await db
     .select()
     .from(invoiceVersions)
@@ -151,6 +175,7 @@ async function orderDetail(id: string) {
     : [];
   return {
     ...order,
+    pendingFinalCents: Number(pendingFinal?.total ?? 0),
     lines: lines.map((line) => ({
       id: line.id,
       name: line.name,
@@ -199,6 +224,8 @@ workOrdersRoute.get(
         startDate: workOrders.startDate,
         endDate: workOrders.endDate,
         releasedAt: workOrders.releasedAt,
+        completedAt: workOrders.completedAt,
+        closedAt: workOrders.closedAt,
         invoiceId: invoices.id,
         invoiceNumber: invoices.number,
         salesName: invoices.salesName,
@@ -220,7 +247,7 @@ workOrdersRoute.get(
       ...row,
       paidPercent: row.totalCents > 0 ? Math.round((row.validPaidCents / row.totalCents) * 100) : 0,
     }));
-    if (!hasCapability(user.role, "payment.read")) {
+    if (!hasCapability(user.role, "payment.read") && !hasCapability(user.role, "payment.progress.read")) {
       return c.json(withPercent.map((row) => ({ ...row, validPaidCents: 0 })));
     }
     return c.json(withPercent);
@@ -291,6 +318,139 @@ workOrdersRoute.get(
 );
 
 workOrdersRoute.get(
+  "/closing-summary",
+  requireAuth,
+  requireCapability("workorder.read"),
+  async (c) => {
+    const user = c.get("user");
+    const month = c.req.query("month")?.trim() || new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Hong_Kong", year: "numeric", month: "2-digit" }).format(new Date()).slice(0, 7);
+    const cs = c.req.query("cs")?.trim();
+    const scope = [];
+    if (user.role === "cs" || user.role === "group_buy_cs") scope.push(eq(workOrders.csOwnerId, user.id));
+    if (cs === "unassigned") scope.push(isNull(workOrders.csOwnerId));
+    else if (cs) scope.push(eq(users.name, cs));
+    const [collected] = await getDb()
+      .select({
+        cents: sql<number>`coalesce(sum(${payments.amountCents}), 0)::bigint`,
+        count: sql<number>`count(*)::int`,
+      })
+      .from(payments)
+      .innerJoin(workOrders, eq(workOrders.invoiceId, payments.invoiceId))
+      .leftJoin(users, eq(users.id, workOrders.csOwnerId))
+      .where(and(
+        ...scope,
+        eq(payments.isFinal, true),
+        eq(payments.status, "valid"),
+        sql`to_char(${payments.paidAt}, 'YYYY-MM') = ${month}`,
+      ));
+    const [pending] = await getDb()
+      .select({
+        cents: sql<number>`coalesce(sum(${payments.amountCents}), 0)::bigint`,
+        count: sql<number>`count(*)::int`,
+      })
+      .from(payments)
+      .innerJoin(workOrders, eq(workOrders.invoiceId, payments.invoiceId))
+      .leftJoin(users, eq(users.id, workOrders.csOwnerId))
+      .where(and(...scope, eq(payments.isFinal, true), eq(payments.status, "pending")));
+    const [closed] = await getDb()
+      .select({ count: sql<number>`count(*)::int` })
+      .from(workOrders)
+      .leftJoin(users, eq(users.id, workOrders.csOwnerId))
+      .where(and(
+        ...scope,
+        isNotNull(workOrders.closedAt),
+        sql`to_char(${workOrders.closedAt}, 'YYYY-MM') = ${month}`,
+      ));
+    const [outstanding] = await getDb()
+      .select({
+        cents: sql<number>`coalesce(sum(greatest(0, ${invoices.totalCents} - ${invoices.validPaidCents})), 0)::bigint`,
+        count: sql<number>`count(*)::int`,
+      })
+      .from(workOrders)
+      .innerJoin(invoices, eq(workOrders.invoiceId, invoices.id))
+      .leftJoin(users, eq(users.id, workOrders.csOwnerId))
+      .where(and(
+        ...scope,
+        eq(workOrders.status, "completed"),
+        isNull(workOrders.closedAt),
+        sql`${invoices.validPaidCents} < ${invoices.totalCents}`,
+      ));
+    return c.json({
+      month,
+      collectedCents: Number(collected?.cents ?? 0),
+      collectedCount: Number(collected?.count ?? 0),
+      closedCount: Number(closed?.count ?? 0),
+      pendingFinalCents: Number(pending?.cents ?? 0),
+      pendingFinalCount: Number(pending?.count ?? 0),
+      outstandingCents: Number(outstanding?.cents ?? 0),
+      outstandingCount: Number(outstanding?.count ?? 0),
+    });
+  },
+);
+
+workOrdersRoute.post(
+  "/:id/final-payment",
+  requireAuth,
+  requireCapability("workorder.collect_final"),
+  async (c) => {
+    const parsed = finalPaymentSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json(error("VALIDATION_ERROR", "尾數收款資料不正確。"), 400);
+    const order = await orderDetail(c.req.param("id"));
+    if (!order) return c.json(error("NOT_FOUND", "找不到工程單。"), 404);
+    if (!canSeeOrder(c.get("user"), order)) return c.json(error("FORBIDDEN", "你沒有此工程單的權限。"), 403);
+    if (order.status !== "completed") return c.json(error("WORK_ORDER_NOT_COMPLETED", "請先完成工程，才可登記尾數收款。"), 409);
+    if (order.closedAt) return c.json(error("WORK_ORDER_CLOSED", "此工程單已 closing。"), 409);
+    const outcome = await getDb().transaction(async (tx) => {
+      const [invoice] = await tx.select().from(invoices).where(eq(invoices.id, order.invoice.id)).for("update");
+      if (!invoice) return { status: 404, body: error("NOT_FOUND", "找不到發票。") };
+      if (["voided", "refunded", "partially_refunded"].includes(invoice.status)) return { status: 409, body: error("INVOICE_CLOSED", "此發票已關閉。") };
+      const [occupied] = await tx
+        .select({ total: sql<number>`coalesce(sum(case when ${payments.status} in ('valid','pending') then ${payments.amountCents} else 0 end), 0)::bigint` })
+        .from(payments)
+        .where(eq(payments.invoiceId, invoice.id));
+      const available = Math.max(0, invoice.totalCents - Number(occupied?.total ?? 0));
+      if (available <= 0) return { status: 409, body: error("PAYMENT_ALREADY_COVERED", "此發票已收足或已有待核對收款。") };
+      if (parsed.data.amountCents > available) return { status: 422, body: error("PAYMENT_EXCEEDS_OUTSTANDING", "收款金額不可超過尚欠尾數。") };
+      if (parsed.data.proofFileId) {
+        const [proof] = await tx.select({ id: files.id }).from(files).where(and(eq(files.id, parsed.data.proofFileId), eq(files.ownerType, "invoice"), eq(files.ownerId, invoice.id))).limit(1);
+        if (!proof) return { status: 422, body: error("INVALID_PROOF", "付款證明不屬於此發票。") };
+      }
+      const [version] = await tx.select({ id: invoiceVersions.id }).from(invoiceVersions).where(and(eq(invoiceVersions.invoiceId, invoice.id), eq(invoiceVersions.versionNo, invoice.currentVersion))).limit(1);
+      if (!version) return { status: 409, body: error("INVOICE_VERSION_NOT_FOUND", "找不到發票版本。") };
+      const [lastPlan] = await tx.select({ installment: invoicePaymentPlan.installment }).from(invoicePaymentPlan).where(eq(invoicePaymentPlan.invoiceId, invoice.id)).orderBy(desc(invoicePaymentPlan.installment)).limit(1);
+      const [created] = await tx.insert(payments).values({
+        invoiceId: invoice.id,
+        versionId: version.id,
+        installment: lastPlan?.installment ?? 1,
+        amountCents: parsed.data.amountCents,
+        method: parsed.data.method,
+        paymentAccount: parsed.data.paymentAccount,
+        custody: parsed.data.custody,
+        cleared: false,
+        status: "pending",
+        paidAt: parsed.data.paidAt,
+        reference: parsed.data.reference,
+        notes: parsed.data.notes,
+        proofFileId: parsed.data.proofFileId,
+        createdBy: c.get("user").id,
+        isFinal: true,
+        collectionSource: parsed.data.collectionSource,
+      }).returning();
+      await tx.insert(auditLogs).values({
+        actorId: c.get("user").id,
+        action: "final_payment_registered",
+        entityType: "work_order",
+        entityId: order.id,
+        after: { paymentId: created.id, amountCents: parsed.data.amountCents, collectionSource: parsed.data.collectionSource },
+        requestId: c.get("requestId"),
+      });
+      return { status: 201, body: created };
+    });
+    return c.json(outcome.body as never, outcome.status as never);
+  },
+);
+
+workOrdersRoute.get(
   "/:id",
   requireAuth,
   requireCapability("workorder.read"),
@@ -301,7 +461,7 @@ workOrdersRoute.get(
     if (!canSeeOrder(user, detail)) {
       return c.json(error("FORBIDDEN", "你沒有查看此工程的權限。"), 403);
     }
-    if (!hasCapability(user.role, "payment.read")) {
+    if (!hasCapability(user.role, "payment.read") && !hasCapability(user.role, "payment.progress.read")) {
       return c.json({
         ...detail,
         invoice: {
@@ -309,6 +469,12 @@ workOrdersRoute.get(
           validPaidCents: 0,
           grantApprovedAmountCents: null,
         },
+      });
+    }
+    if (!hasCapability(user.role, "payment.read")) {
+      return c.json({
+        ...detail,
+        invoice: { ...detail.invoice, grantApprovedAmountCents: null },
       });
     }
     return c.json(detail);
@@ -506,41 +672,43 @@ workOrdersRoute.post(
         alreadyCompleted = true;
         return;
       }
-      await tx
-        .update(invoices)
-        .set({ status: "completed", updatedAt: new Date() })
-        .where(
-          and(
-            eq(invoices.id, order.invoice.id),
-            sql`${invoices.status} not in ('refunded','partially_refunded','voided')`,
-          ),
-        );
+      if (remaining <= 0) {
+        await tx.update(workOrders)
+          .set({ closedAt: new Date(), closedBy: c.get("user").id, updatedAt: new Date() })
+          .where(eq(workOrders.id, order.id));
+        await tx
+          .update(invoices)
+          .set({ status: "completed", updatedAt: new Date() })
+          .where(
+            and(
+              eq(invoices.id, order.invoice.id),
+              sql`${invoices.status} not in ('refunded','partially_refunded','voided')`,
+            ),
+          );
+      }
       await tx.insert(auditLogs).values({
         actorId: c.get("user").id,
         action: "work_order_completed",
         entityType: "work_order",
         entityId: order.id,
-        after: { number: order.number, remainingCents: remaining },
+        after: { number: order.number, remainingCents: remaining, closed: remaining <= 0 },
         requestId: c.get("requestId"),
       });
       if (remaining > 0) {
+        const recipientConditions = [eq(users.role, "cs_supervisor")];
+        if (order.csOwnerId) recipientConditions.push(eq(users.id, order.csOwnerId));
         const recipients = await tx
           .select({ id: users.id })
           .from(users)
-          .where(
-            and(
-              or(eq(users.role, "invoice_clerk"), eq(users.role, "finance_supervisor")),
-              eq(users.active, true),
-            ),
-          );
+          .where(and(or(...recipientConditions), eq(users.active, true)));
         if (recipients.length) {
           await tx.insert(notifications).values(
             recipients.map((recipient: { id: string }) => ({
               userId: recipient.id,
               title: "工程完成，請收尾數",
-              body: `工程單 ${order.number} 已完成，尚餘 HK$${(remaining / 100).toFixed(2)}。`,
-              entityType: "invoice",
-              entityId: order.invoice.id,
+              body: `工程單 ${order.number} 已完成，尚餘 HK$${(remaining / 100).toFixed(2)}。請登記尾數收款。`,
+              entityType: "work_order",
+              entityId: order.id,
             })),
           );
         }

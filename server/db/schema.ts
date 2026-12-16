@@ -319,6 +319,8 @@ export const payments = pgTable("payments", {
     .references(() => users.id),
   validatedBy: uuid("validated_by").references(() => users.id),
   validatedAt: timestamp("validated_at", { withTimezone: true }),
+  isFinal: boolean("is_final").default(false).notNull(),
+  collectionSource: text("collection_source"),
   idempotencyKey: text("idempotency_key").unique(),
   idempotencyHash: text("idempotency_hash"),
   createdAt: timestamp("created_at", { withTimezone: true })
@@ -452,6 +454,8 @@ export const workOrders = pgTable("work_orders", {
   dateChanges: jsonb("date_changes").$type<Array<Record<string, unknown>>>().default([]).notNull(),
   releasedAt: timestamp("released_at", { withTimezone: true }),
   completedAt: timestamp("completed_at", { withTimezone: true }),
+  closedAt: timestamp("closed_at", { withTimezone: true }),
+  closedBy: uuid("closed_by").references(() => users.id),
   ...timestamps,
 }, (table) => [index("work_orders_invoice_idx").on(table.invoiceId)]);
 

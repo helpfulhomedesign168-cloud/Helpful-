@@ -5,6 +5,7 @@ import { files, invoices } from "../db/schema";
 import type { AppEnv } from "../auth";
 import { requireAuth } from "../auth";
 import { requireCapability } from "../guards";
+import { hasCapability } from "../permissions";
 import {
   deletePaymentProof,
   signedPaymentProof,
@@ -16,8 +17,10 @@ export const paymentProofsRoute = new Hono<AppEnv>();
 paymentProofsRoute.post(
   "/:invoiceId/proofs",
   requireAuth,
-  requireCapability("payment.register"),
   async (c) => {
+    if (!hasCapability(c.get("user").role, "payment.register") && !hasCapability(c.get("user").role, "workorder.collect_final")) {
+      return c.json({ error: { code: "FORBIDDEN", message: "你沒有上載付款證明的權限。" } }, 403);
+    }
     const [invoice] = await getDb()
       .select({ id: invoices.id })
       .from(invoices)

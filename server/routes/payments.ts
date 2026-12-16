@@ -90,11 +90,19 @@ async function applyValidPayment(
 
   // Payments only update collection status. Work-order release is an explicit
   // company decision (Step 4 / invoice release action), never a deposit gate.
+  // Closing requires BOTH construction completed and full valid payment.
+  if (order?.status === "completed" && !order.closedAt && validPaidCents >= invoice.totalCents) {
+    const closedAt = new Date();
+    await tx.update(workOrders)
+      .set({ closedAt, closedBy: actorId, updatedAt: new Date() })
+      .where(eq(workOrders.id, order.id));
+    order.closedAt = closedAt;
+  }
   let status = invoice.status;
-  if (order?.status === "completed") {
+  if (order?.status === "completed" && order.closedAt) {
     status = "completed";
   } else if (validPaidCents >= invoice.totalCents) {
-    status = "paid";
+    status = order?.status === "completed" ? "completed" : "paid";
   } else if (order) {
     status = "released";
   } else if (validPaidCents > 0) {
@@ -117,6 +125,7 @@ async function applyValidPayment(
       validPaidCents,
       status,
       workOrderId: order?.id ?? null,
+      closedAt: order?.closedAt ?? null,
     },
     requestId,
   });

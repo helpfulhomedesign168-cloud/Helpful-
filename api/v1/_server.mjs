@@ -34066,6 +34066,8 @@ var payments = pgTable("payments", {
   createdBy: uuid("created_by").notNull().references(() => users.id),
   validatedBy: uuid("validated_by").references(() => users.id),
   validatedAt: timestamp("validated_at", { withTimezone: true }),
+  isFinal: boolean("is_final").default(false).notNull(),
+  collectionSource: text("collection_source"),
   idempotencyKey: text("idempotency_key").unique(),
   idempotencyHash: text("idempotency_hash"),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull()
@@ -34176,6 +34178,8 @@ var workOrders = pgTable("work_orders", {
   dateChanges: jsonb("date_changes").$type().default([]).notNull(),
   releasedAt: timestamp("released_at", { withTimezone: true }),
   completedAt: timestamp("completed_at", { withTimezone: true }),
+  closedAt: timestamp("closed_at", { withTimezone: true }),
+  closedBy: uuid("closed_by").references(() => users.id),
   ...timestamps
 }, (table2) => [index("work_orders_invoice_idx").on(table2.invoiceId)]);
 var workOrderAssignments = pgTable("work_order_assignments", {
@@ -35233,6 +35237,7 @@ var CAPABILITIES = [
   "workorder.assign",
   "workorder.update",
   "workorder.complete",
+  "workorder.collect_final",
   "contractor.manage",
   "custom_work.create",
   "custom_work.approve_invoice",
@@ -38071,11 +38076,16 @@ async function applyValidPayment(tx, invoiceId, actorId, requestId) {
   }).from(payments).where(eq(payments.invoiceId, invoiceId));
   const validPaidCents = Number(totals?.valid ?? 0);
   const [order2] = await tx.select().from(workOrders).where(eq(workOrders.invoiceId, invoiceId)).limit(1);
+  if (order2?.status === "completed" && !order2.closedAt && validPaidCents >= invoice.totalCents) {
+    const closedAt = /* @__PURE__ */ new Date();
+    await tx.update(workOrders).set({ closedAt, closedBy: actorId, updatedAt: /* @__PURE__ */ new Date() }).where(eq(workOrders.id, order2.id));
+    order2.closedAt = closedAt;
+  }
   let status = invoice.status;
-  if (order2?.status === "completed") {
+  if (order2?.status === "completed" && order2.closedAt) {
     status = "completed";
   } else if (validPaidCents >= invoice.totalCents) {
-    status = "paid";
+    status = order2?.status === "completed" ? "completed" : "paid";
   } else if (order2) {
     status = "released";
   } else if (validPaidCents > 0) {
@@ -38092,7 +38102,8 @@ async function applyValidPayment(tx, invoiceId, actorId, requestId) {
     after: {
       validPaidCents,
       status,
-      workOrderId: order2?.id ?? null
+      workOrderId: order2?.id ?? null,
+      closedAt: order2?.closedAt ?? null
     },
     requestId
   });
@@ -38448,6 +38459,17 @@ var updateSchema2 = external_exports.object({
 var assignSchema = external_exports.object({
   csOwnerId: external_exports.string().uuid()
 });
+var finalPaymentSchema = external_exports.object({
+  amountCents: external_exports.number().int().positive(),
+  method: external_exports.enum(["cash", "fps", "transfer", "cheque", "na"]),
+  paymentAccount: external_exports.string().trim().max(120).optional(),
+  custody: external_exports.enum(["company", "sales"]).default("company"),
+  paidAt: external_exports.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  reference: external_exports.string().trim().max(200).optional(),
+  notes: external_exports.string().trim().max(1e3).optional(),
+  proofFileId: external_exports.string().uuid().optional(),
+  collectionSource: external_exports.enum(["customer", "contractor", "other"]).default("customer")
+});
 var extraWorkSchema = external_exports.object({
   kind: external_exports.enum(["measure", "delivery", "transport", "fabrication"]),
   name: external_exports.string().trim().min(1).max(200),
@@ -38509,6 +38531,8 @@ async function orderDetail(id) {
     dateChanges: workOrders.dateChanges,
     releasedAt: workOrders.releasedAt,
     completedAt: workOrders.completedAt,
+    closedAt: workOrders.closedAt,
+    closedBy: workOrders.closedBy,
     invoice: {
       id: invoices.id,
       number: invoices.number,
@@ -38531,6 +38555,11 @@ async function orderDetail(id) {
   }).from(workOrders).innerJoin(invoices, eq(workOrders.invoiceId, invoices.id)).innerJoin(customers, eq(invoices.customerId, customers.id)).leftJoin(users, eq(workOrders.csOwnerId, users.id)).where(eq(workOrders.id, id)).limit(1);
   if (!rows[0]) return null;
   const order2 = rows[0];
+  const [pendingFinal] = await db.select({ total: sql`coalesce(sum(${payments.amountCents}), 0)::bigint` }).from(payments).where(and(
+    eq(payments.invoiceId, order2.invoice.id),
+    eq(payments.status, "pending"),
+    eq(payments.isFinal, true)
+  ));
   const version3 = await db.select().from(invoiceVersions).where(
     and(
       eq(invoiceVersions.invoiceId, order2.invoice.id),
@@ -38540,6 +38569,7 @@ async function orderDetail(id) {
   const lines = version3[0] ? await db.select().from(invoiceLines).where(eq(invoiceLines.versionId, version3[0].id)).orderBy(invoiceLines.sortOrder, invoiceLines.id) : [];
   return {
     ...order2,
+    pendingFinalCents: Number(pendingFinal?.total ?? 0),
     lines: lines.map((line2) => ({
       id: line2.id,
       name: line2.name,
@@ -38585,6 +38615,8 @@ workOrdersRoute.get(
       startDate: workOrders.startDate,
       endDate: workOrders.endDate,
       releasedAt: workOrders.releasedAt,
+      completedAt: workOrders.completedAt,
+      closedAt: workOrders.closedAt,
       invoiceId: invoices.id,
       invoiceNumber: invoices.number,
       salesName: invoices.salesName,
@@ -38599,7 +38631,7 @@ workOrdersRoute.get(
       ...row,
       paidPercent: row.totalCents > 0 ? Math.round(row.validPaidCents / row.totalCents * 100) : 0
     }));
-    if (!hasCapability(user.role, "payment.read")) {
+    if (!hasCapability(user.role, "payment.read") && !hasCapability(user.role, "payment.progress.read")) {
       return c2.json(withPercent.map((row) => ({ ...row, validPaidCents: 0 })));
     }
     return c2.json(withPercent);
@@ -38661,6 +38693,115 @@ workOrdersRoute.get(
   }
 );
 workOrdersRoute.get(
+  "/closing-summary",
+  requireAuth,
+  requireCapability("workorder.read"),
+  async (c2) => {
+    const user = c2.get("user");
+    const month = c2.req.query("month")?.trim() || new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Hong_Kong", year: "numeric", month: "2-digit" }).format(/* @__PURE__ */ new Date()).slice(0, 7);
+    const cs2 = c2.req.query("cs")?.trim();
+    const scope = [];
+    if (user.role === "cs" || user.role === "group_buy_cs") scope.push(eq(workOrders.csOwnerId, user.id));
+    if (cs2 === "unassigned") scope.push(isNull(workOrders.csOwnerId));
+    else if (cs2) scope.push(eq(users.name, cs2));
+    const [collected] = await getDb().select({
+      cents: sql`coalesce(sum(${payments.amountCents}), 0)::bigint`,
+      count: sql`count(*)::int`
+    }).from(payments).innerJoin(workOrders, eq(workOrders.invoiceId, payments.invoiceId)).leftJoin(users, eq(users.id, workOrders.csOwnerId)).where(and(
+      ...scope,
+      eq(payments.isFinal, true),
+      eq(payments.status, "valid"),
+      sql`to_char(${payments.paidAt}, 'YYYY-MM') = ${month}`
+    ));
+    const [pending] = await getDb().select({
+      cents: sql`coalesce(sum(${payments.amountCents}), 0)::bigint`,
+      count: sql`count(*)::int`
+    }).from(payments).innerJoin(workOrders, eq(workOrders.invoiceId, payments.invoiceId)).leftJoin(users, eq(users.id, workOrders.csOwnerId)).where(and(...scope, eq(payments.isFinal, true), eq(payments.status, "pending")));
+    const [closed] = await getDb().select({ count: sql`count(*)::int` }).from(workOrders).leftJoin(users, eq(users.id, workOrders.csOwnerId)).where(and(
+      ...scope,
+      isNotNull(workOrders.closedAt),
+      sql`to_char(${workOrders.closedAt}, 'YYYY-MM') = ${month}`
+    ));
+    const [outstanding] = await getDb().select({
+      cents: sql`coalesce(sum(greatest(0, ${invoices.totalCents} - ${invoices.validPaidCents})), 0)::bigint`,
+      count: sql`count(*)::int`
+    }).from(workOrders).innerJoin(invoices, eq(workOrders.invoiceId, invoices.id)).leftJoin(users, eq(users.id, workOrders.csOwnerId)).where(and(
+      ...scope,
+      eq(workOrders.status, "completed"),
+      isNull(workOrders.closedAt),
+      sql`${invoices.validPaidCents} < ${invoices.totalCents}`
+    ));
+    return c2.json({
+      month,
+      collectedCents: Number(collected?.cents ?? 0),
+      collectedCount: Number(collected?.count ?? 0),
+      closedCount: Number(closed?.count ?? 0),
+      pendingFinalCents: Number(pending?.cents ?? 0),
+      pendingFinalCount: Number(pending?.count ?? 0),
+      outstandingCents: Number(outstanding?.cents ?? 0),
+      outstandingCount: Number(outstanding?.count ?? 0)
+    });
+  }
+);
+workOrdersRoute.post(
+  "/:id/final-payment",
+  requireAuth,
+  requireCapability("workorder.collect_final"),
+  async (c2) => {
+    const parsed = finalPaymentSchema.safeParse(await c2.req.json().catch(() => null));
+    if (!parsed.success) return c2.json(error67("VALIDATION_ERROR", "\u5C3E\u6578\u6536\u6B3E\u8CC7\u6599\u4E0D\u6B63\u78BA\u3002"), 400);
+    const order2 = await orderDetail(c2.req.param("id"));
+    if (!order2) return c2.json(error67("NOT_FOUND", "\u627E\u4E0D\u5230\u5DE5\u7A0B\u55AE\u3002"), 404);
+    if (!canSeeOrder(c2.get("user"), order2)) return c2.json(error67("FORBIDDEN", "\u4F60\u6C92\u6709\u6B64\u5DE5\u7A0B\u55AE\u7684\u6B0A\u9650\u3002"), 403);
+    if (order2.status !== "completed") return c2.json(error67("WORK_ORDER_NOT_COMPLETED", "\u8ACB\u5148\u5B8C\u6210\u5DE5\u7A0B\uFF0C\u624D\u53EF\u767B\u8A18\u5C3E\u6578\u6536\u6B3E\u3002"), 409);
+    if (order2.closedAt) return c2.json(error67("WORK_ORDER_CLOSED", "\u6B64\u5DE5\u7A0B\u55AE\u5DF2 closing\u3002"), 409);
+    const outcome = await getDb().transaction(async (tx) => {
+      const [invoice] = await tx.select().from(invoices).where(eq(invoices.id, order2.invoice.id)).for("update");
+      if (!invoice) return { status: 404, body: error67("NOT_FOUND", "\u627E\u4E0D\u5230\u767C\u7968\u3002") };
+      if (["voided", "refunded", "partially_refunded"].includes(invoice.status)) return { status: 409, body: error67("INVOICE_CLOSED", "\u6B64\u767C\u7968\u5DF2\u95DC\u9589\u3002") };
+      const [occupied] = await tx.select({ total: sql`coalesce(sum(case when ${payments.status} in ('valid','pending') then ${payments.amountCents} else 0 end), 0)::bigint` }).from(payments).where(eq(payments.invoiceId, invoice.id));
+      const available = Math.max(0, invoice.totalCents - Number(occupied?.total ?? 0));
+      if (available <= 0) return { status: 409, body: error67("PAYMENT_ALREADY_COVERED", "\u6B64\u767C\u7968\u5DF2\u6536\u8DB3\u6216\u5DF2\u6709\u5F85\u6838\u5C0D\u6536\u6B3E\u3002") };
+      if (parsed.data.amountCents > available) return { status: 422, body: error67("PAYMENT_EXCEEDS_OUTSTANDING", "\u6536\u6B3E\u91D1\u984D\u4E0D\u53EF\u8D85\u904E\u5C1A\u6B20\u5C3E\u6578\u3002") };
+      if (parsed.data.proofFileId) {
+        const [proof] = await tx.select({ id: files.id }).from(files).where(and(eq(files.id, parsed.data.proofFileId), eq(files.ownerType, "invoice"), eq(files.ownerId, invoice.id))).limit(1);
+        if (!proof) return { status: 422, body: error67("INVALID_PROOF", "\u4ED8\u6B3E\u8B49\u660E\u4E0D\u5C6C\u65BC\u6B64\u767C\u7968\u3002") };
+      }
+      const [version3] = await tx.select({ id: invoiceVersions.id }).from(invoiceVersions).where(and(eq(invoiceVersions.invoiceId, invoice.id), eq(invoiceVersions.versionNo, invoice.currentVersion))).limit(1);
+      if (!version3) return { status: 409, body: error67("INVOICE_VERSION_NOT_FOUND", "\u627E\u4E0D\u5230\u767C\u7968\u7248\u672C\u3002") };
+      const [lastPlan] = await tx.select({ installment: invoicePaymentPlan.installment }).from(invoicePaymentPlan).where(eq(invoicePaymentPlan.invoiceId, invoice.id)).orderBy(desc(invoicePaymentPlan.installment)).limit(1);
+      const [created] = await tx.insert(payments).values({
+        invoiceId: invoice.id,
+        versionId: version3.id,
+        installment: lastPlan?.installment ?? 1,
+        amountCents: parsed.data.amountCents,
+        method: parsed.data.method,
+        paymentAccount: parsed.data.paymentAccount,
+        custody: parsed.data.custody,
+        cleared: false,
+        status: "pending",
+        paidAt: parsed.data.paidAt,
+        reference: parsed.data.reference,
+        notes: parsed.data.notes,
+        proofFileId: parsed.data.proofFileId,
+        createdBy: c2.get("user").id,
+        isFinal: true,
+        collectionSource: parsed.data.collectionSource
+      }).returning();
+      await tx.insert(auditLogs).values({
+        actorId: c2.get("user").id,
+        action: "final_payment_registered",
+        entityType: "work_order",
+        entityId: order2.id,
+        after: { paymentId: created.id, amountCents: parsed.data.amountCents, collectionSource: parsed.data.collectionSource },
+        requestId: c2.get("requestId")
+      });
+      return { status: 201, body: created };
+    });
+    return c2.json(outcome.body, outcome.status);
+  }
+);
+workOrdersRoute.get(
   "/:id",
   requireAuth,
   requireCapability("workorder.read"),
@@ -38671,7 +38812,7 @@ workOrdersRoute.get(
     if (!canSeeOrder(user, detail)) {
       return c2.json(error67("FORBIDDEN", "\u4F60\u6C92\u6709\u67E5\u770B\u6B64\u5DE5\u7A0B\u7684\u6B0A\u9650\u3002"), 403);
     }
-    if (!hasCapability(user.role, "payment.read")) {
+    if (!hasCapability(user.role, "payment.read") && !hasCapability(user.role, "payment.progress.read")) {
       return c2.json({
         ...detail,
         invoice: {
@@ -38679,6 +38820,12 @@ workOrdersRoute.get(
           validPaidCents: 0,
           grantApprovedAmountCents: null
         }
+      });
+    }
+    if (!hasCapability(user.role, "payment.read")) {
+      return c2.json({
+        ...detail,
+        invoice: { ...detail.invoice, grantApprovedAmountCents: null }
       });
     }
     return c2.json(detail);
@@ -38841,35 +38988,35 @@ workOrdersRoute.post(
         alreadyCompleted = true;
         return;
       }
-      await tx.update(invoices).set({ status: "completed", updatedAt: /* @__PURE__ */ new Date() }).where(
-        and(
-          eq(invoices.id, order2.invoice.id),
-          sql`${invoices.status} not in ('refunded','partially_refunded','voided')`
-        )
-      );
+      if (remaining <= 0) {
+        await tx.update(workOrders).set({ closedAt: /* @__PURE__ */ new Date(), closedBy: c2.get("user").id, updatedAt: /* @__PURE__ */ new Date() }).where(eq(workOrders.id, order2.id));
+        await tx.update(invoices).set({ status: "completed", updatedAt: /* @__PURE__ */ new Date() }).where(
+          and(
+            eq(invoices.id, order2.invoice.id),
+            sql`${invoices.status} not in ('refunded','partially_refunded','voided')`
+          )
+        );
+      }
       await tx.insert(auditLogs).values({
         actorId: c2.get("user").id,
         action: "work_order_completed",
         entityType: "work_order",
         entityId: order2.id,
-        after: { number: order2.number, remainingCents: remaining },
+        after: { number: order2.number, remainingCents: remaining, closed: remaining <= 0 },
         requestId: c2.get("requestId")
       });
       if (remaining > 0) {
-        const recipients = await tx.select({ id: users.id }).from(users).where(
-          and(
-            or(eq(users.role, "invoice_clerk"), eq(users.role, "finance_supervisor")),
-            eq(users.active, true)
-          )
-        );
+        const recipientConditions = [eq(users.role, "cs_supervisor")];
+        if (order2.csOwnerId) recipientConditions.push(eq(users.id, order2.csOwnerId));
+        const recipients = await tx.select({ id: users.id }).from(users).where(and(or(...recipientConditions), eq(users.active, true)));
         if (recipients.length) {
           await tx.insert(notifications).values(
             recipients.map((recipient) => ({
               userId: recipient.id,
               title: "\u5DE5\u7A0B\u5B8C\u6210\uFF0C\u8ACB\u6536\u5C3E\u6578",
-              body: `\u5DE5\u7A0B\u55AE ${order2.number} \u5DF2\u5B8C\u6210\uFF0C\u5C1A\u9918 HK$${(remaining / 100).toFixed(2)}\u3002`,
-              entityType: "invoice",
-              entityId: order2.invoice.id
+              body: `\u5DE5\u7A0B\u55AE ${order2.number} \u5DF2\u5B8C\u6210\uFF0C\u5C1A\u9918 HK$${(remaining / 100).toFixed(2)}\u3002\u8ACB\u767B\u8A18\u5C3E\u6578\u6536\u6B3E\u3002`,
+              entityType: "work_order",
+              entityId: order2.id
             }))
           );
         }
@@ -41665,8 +41812,10 @@ var paymentProofsRoute = new Hono3();
 paymentProofsRoute.post(
   "/:invoiceId/proofs",
   requireAuth,
-  requireCapability("payment.register"),
   async (c2) => {
+    if (!hasCapability(c2.get("user").role, "payment.register") && !hasCapability(c2.get("user").role, "workorder.collect_final")) {
+      return c2.json({ error: { code: "FORBIDDEN", message: "\u4F60\u6C92\u6709\u4E0A\u8F09\u4ED8\u6B3E\u8B49\u660E\u7684\u6B0A\u9650\u3002" } }, 403);
+    }
     const [invoice] = await getDb().select({ id: invoices.id }).from(invoices).where(eq(invoices.id, c2.req.param("invoiceId"))).limit(1);
     if (!invoice) {
       return c2.json({ error: { code: "NOT_FOUND", message: "\u627E\u4E0D\u5230\u767C\u7968\u3002" } }, 404);

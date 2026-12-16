@@ -13900,3 +13900,19 @@ textarea::placeholder {
 .edit-dimension-fields { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 170px; }
 .edit-dimension-fields input { width: 65px; }
 .edit-dimension-fields select { width: 65px; }
+
+.workorder-closing-strip { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 18px 28px; margin: -8px 0 20px; padding: 16px 24px; border: 1px solid #e7dba9; border-radius: 16px; background: #fffdf3; }
+.workorder-closing-main { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 14px; }
+.workorder-closing-main > span { flex-basis: 100%; color: #8a7a43; font-size: 13px; }
+.workorder-closing-main strong { color: #3d3420; font-size: 20px; }
+.workorder-closing-main small { color: #8a7a43; font-size: 13px; }
+.workorder-closing-depts { display: flex; flex-wrap: wrap; gap: 18px 28px; }
+.workorder-closing-depts div { display: flex; flex-direction: column; gap: 2px; min-width: 140px; padding-left: 18px; border-left: 1px solid #e8dfbd; }
+.workorder-closing-depts span { color: #8a7a43; font-size: 12px; }
+.workorder-closing-depts strong { color: #4c4127; font-size: 16px; }
+
+.closing-summary-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 14px; }
+.closing-summary-grid span { display: block; color: #6b7280; font-size: 12px; margin-bottom: 4px; }
+.closing-summary-grid strong { display: block; color: #1f2937; font-size: 17px; }
+.closing-lifecycle { display: flex; flex-wrap: wrap; gap: 8px 20px; padding: 10px 0 14px; color: #7b8492; font-size: 12px; }
+@media (max-width: 700px) { .closing-summary-grid { grid-template-columns: 1fr 1fr; } }

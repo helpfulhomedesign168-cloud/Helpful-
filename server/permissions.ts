@@ -17,6 +17,7 @@ export const CAPABILITIES = [
   "workorder.assign",
   "workorder.update",
   "workorder.complete",
+  "workorder.collect_final",
   "contractor.manage",
   "custom_work.create",
   "custom_work.approve_invoice",
