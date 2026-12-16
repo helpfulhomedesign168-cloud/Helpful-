@@ -1080,7 +1080,11 @@ export function QuoteEditor() {
   );
   const categories = ["全部", ...new Set(services.map((s) => s.category))];
   function sortLinesByEngineeringOrder() {
-    const order = new Map(categories.filter((category) => category !== "全部").map((category, index) => [category, index]));
+    const categoryOrder = categories.filter((category) => category !== "全部" && category !== "團購");
+    const afterMud = categoryOrder.indexOf("泥水");
+    if (afterMud >= 0) categoryOrder.splice(afterMud + 1, 0, "團購");
+    else categoryOrder.push("團購");
+    const order = new Map(categoryOrder.map((category, index) => [category, index]));
     setLines((current) => [...current].sort((a, b) => (order.get(a.itemSnapshot.category) ?? 999) - (order.get(b.itemSnapshot.category) ?? 999)));
   }
   let baseSubtotal = 0;
