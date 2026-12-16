@@ -1079,6 +1079,10 @@ export function QuoteEditor() {
       supplier.categories.includes(styleCategory),
   );
   const categories = ["全部", ...new Set(services.map((s) => s.category))];
+  function sortLinesByEngineeringOrder() {
+    const order = new Map(categories.filter((category) => category !== "全部").map((category, index) => [category, index]));
+    setLines((current) => [...current].sort((a, b) => (order.get(a.itemSnapshot.category) ?? 999) - (order.get(b.itemSnapshot.category) ?? 999)));
+  }
   let baseSubtotal = 0;
   try {
     baseSubtotal = engine.preview(actor, lines, 1).subtotal;
@@ -2487,6 +2491,9 @@ export function QuoteEditor() {
               >
                 <Plus size={20} />
                 新增工程
+              </Button>
+              <Button type="button" onClick={sortLinesByEngineeringOrder} disabled={lines.length < 2}>
+                工程順序排
               </Button>
             </div>
           </Section>
