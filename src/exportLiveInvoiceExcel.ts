@@ -170,7 +170,12 @@ function addItems(sheet: import("exceljs").Worksheet, invoice: InvoiceDetailData
     sheet.getRow(row).height = Math.max(42, 20 + lineCount * 15);
     sheet.getCell(row, 1).value = index + 1;
     sheet.mergeCells(row, 2, row, 6);
-    sheet.getCell(row, 2).value = description;
+    const cell = sheet.getCell(row, 2);
+    const [nameLine, ...detailLines] = description.split("\n");
+    cell.value = { richText: [
+      { font: { name: FONT, size: 11.5, bold: true, color: { argb: "FF111827" } }, text: nameLine },
+      ...(detailLines.length ? [{ font: { name: FONT, size: 10.5, color: { argb: "FF6B7280" } }, text: `\n${detailLines.join("\n")}` }] : []),
+    ] } as any;
     sheet.getCell(row, 7).value = invoiceQuantity(line);
     sheet.getCell(row, 8).value = documentMoney(invoiceUnitPrice(line) / 100);
     sheet.getCell(row, 9).value = documentMoney(line.amountCents / 100);

@@ -2590,7 +2590,7 @@ export function QuoteEditor() {
                   )}
                   {live && (
                     <>
-                      <Field label="總價折扣（HKD，選填）"><input aria-label="總價折扣" type="number" min="0" step="0.01" value={invoiceDiscount} onChange={(event) => setInvoiceDiscount(event.target.value)} placeholder="0.00" /><small className="field-help">在工程總額上加扣，print 會顯示總折扣金額，不顯示原因。</small></Field>
+                      <Field label="總價折扣（HKD，選填）"><input aria-label="總價折扣" type="number" min="0" step="0.01" value={invoiceDiscount} onChange={(event) => setInvoiceDiscount(event.target.value)} placeholder="0.00" /></Field>
                       <div className="discount-rate-preview"><span>實收比例</span><strong>{discountPercentLabel}</strong></div>
                       {discountCommissionWarning && <p className="discount-rate-warning">折扣已達 5% 或以上，Sale 佣金會按實收價減少。</p>}
                       <Field label="備註（選填）"><textarea aria-label="發票備註" rows={2} maxLength={1000} value={invoiceNote} onChange={(event) => setInvoiceNote(event.target.value)} placeholder="輸入會顯示在 Invoice 的備註" /></Field>
@@ -2617,7 +2617,6 @@ export function QuoteEditor() {
                       })}
                       <div className="payment-plan-footer">
                         <Button type="button" variant="secondary" onClick={() => setCustomPlan((current) => distributeCustomPlan([...current, { label: `第${current.length + 1}期`, amount: "" }], effectiveTotalCents))}>+ 加一期</Button>
-                        <span className={planIsValid ? "muted" : "form-error"}>合共 {money(customPlanTotalCents / 100)} / 應收 {money(effectiveTotalCents / 100)}{planIsValid ? "" : "（金額必須等於成交額）"}</span>
                       </div>
                     </div>
                   )}
@@ -2635,9 +2634,6 @@ export function QuoteEditor() {
                       {displaySupervisorName}
                     </strong>
                   </div>
-                  <p className="handoff-note">
-                    預覽後按「確定建立發票」正式建立發票；此步驟不設報價單或客戶簽署。
-                  </p>
                 </div>
                 <div
                   className={`handoff-quote-preview ${directInvoice ? "direct-preview" : ""}`}
