@@ -183,10 +183,6 @@ export function LiveInvoices() {
                   const percent = invoice.totalCents
                     ? Math.round((invoice.validPaidCents / invoice.totalCents) * 100)
                     : 0;
-                  const pendingPaidCents = invoice.pendingPaidCents ?? 0;
-                  const pendingPercent = invoice.totalCents
-                    ? Math.min(100 - percent, Math.round((pendingPaidCents / invoice.totalCents) * 100))
-                    : 0;
                   return (
                     <tr
                       key={invoice.id}
@@ -213,12 +209,11 @@ export function LiveInvoices() {
                       <td>
                         <div className="payment-progress">
                           <div className="payment-progress-label">
-                            <span>已核 {money(invoice.validPaidCents / 100)}{pendingPaidCents > 0 ? ` · 待核 ${money(pendingPaidCents / 100)}` : ""}</span>
+                            <span>已核 {money(invoice.validPaidCents / 100)}</span>
                             <strong>{percent}%</strong>
                           </div>
-                          <div className="payment-progress-track" role="progressbar" aria-valuenow={percent + pendingPercent} aria-valuemin={0} aria-valuemax={100}>
+                          <div className="payment-progress-track" role="progressbar" aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100}>
                             <span style={{ width: `${Math.min(100, percent)}%` }} />
-                            {pendingPercent > 0 && <span className="payment-progress-pending" style={{ width: `${pendingPercent}%` }} />}
                           </div>
                         </div>
                       </td>
@@ -309,6 +304,7 @@ export function LiveInvoiceDetail() {
   const canViewPayments = !["admin_staff", "cs", "group_buy_cs", "cs_supervisor"].includes(user?.role ?? "");
   const canIssueReceipt = ["invoice_clerk", "admin"].includes(user?.role ?? "");
   const canEditPayment = ["invoice_clerk", "admin"].includes(user?.role ?? "");
+  const canValidatePayment = ["invoice_clerk", "finance", "finance_supervisor", "admin"].includes(user?.role ?? "");
   const canRelease = ["invoice_clerk", "admin", "admin_staff"].includes(user?.role ?? "");
   useEffect(() => {
     let cancelled = false;
@@ -507,6 +503,21 @@ export function LiveInvoiceDetail() {
     }
   }
 
+  async function validatePayment(payment: ApiPayment) {
+    if (!accessToken || !canValidatePayment) return;
+    if (!window.confirm(`確認此筆 HK$${(payment.amountCents / 100).toLocaleString("zh-HK")} 收款已到帳？確認後會計入有效收款。`)) return;
+    try {
+      await apiRequest(`/invoices/${id}/payments/${payment.id}/validate`, accessToken, {
+        method: "POST",
+        body: JSON.stringify({ cleared: true }),
+      });
+      await reload();
+      setPaymentNotice("付款已核對為有效，Invoice 已更新。");
+    } catch (e) {
+      setPaymentNotice(e instanceof ApiError ? e.message : "未能核對收款。");
+    }
+  }
+
   function openPayment(stage: { installment: number; amountCents: number; receivedCents: number; pendingCents: number }) {
     setPaymentStage(stage.installment);
     setPaymentAmount(String(Math.max(0, stage.amountCents - stage.receivedCents - stage.pendingCents) / 100));
@@ -620,6 +631,7 @@ export function LiveInvoiceDetail() {
                 </div>
                 <div className="payment-ledger-actions">
                   {payment.proofUrl && <a className="payment-proof-thumb" href={payment.proofUrl} target="_blank" rel="noreferrer" aria-label="查看付款證明"><img src={payment.proofUrl} alt="付款證明" /></a>}
+                  {canValidatePayment && payment.status === "pending" && <Button variant="primary" onClick={() => void validatePayment(payment)}>核對收款</Button>}
                   {canEditPayment && ["valid", "pending"].includes(payment.status) && <Button variant="ghost" onClick={() => openPaymentEdit(payment)}><PenLine size={16} /> 編輯</Button>}
                   {canIssueReceipt && payment.status === "valid" && !receipts[payment.id] && <Button variant="ghost" onClick={() => openReceiptDialog(payment)}>出收據</Button>}
                   {receipts[payment.id] && <Button variant="ghost" onClick={() => nav(`/documents/receipt/${receipts[payment.id].id}`)}>查看收據</Button>}
