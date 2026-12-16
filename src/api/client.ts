@@ -147,6 +147,7 @@ export type InvoiceDetailData = InvoiceSummary & {
     showReasonOnInvoice?: boolean;
     autoCreateService?: boolean;
     commissionExcludedForSales?: boolean;
+    isTotalPrice?: boolean;
   }[];
   version: { id: string; versionNo: number; reason: string | null; createdAt: string };
   workOrder?: { id: string; number: string; status: string; csOwnerId?: string | null; csOwnerRole?: string | null } | null;

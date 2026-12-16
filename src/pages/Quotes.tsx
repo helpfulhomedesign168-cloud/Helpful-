@@ -1234,6 +1234,7 @@ export function QuoteEditor() {
         quantity,
         unitPriceCents: billedQty > 0 ? amountCents / billedQty : amountCents,
         amountCents,
+        isTotalPrice: line.manualAmountCents !== undefined && !line.insuranceAuto,
       };
     }),
     subtotalCents: lineTotalCents,
@@ -2318,12 +2319,14 @@ export function QuoteEditor() {
                       )}
                       {s.measure === "area" || s.measure === "length" ? (
                         <div className="measurement-conversion">
-                          {s.measure === "area" && ["清拆", "泥水"].includes(s.category)
-                            ? `輸入 ${l.quantity || 0} 平方呎 × ${money(s.price)}／平方呎`
-                            : s.measure === "area"
-                              ? `闊度 ${l.length || 0} × 高度 ${l.width || 0} ${l.dimensionUnit} = ${roundDimension(feetNumber(l.length, l.dimensionUnit))} × ${roundDimension(feetNumber(l.width, l.dimensionUnit))} ${s.unit}`
-                              : `輸入 ${l.length || 0} ${l.dimensionUnit} = ${roundDimension(feetNumber(l.length, l.dimensionUnit))} ${s.unit}`}
-                          {a?.billedQty
+                          {l.manualAmountCents !== undefined && !l.insuranceAuto
+                            ? `總價 ${money(effectiveLineCents(l) / 100)}`
+                            : s.measure === "area" && ["清拆", "泥水"].includes(s.category)
+                              ? `輸入 ${l.quantity || 0} 平方呎 × ${money(s.price)}／平方呎`
+                              : s.measure === "area"
+                                ? `闊度 ${l.length || 0} × 高度 ${l.width || 0} ${l.dimensionUnit} = ${roundDimension(feetNumber(l.length, l.dimensionUnit))} × ${roundDimension(feetNumber(l.width, l.dimensionUnit))} ${s.unit}`
+                                : `輸入 ${l.length || 0} ${l.dimensionUnit} = ${roundDimension(feetNumber(l.length, l.dimensionUnit))} ${s.unit}`}
+                          {l.manualAmountCents === undefined && a?.billedQty
                             ? ` · 計費 ${a.billedQty} ${s.unit}`
                             : ""}
                         </div>

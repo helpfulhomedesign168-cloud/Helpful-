@@ -66,6 +66,7 @@ export async function exportDirectInvoiceExcel(input: Input) {
         unit: "",
         unitPriceCents: line.unitPriceCents,
         amountCents: line.amountCents,
+        isTotalPrice: line.isTotalPrice,
       })),
       paymentStatus: {
         installments: document.plan.map((stage, index) => ({

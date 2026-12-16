@@ -50,6 +50,10 @@ export function invoiceUnitPrice(line: InvoiceDetailData["lines"][number]) {
   return quantity > 0 ? line.amountCents / quantity : line.unitPriceCents;
 }
 
+export function invoiceLineIsTotalPrice(line: Pick<InvoiceDetailData["lines"][number], "priceAdjustmentCents">) {
+  return (line.priceAdjustmentCents ?? 0) !== 0;
+}
+
 export function invoiceAmounts(invoice: InvoiceDetailData) {
   const subtotalCents = invoice.lines.reduce((sum, line) => sum + line.amountCents, 0);
   const totalCents = invoice.totalCents;
@@ -85,6 +89,8 @@ export type InvoiceDocumentLine = {
   quantity: string;
   unitPriceCents: number;
   amountCents: number;
+  /** A manually agreed total: render the amount as 總價, not units × unit price. */
+  isTotalPrice?: boolean;
 };
 
 export type InvoiceDocumentData = {
@@ -133,6 +139,7 @@ export function invoiceDocumentFromLive(invoice: InvoiceDetailData, payments: Ap
       quantity: invoiceQuantity(line),
       unitPriceCents: invoiceUnitPrice(line),
       amountCents: line.amountCents,
+      isTotalPrice: invoiceLineIsTotalPrice(line),
     })),
     subtotalCents: amounts.subtotalCents,
     totalCents: amounts.totalCents,
