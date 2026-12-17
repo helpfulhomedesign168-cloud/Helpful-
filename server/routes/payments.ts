@@ -46,6 +46,13 @@ const paymentUpdateSchema = z.object({
   proofFileIds: z.array(z.string().uuid()).max(20).optional(),
 });
 
+const paymentValidationSchema = z.object({
+  cleared: z.boolean().optional(),
+  bankReference: z.string().trim().max(200).nullable().optional(),
+  bankCheckedAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+  notes: z.string().trim().max(1000).nullable().optional(),
+});
+
 const error = (code: string, message: string) => ({
   error: { code, message },
 });
@@ -526,7 +533,10 @@ paymentsRoute.post(
   async (c) => {
     const invoiceId = c.req.param("invoiceId");
     const paymentId = c.req.param("paymentId");
-    const body = await c.req.json().catch(() => null);
+    const rawBody = await c.req.json().catch(() => null);
+    const parsed = paymentValidationSchema.safeParse(rawBody);
+    if (!parsed.success) return c.json(error("VALIDATION_ERROR", "收款核對資料不正確。"), 400);
+    const body = parsed.data;
     const outcome = await getDb().transaction(async (tx) => {
       const [invoice] = await tx
         .select()
@@ -546,7 +556,7 @@ paymentsRoute.post(
       if (payment.status !== "pending") {
         return { status: 409, body: error("INVALID_PAYMENT_STATE", "此付款不是待核對狀態。") };
       }
-      const cleared = body?.cleared === true || payment.method === "cash";
+      const cleared = body.cleared === true || payment.method === "cash";
       if (payment.method !== "cash" && !cleared) {
         return { status: 422, body: error("NOT_CLEARED", "請先確認款項已到帳。") };
       }
@@ -557,6 +567,9 @@ paymentsRoute.post(
           cleared: true,
           validatedBy: c.get("user").id,
           validatedAt: new Date(),
+          bankReference: body.bankReference !== undefined ? body.bankReference : payment.bankReference,
+          bankCheckedAt: body.bankCheckedAt !== undefined ? body.bankCheckedAt : payment.bankCheckedAt,
+          validationNotes: body.notes !== undefined ? body.notes : payment.validationNotes,
         })
         .where(eq(payments.id, paymentId))
         .returning();

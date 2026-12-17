@@ -505,6 +505,13 @@
       "when": 1797477574799,
       "tag": "0071_payment_proofs",
       "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1797483462315,
+      "tag": "0072_payment_bank_review",
+      "breakpoints": true
     }
   ]
 }

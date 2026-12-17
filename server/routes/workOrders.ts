@@ -444,6 +444,19 @@ workOrdersRoute.post(
         after: { paymentId: created.id, amountCents: parsed.data.amountCents, collectionSource: parsed.data.collectionSource },
         requestId: c.get("requestId"),
       });
+      const financeRecipients = await tx
+        .select({ id: users.id })
+        .from(users)
+        .where(and(or(eq(users.role, "finance"), eq(users.role, "finance_supervisor")), eq(users.active, true)));
+      if (financeRecipients.length) {
+        await tx.insert(notifications).values(financeRecipients.map((recipient: { id: string }) => ({
+          userId: recipient.id,
+          title: "尾數收款待核對",
+          body: `工程單 ${order.number} 已登記尾數 HK$${(parsed.data.amountCents / 100).toFixed(2)}，請核對收款及銀行交易。`,
+          entityType: "invoice",
+          entityId: order.invoice.id,
+        })));
+      }
       return { status: 201, body: created };
     });
     return c.json(outcome.body as never, outcome.status as never);

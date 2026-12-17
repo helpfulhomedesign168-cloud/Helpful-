@@ -175,6 +175,7 @@ export function Shell() {
                       "儀表板",
                       ChartNoAxesCombined,
                     ],
+                    ["/finance", "收款核對", Receipt],
                     ["/business-orders", "營業單", Files],
                     ["/cashflow", "現金收入", Receipt],
                     ["/receipts", "收據登記", FileText],

@@ -34069,6 +34069,9 @@ var payments = pgTable("payments", {
   validatedAt: timestamp("validated_at", { withTimezone: true }),
   isFinal: boolean("is_final").default(false).notNull(),
   collectionSource: text("collection_source"),
+  bankReference: text("bank_reference"),
+  bankCheckedAt: date("bank_checked_at"),
+  validationNotes: text("validation_notes"),
   idempotencyKey: text("idempotency_key").unique(),
   idempotencyHash: text("idempotency_hash"),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull()
@@ -38072,6 +38075,12 @@ var paymentUpdateSchema = external_exports.object({
   proofFileId: external_exports.string().uuid().nullable().optional(),
   proofFileIds: external_exports.array(external_exports.string().uuid()).max(20).optional()
 });
+var paymentValidationSchema = external_exports.object({
+  cleared: external_exports.boolean().optional(),
+  bankReference: external_exports.string().trim().max(200).nullable().optional(),
+  bankCheckedAt: external_exports.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+  notes: external_exports.string().trim().max(1e3).nullable().optional()
+});
 var error66 = (code, message2) => ({
   error: { code, message: message2 }
 });
@@ -38427,7 +38436,10 @@ paymentsRoute.post(
   async (c2) => {
     const invoiceId = c2.req.param("invoiceId");
     const paymentId = c2.req.param("paymentId");
-    const body = await c2.req.json().catch(() => null);
+    const rawBody = await c2.req.json().catch(() => null);
+    const parsed = paymentValidationSchema.safeParse(rawBody);
+    if (!parsed.success) return c2.json(error66("VALIDATION_ERROR", "\u6536\u6B3E\u6838\u5C0D\u8CC7\u6599\u4E0D\u6B63\u78BA\u3002"), 400);
+    const body = parsed.data;
     const outcome = await getDb().transaction(async (tx) => {
       const [invoice] = await tx.select().from(invoices).where(eq(invoices.id, invoiceId)).for("update");
       if (!invoice) return { status: 404, body: error66("NOT_FOUND", "\u627E\u4E0D\u5230\u767C\u7968\u3002") };
@@ -38439,7 +38451,7 @@ paymentsRoute.post(
       if (payment.status !== "pending") {
         return { status: 409, body: error66("INVALID_PAYMENT_STATE", "\u6B64\u4ED8\u6B3E\u4E0D\u662F\u5F85\u6838\u5C0D\u72C0\u614B\u3002") };
       }
-      const cleared = body?.cleared === true || payment.method === "cash";
+      const cleared = body.cleared === true || payment.method === "cash";
       if (payment.method !== "cash" && !cleared) {
         return { status: 422, body: error66("NOT_CLEARED", "\u8ACB\u5148\u78BA\u8A8D\u6B3E\u9805\u5DF2\u5230\u5E33\u3002") };
       }
@@ -38447,7 +38459,10 @@ paymentsRoute.post(
         status: "valid",
         cleared: true,
         validatedBy: c2.get("user").id,
-        validatedAt: /* @__PURE__ */ new Date()
+        validatedAt: /* @__PURE__ */ new Date(),
+        bankReference: body.bankReference !== void 0 ? body.bankReference : payment.bankReference,
+        bankCheckedAt: body.bankCheckedAt !== void 0 ? body.bankCheckedAt : payment.bankCheckedAt,
+        validationNotes: body.notes !== void 0 ? body.notes : payment.validationNotes
       }).where(eq(payments.id, paymentId)).returning();
       await applyValidPayment(tx, invoiceId, c2.get("user").id, c2.get("requestId"));
       return { status: 200, body: updated };
@@ -38880,6 +38895,16 @@ workOrdersRoute.post(
         after: { paymentId: created.id, amountCents: parsed.data.amountCents, collectionSource: parsed.data.collectionSource },
         requestId: c2.get("requestId")
       });
+      const financeRecipients = await tx.select({ id: users.id }).from(users).where(and(or(eq(users.role, "finance"), eq(users.role, "finance_supervisor")), eq(users.active, true)));
+      if (financeRecipients.length) {
+        await tx.insert(notifications).values(financeRecipients.map((recipient) => ({
+          userId: recipient.id,
+          title: "\u5C3E\u6578\u6536\u6B3E\u5F85\u6838\u5C0D",
+          body: `\u5DE5\u7A0B\u55AE ${order2.number} \u5DF2\u767B\u8A18\u5C3E\u6578 HK$${(parsed.data.amountCents / 100).toFixed(2)}\uFF0C\u8ACB\u6838\u5C0D\u6536\u6B3E\u53CA\u9280\u884C\u4EA4\u6613\u3002`,
+          entityType: "invoice",
+          entityId: order2.invoice.id
+        })));
+      }
       return { status: 201, body: created };
     });
     return c2.json(outcome.body, outcome.status);
@@ -39567,18 +39592,35 @@ financeRoute.get(
       customerName: customers.name,
       customerPhone: customers.phone
     }).from(payments).innerJoin(invoices, eq(payments.invoiceId, invoices.id)).innerJoin(customers, eq(invoices.customerId, customers.id)).leftJoin(files, eq(payments.proofFileId, files.id)).orderBy(desc(payments.createdAt));
+    const proofLinks = await getDb().select({ paymentId: paymentProofs.paymentId, file: files }).from(paymentProofs).innerJoin(files, eq(paymentProofs.fileId, files.id)).innerJoin(payments, eq(paymentProofs.paymentId, payments.id)).innerJoin(invoices, eq(payments.invoiceId, invoices.id));
+    const proofsByPayment = /* @__PURE__ */ new Map();
+    for (const link of proofLinks) {
+      const current = proofsByPayment.get(link.paymentId) ?? [];
+      if (!current.some((file2) => file2.id === link.file.id)) current.push(link.file);
+      proofsByPayment.set(link.paymentId, current);
+    }
     return c2.json(
       await Promise.all(
-        rows.map(async ({ payment, proof, invoiceNumber, invoiceTotalCents, validPaidCents, customerName, customerPhone }) => ({
-          ...payment,
-          invoiceNumber,
-          invoiceTotalCents,
-          validPaidCents,
-          customerName,
-          customerPhone,
-          proofFilename: proof?.filename ?? null,
-          proofUrl: proof ? await signedPaymentProof(proof.storageKey).catch(() => null) : null
-        }))
+        rows.map(async ({ payment, proof, invoiceNumber, invoiceTotalCents, validPaidCents, customerName, customerPhone }) => {
+          const proofFiles = [...proofsByPayment.get(payment.id) ?? []];
+          if (proof && !proofFiles.some((file2) => file2.id === proof.id)) proofFiles.push(proof);
+          const proofs = await Promise.all(proofFiles.map(async (file2) => ({
+            id: file2.id,
+            filename: file2.filename,
+            url: await signedPaymentProof(file2.storageKey).catch(() => null)
+          })));
+          return {
+            ...payment,
+            invoiceNumber,
+            invoiceTotalCents,
+            validPaidCents,
+            customerName,
+            customerPhone,
+            proofs,
+            proofFilename: proofs[0]?.filename ?? null,
+            proofUrl: proofs[0]?.url ?? null
+          };
+        })
       )
     );
   }

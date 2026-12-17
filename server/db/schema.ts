@@ -321,6 +321,9 @@ export const payments = pgTable("payments", {
   validatedAt: timestamp("validated_at", { withTimezone: true }),
   isFinal: boolean("is_final").default(false).notNull(),
   collectionSource: text("collection_source"),
+  bankReference: text("bank_reference"),
+  bankCheckedAt: date("bank_checked_at"),
+  validationNotes: text("validation_notes"),
   idempotencyKey: text("idempotency_key").unique(),
   idempotencyHash: text("idempotency_hash"),
   createdAt: timestamp("created_at", { withTimezone: true })

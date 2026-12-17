@@ -175,7 +175,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
             <Route
               path="/finance"
               element={
-                <Guard roles={["finance"]}>
+                <Guard roles={["finance", "finance_supervisor"]}>
                   <Finance />
                 </Guard>
               }
