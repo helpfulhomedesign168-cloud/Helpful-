@@ -1,8 +1,8 @@
 import { Hono } from "hono";
-import { asc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, or } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "../db/client";
-import { auditLogs, contractors, files } from "../db/schema";
+import { auditLogs, contractors, customers, files, invoiceLines, invoices, workOrderAssignments, workOrders } from "../db/schema";
 import type { AppEnv } from "../auth";
 import { requireAuth } from "../auth";
 import { requireCapability } from "../guards";
@@ -44,6 +44,85 @@ contractorsRoute.get("/", requireAuth, requireCapability("workorder.read"), asyn
     withCertificate(contractor, file?.storageKey ?? null),
   )));
 });
+
+contractorsRoute.get(
+  "/:id/assignments",
+  requireAuth,
+  requireCapability("workorder.read"),
+  async (c) => {
+    const id = c.req.param("id");
+    const [contractor] = await getDb()
+      .select()
+      .from(contractors)
+      .where(eq(contractors.id, id))
+      .limit(1);
+    if (!contractor) {
+      return c.json({ error: { code: "NOT_FOUND", message: "找不到師傅。" } }, 404);
+    }
+    const rows = await getDb()
+      .select({
+        id: workOrderAssignments.id,
+        workOrderId: workOrders.id,
+        workOrderNumber: workOrders.number,
+        workOrderStatus: workOrders.status,
+        invoiceId: invoices.id,
+        invoiceNumber: invoices.number,
+        customerName: customers.name,
+        customerPhone: customers.phone,
+        releasedAt: workOrders.releasedAt,
+        completedAt: workOrders.completedAt,
+        workOrderStartDate: workOrders.startDate,
+        workOrderEndDate: workOrders.endDate,
+        workerName: workOrderAssignments.workerName,
+        contractorId: workOrderAssignments.contractorId,
+        trade: workOrderAssignments.trade,
+        lineIds: workOrderAssignments.lineIds,
+        startDate: workOrderAssignments.startDate,
+        endDate: workOrderAssignments.endDate,
+        time: workOrderAssignments.time,
+        feeCents: workOrderAssignments.feeCents,
+        materialDeductionItem: workOrderAssignments.materialDeductionItem,
+        materialDeductionAmountCents: workOrderAssignments.materialDeductionAmountCents,
+        projectCommissionEnabled: workOrderAssignments.projectCommissionEnabled,
+        projectCommissionCents: workOrderAssignments.projectCommissionCents,
+        notes: workOrderAssignments.notes,
+        createdAt: workOrderAssignments.createdAt,
+      })
+      .from(workOrderAssignments)
+      .innerJoin(workOrders, eq(workOrderAssignments.workOrderId, workOrders.id))
+      .innerJoin(invoices, eq(workOrders.invoiceId, invoices.id))
+      .innerJoin(customers, eq(invoices.customerId, customers.id))
+      .where(or(
+        eq(workOrderAssignments.contractorId, id),
+        and(isNull(workOrderAssignments.contractorId), eq(workOrderAssignments.workerName, contractor.name)),
+      ))
+      .orderBy(desc(workOrderAssignments.createdAt));
+    const lineIds = [...new Set(rows.flatMap((row) => row.lineIds ?? []))];
+    const lines = lineIds.length
+      ? await getDb().select({ id: invoiceLines.id, name: invoiceLines.name }).from(invoiceLines).where(inArray(invoiceLines.id, lineIds))
+      : [];
+    const lineName = new Map(lines.map((line) => [line.id, line.name]));
+    return c.json({
+      contractor: {
+        id: contractor.id,
+        name: contractor.name,
+        phone: contractor.phone,
+        specialty: contractor.specialty,
+        kind: contractor.kind,
+      },
+      assignments: rows.map((row) => ({
+        ...row,
+        lineNames: (row.lineIds ?? []).map((lineId) => lineName.get(lineId)).filter((name): name is string => Boolean(name)),
+        incomeCents: Math.max(
+          0,
+          row.feeCents
+            - row.materialDeductionAmountCents
+            + (row.projectCommissionEnabled ? row.projectCommissionCents : 0),
+        ),
+      })),
+    });
+  },
+);
 
 contractorsRoute.post(
   "/",

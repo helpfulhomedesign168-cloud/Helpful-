@@ -19,6 +19,7 @@ import {
 } from "./pages/Office";
 import { Customers, Services, Performance } from "./pages/Resources";
 import { Contractors } from "./pages/Contractors";
+import { LiveContractorDetail } from "./pages/LiveContractors";
 import { Suppliers } from "./pages/Suppliers";
 import { ProductStyles } from "./pages/ProductStyles";
 import {
@@ -360,6 +361,14 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
               element={
                 <Guard roles={["cs", "group_buy_cs", "cs_supervisor", "admin", "admin_staff"]}>
                   <Contractors />
+                </Guard>
+              }
+            />
+            <Route
+              path="/contractors/:id"
+              element={
+                <Guard roles={["cs", "group_buy_cs", "cs_supervisor", "admin", "admin_staff"]}>
+                  <LiveContractorDetail />
                 </Guard>
               }
             />

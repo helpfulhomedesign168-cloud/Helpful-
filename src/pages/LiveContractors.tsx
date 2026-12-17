@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Check, PenLine, Plus, Trash2 } from "lucide-react";
+import { useNavigate, useParams } from "react-router-dom";
 import { useAuth } from "../auth";
 import { apiRequest, apiUpload, ApiError } from "../api/client";
 import { Button, Dialog, Empty, Field, PageHead, Pagination, usePagination } from "../components/ui";
@@ -48,6 +49,7 @@ function newResource(kind: Kind = "foreman"): Contractor {
 
 export function LiveContractors() {
   const { accessToken, user } = useAuth();
+  const nav = useNavigate();
   const [rows, setRows] = useState<Contractor[]>([]);
   const [tab, setTab] = useState<"all" | Kind>("all");
   const [editing, setEditing] = useState<Contractor | null>(null);
@@ -126,7 +128,7 @@ export function LiveContractors() {
           {canEdit && <Button variant="primary" onClick={() => { setEditing(newResource()); setCertificateFile(null); setCertificatePreview(""); }}><Plus size={20} /> 新增</Button>}
         </div>
         {error ? <Empty title="未能讀取師傅" description={error} /> : filtered.length === 0 ? <Empty title="此分類未有師傅" description="可按右上角新增師傅。" /> : (
-          <div className="table-scroll"><table className="contractor-table"><thead><tr><th>師傅稱呼</th><th>聯絡電話</th><th>主項工程</th>{canEdit && <th>編輯</th>}</tr></thead><tbody>{pager.items.map((resource) => <tr key={resource.id}><td><strong>{resource.name}</strong><small>{resource.specialty}</small></td><td>{resource.phone || "—"}{resource.phone2 ? <small>{resource.phone2}</small> : null}</td><td>{resource.mainWorks?.length ? resource.mainWorks.join("、") : resource.scope || "—"}</td>{canEdit && <td><div className="service-row-actions"><Button variant="ghost" aria-label={`修改${resource.name}`} onClick={() => { setEditing({ ...structuredClone(resource), mainWorks: resource.mainWorks?.length ? resource.mainWorks : resource.mainWork ? [resource.mainWork] : [] }); setCertificateFile(null); setCertificatePreview(resource.workerCertificateUrl ?? ""); }}><PenLine size={20} /></Button><Button variant="ghost" aria-label={`刪除${resource.name}`} onClick={() => setDeleting(resource)}><Trash2 size={19} /></Button></div></td>}</tr>)}</tbody></table></div>
+          <div className="table-scroll"><table className="contractor-table"><thead><tr><th>師傅稱呼</th><th>聯絡電話</th><th>主項工程</th>{canEdit && <th>編輯</th>}</tr></thead><tbody>{pager.items.map((resource) => <tr key={resource.id} role="link" tabIndex={0} onClick={() => nav(`/contractors/${resource.id}`)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); nav(`/contractors/${resource.id}`); } }}><td><strong>{resource.name}</strong><small>{resource.specialty}</small></td><td>{resource.phone || "—"}{resource.phone2 ? <small>{resource.phone2}</small> : null}</td><td>{resource.mainWorks?.length ? resource.mainWorks.join("、") : resource.scope || "—"}</td>{canEdit && <td><div className="service-row-actions"><Button variant="ghost" aria-label={`修改${resource.name}`} onClick={(event) => { event.stopPropagation(); setEditing({ ...structuredClone(resource), mainWorks: resource.mainWorks?.length ? resource.mainWorks : resource.mainWork ? [resource.mainWork] : [] }); setCertificateFile(null); setCertificatePreview(resource.workerCertificateUrl ?? ""); }}><PenLine size={20} /></Button><Button variant="ghost" aria-label={`刪除${resource.name}`} onClick={(event) => { event.stopPropagation(); setDeleting(resource); }}><Trash2 size={19} /></Button></div></td>}</tr>)}</tbody></table></div>
         )}
         <Pagination page={pager.page} pages={pager.pages} total={pager.total} onChange={pager.setPage} />
       </div>
@@ -142,6 +144,136 @@ export function LiveContractors() {
         <div className="dialog-actions"><Button onClick={() => setEditing(null)}>取消</Button><Button variant="primary" disabled={saving} onClick={() => void save()}><Check size={18} /> {saving ? "儲存中…" : "儲存"}</Button></div>
       </Dialog>}
       {deleting && <Dialog title="刪除師傅" onClose={() => setDeleting(null)}><p>確定刪除 <strong>{deleting.name}</strong>？已使用此師傅的工程紀錄不會被刪除。</p><div className="dialog-actions"><Button onClick={() => setDeleting(null)}>取消</Button><Button variant="danger" onClick={() => void remove()}>刪除</Button></div></Dialog>}
+    </>
+  );
+}
+
+
+type ContractorIncomeAssignment = {
+  id: string;
+  workOrderId: string;
+  workOrderNumber: string;
+  workOrderStatus: string;
+  invoiceId: string;
+  invoiceNumber: string;
+  customerName: string;
+  customerPhone: string;
+  releasedAt: string | null;
+  completedAt: string | null;
+  workOrderStartDate: string | null;
+  workOrderEndDate: string | null;
+  workerName: string;
+  lineNames: string[];
+  startDate: string | null;
+  endDate: string | null;
+  time: string | null;
+  feeCents: number;
+  materialDeductionItem: string | null;
+  materialDeductionAmountCents: number;
+  projectCommissionEnabled: boolean;
+  projectCommissionCents: number;
+  incomeCents: number;
+  notes: string | null;
+  createdAt: string;
+};
+
+type ContractorIncomeResponse = {
+  contractor: { id: string; name: string; phone: string | null; specialty: string | null; kind: string | null };
+  assignments: ContractorIncomeAssignment[];
+};
+
+const money = (value: number) => `HK$${value.toLocaleString("zh-HK", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const WORK_ORDER_STATUS: Record<string, string> = { unassigned: "未安排", assigned: "已安排", in_progress: "施工中", completed: "已完成" };
+const dateOnly = (value: string | null) => value ? value.slice(0, 10) : "—";
+const monthKeyOf = (assignment: ContractorIncomeAssignment) => (assignment.startDate ?? assignment.createdAt ?? "").slice(0, 7);
+
+export function LiveContractorDetail() {
+  const { accessToken } = useAuth();
+  const { id = "" } = useParams();
+  const nav = useNavigate();
+  const token = accessToken;
+  const [data, setData] = useState<ContractorIncomeResponse | null>(null);
+  const [error, setError] = useState("");
+  const [month, setMonth] = useState("all");
+
+  useEffect(() => {
+    if (!token) return;
+    apiRequest<ContractorIncomeResponse>(`/contractors/${id}/assignments`, token)
+      .then((result) => { setData(result); setError(""); })
+      .catch((e) => setError(e instanceof ApiError ? e.message : "未能讀取師傅進帳。"));
+  }, [token, id]);
+
+  if (error) return <Empty title="未能讀取師傅進帳" description={error} />;
+  if (!data) return <p className="muted">正在讀取師傅進帳…</p>;
+  const { contractor, assignments } = data;
+  const months = Array.from(new Set(assignments.map(monthKeyOf).filter(Boolean))).sort().reverse();
+  const visible = assignments.filter((assignment) => month === "all" || monthKeyOf(assignment) === month);
+  const monthTotals = new Map<string, { incomeCents: number; orderIds: Set<string>; count: number }>();
+  for (const assignment of assignments) {
+    const key = monthKeyOf(assignment);
+    const current = monthTotals.get(key) ?? { incomeCents: 0, orderIds: new Set<string>(), count: 0 };
+    current.incomeCents += assignment.incomeCents;
+    current.orderIds.add(assignment.workOrderId);
+    current.count += 1;
+    monthTotals.set(key, current);
+  }
+  const totalIncome = assignments.reduce((sum, assignment) => sum + assignment.incomeCents, 0);
+  const allOrderIds = new Set(assignments.map((assignment) => assignment.workOrderId));
+  const orderGroups = Array.from(visible.reduce((groups, assignment) => {
+    const group = groups.get(assignment.workOrderId) ?? { order: assignment, assignments: [] as ContractorIncomeAssignment[] };
+    group.assignments.push(assignment);
+    groups.set(assignment.workOrderId, group);
+    return groups;
+  }, new Map<string, { order: ContractorIncomeAssignment; assignments: ContractorIncomeAssignment[] }>())).map(([, group]) => group)
+    .sort((a, b) => (b.order.startDate ?? b.order.createdAt).localeCompare(a.order.startDate ?? a.order.createdAt));
+  const monthLabel = month === "all" ? "全部月份" : `${month.slice(0, 4)}年${Number(month.slice(5, 7))}月`;
+  const visibleIncome = visible.reduce((sum, assignment) => sum + assignment.incomeCents, 0);
+  const visibleOrders = new Set(visible.map((assignment) => assignment.workOrderId)).size;
+
+  return (
+    <>
+      <PageHead eyebrow="師傅進帳" title={contractor.name} actions={<Button onClick={() => nav("/contractors")}>返回師傅列表</Button>} />
+      <div className="contractor-income-summary">
+        <div><span>總進帳</span><strong>{money(contractor ? totalIncome / 100 : 0)}</strong><small>師傅收費 − 材料扣減 + 項目佣金</small></div>
+        <div><span>接單總數</span><strong>{allOrderIds.size} 張</strong><small>共 {assignments.length} 項施工</small></div>
+        <div><span>{monthLabel}</span><strong>{money(visibleIncome / 100)}</strong><small>{visibleOrders} 張工程單 · {visible.length} 項</small></div>
+        <label className="contractor-income-month-filter"><span>月份</span><select value={month} onChange={(event) => setMonth(event.target.value)}><option value="all">全部月份</option>{months.map((key) => <option key={key} value={key}>{key.slice(0, 4)}年{Number(key.slice(5, 7))}月</option>)}</select></label>
+      </div>
+      <div className="contractor-income-months">
+        {Array.from(monthTotals.entries()).map(([key, totals]) => (
+          <button key={key} type="button" className={`contractor-income-month-card ${month === key ? "selected" : ""}`} onClick={() => setMonth(month === key ? "all" : key)}>
+            <span>{key.slice(0, 4)}年{Number(key.slice(5, 7))}月</span>
+            <strong>{money(totals.incomeCents / 100)}</strong>
+            <small>{totals.orderIds.size} 張工程單 · {totals.count} 項</small>
+          </button>
+        ))}
+      </div>
+      <div className="contractor-income-list-head"><h2>工程單及進帳明細</h2><span>{monthLabel} · 按施工開始日期所屬月份</span></div>
+      {orderGroups.length === 0 ? <Empty title="此月份未有施工記錄" description="師傅在此月份沒有被安排施工。" /> : orderGroups.map(({ order, assignments: groupAssignments }) => {
+        const groupIncome = groupAssignments.reduce((sum, assignment) => sum + assignment.incomeCents, 0);
+        return (
+          <article className="contractor-income-order" key={order.workOrderId}>
+            <div className="contractor-income-order-head">
+              <div><strong>{order.workOrderNumber}</strong><span className="contractor-income-order-customer">{order.customerName}</span><span className="contractor-income-order-invoice">INV-{order.invoiceNumber}</span></div>
+              <div className="contractor-income-order-actions"><span className="muted">{WORK_ORDER_STATUS[order.workOrderStatus] ?? order.workOrderStatus}</span><Button variant="ghost" onClick={() => nav(`/orders/${order.workOrderId}`)}>查看工程單</Button></div>
+            </div>
+            <div className="contractor-income-order-meta">工程日期：{dateOnly(order.workOrderStartDate)} 至 {dateOnly(order.workOrderEndDate)}{order.customerPhone ? ` · ${order.customerPhone}` : ""}</div>
+            <div className="contractor-income-assignments">
+              {groupAssignments.map((assignment) => (
+                <div className="contractor-income-assignment" key={assignment.id}>
+                  <div className="contractor-income-assignment-what"><strong>{assignment.lineNames.length ? assignment.lineNames.join("、") : "施工項目"}</strong><small>{dateOnly(assignment.startDate)} 至 {dateOnly(assignment.endDate)}{assignment.time ? ` · ${assignment.time}` : ""}</small></div>
+                  <div className="contractor-income-assignment-amounts">
+                    {assignment.materialDeductionAmountCents > 0 && <small>扣減 {assignment.materialDeductionItem || "材料"} −{money(assignment.materialDeductionAmountCents / 100)}</small>}
+                    {assignment.projectCommissionCents > 0 && assignment.projectCommissionEnabled && <small>項目佣金 +{money(assignment.projectCommissionCents / 100)}</small>}
+                    <strong>進帳 {money(assignment.incomeCents / 100)}</strong>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="contractor-income-order-total">此工程單個人進帳 <strong>{money(groupIncome / 100)}</strong></div>
+          </article>
+        );
+      })}
     </>
   );
 }
