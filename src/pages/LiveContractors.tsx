@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from "react";
-import { Check, PenLine, Plus, Trash2 } from "lucide-react";
+import { Check, Download, PenLine, Plus, Trash2 } from "lucide-react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useAuth } from "../auth";
 import { apiRequest, apiUpload, ApiError } from "../api/client";
 import { Button, Dialog, Empty, Field, PageHead, Pagination, usePagination } from "../components/ui";
+import { exportContractorIncomeExcel } from "../exportContractorIncomeExcel";
 
 type Kind = "foreman" | "worker";
 
@@ -183,31 +184,30 @@ type ContractorIncomeResponse = {
 };
 
 const money = (value: number) => `HK$${value.toLocaleString("zh-HK", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const WORK_ORDER_STATUS: Record<string, string> = { unassigned: "未安排", assigned: "已安排", in_progress: "施工中", completed: "已完成" };
 const dateOnly = (value: string | null) => value ? value.slice(0, 10) : "—";
 const monthKeyOf = (assignment: ContractorIncomeAssignment) => (assignment.startDate ?? assignment.createdAt ?? "").slice(0, 7);
+const monthLabelOf = (key: string) => `${key.slice(0, 4)}年${Number(key.slice(5, 7))}月`;
 
 export function LiveContractorDetail() {
   const { accessToken } = useAuth();
   const { id = "" } = useParams();
   const nav = useNavigate();
-  const token = accessToken;
   const [data, setData] = useState<ContractorIncomeResponse | null>(null);
   const [error, setError] = useState("");
   const [month, setMonth] = useState("all");
+  const [exporting, setExporting] = useState(false);
 
   useEffect(() => {
-    if (!token) return;
-    apiRequest<ContractorIncomeResponse>(`/contractors/${id}/assignments`, token)
+    if (!accessToken) return;
+    apiRequest<ContractorIncomeResponse>(`/contractors/${id}/assignments`, accessToken)
       .then((result) => { setData(result); setError(""); })
       .catch((e) => setError(e instanceof ApiError ? e.message : "未能讀取師傅進帳。"));
-  }, [token, id]);
+  }, [accessToken, id]);
 
   if (error) return <Empty title="未能讀取師傅進帳" description={error} />;
   if (!data) return <p className="muted">正在讀取師傅進帳…</p>;
   const { contractor, assignments } = data;
   const months = Array.from(new Set(assignments.map(monthKeyOf).filter(Boolean))).sort().reverse();
-  const visible = assignments.filter((assignment) => month === "all" || monthKeyOf(assignment) === month);
   const monthTotals = new Map<string, { incomeCents: number; orderIds: Set<string>; count: number }>();
   for (const assignment of assignments) {
     const key = monthKeyOf(assignment);
@@ -217,63 +217,78 @@ export function LiveContractorDetail() {
     current.count += 1;
     monthTotals.set(key, current);
   }
-  const totalIncome = assignments.reduce((sum, assignment) => sum + assignment.incomeCents, 0);
-  const allOrderIds = new Set(assignments.map((assignment) => assignment.workOrderId));
-  const orderGroups = Array.from(visible.reduce((groups, assignment) => {
-    const group = groups.get(assignment.workOrderId) ?? { order: assignment, assignments: [] as ContractorIncomeAssignment[] };
-    group.assignments.push(assignment);
-    groups.set(assignment.workOrderId, group);
-    return groups;
-  }, new Map<string, { order: ContractorIncomeAssignment; assignments: ContractorIncomeAssignment[] }>())).map(([, group]) => group)
-    .sort((a, b) => (b.order.startDate ?? b.order.createdAt).localeCompare(a.order.startDate ?? a.order.createdAt));
-  const monthLabel = month === "all" ? "全部月份" : `${month.slice(0, 4)}年${Number(month.slice(5, 7))}月`;
+  const visible = assignments
+    .filter((assignment) => month === "all" || monthKeyOf(assignment) === month)
+    .sort((a, b) => (b.startDate ?? b.createdAt).localeCompare(a.startDate ?? a.createdAt));
+  const monthLabel = month === "all" ? "全部月份" : monthLabelOf(month);
   const visibleIncome = visible.reduce((sum, assignment) => sum + assignment.incomeCents, 0);
-  const visibleOrders = new Set(visible.map((assignment) => assignment.workOrderId)).size;
+  const exportMonths = months.map((key) => ({
+    monthLabel: monthLabelOf(key),
+    orderCount: monthTotals.get(key)?.orderIds.size ?? 0,
+    assignmentCount: monthTotals.get(key)?.count ?? 0,
+    incomeCents: monthTotals.get(key)?.incomeCents ?? 0,
+  }));
+  async function exportIncome() {
+    setExporting(true);
+    try {
+      await exportContractorIncomeExcel(
+        contractor.name,
+        monthLabel,
+        exportMonths,
+        visible.map((assignment) => ({
+          date: dateOnly(assignment.startDate),
+          time: assignment.time || "—",
+          workOrderNumber: assignment.workOrderNumber,
+          customerName: assignment.customerName,
+          itemName: assignment.lineNames.length ? assignment.lineNames.join("、") : "施工項目",
+          incomeCents: assignment.incomeCents,
+        })),
+      );
+    } finally {
+      setExporting(false);
+    }
+  }
 
   return (
     <>
       <PageHead eyebrow="師傅進帳" title={contractor.name} actions={<Button onClick={() => nav("/contractors")}>返回師傅列表</Button>} />
-      <div className="contractor-income-summary">
-        <div><span>總進帳</span><strong>{money(contractor ? totalIncome / 100 : 0)}</strong><small>師傅收費 − 材料扣減 + 項目佣金</small></div>
-        <div><span>接單總數</span><strong>{allOrderIds.size} 張</strong><small>共 {assignments.length} 項施工</small></div>
-        <div><span>{monthLabel}</span><strong>{money(visibleIncome / 100)}</strong><small>{visibleOrders} 張工程單 · {visible.length} 項</small></div>
-        <label className="contractor-income-month-filter"><span>月份</span><select value={month} onChange={(event) => setMonth(event.target.value)}><option value="all">全部月份</option>{months.map((key) => <option key={key} value={key}>{key.slice(0, 4)}年{Number(key.slice(5, 7))}月</option>)}</select></label>
+      <div className="list-panel">
+        <div className="contractor-income-toolbar">
+          <label><span>月份</span><select value={month} onChange={(event) => setMonth(event.target.value)}><option value="all">全部月份</option>{months.map((key) => <option key={key} value={key}>{monthLabelOf(key)}</option>)}</select></label>
+          <Button variant="primary" onClick={() => void exportIncome()} disabled={exporting}><Download size={18} /> {exporting ? "匯出中…" : "匯出"}</Button>
+        </div>
+        <div className="contractor-income-section-title">每月總收入</div>
+        <div className="table-scroll">
+          <table className="invoice-list-table contractor-income-table">
+            <thead><tr><th>月份</th><th className="numeric">工程單</th><th className="numeric">施工項目</th><th className="numeric">總收入</th></tr></thead>
+            <tbody>
+              {months.map((key) => {
+                const totals = monthTotals.get(key);
+                return <tr key={key} className={month === key ? "selected" : ""} onClick={() => setMonth(key)}><td>{monthLabelOf(key)}</td><td className="numeric">{totals?.orderIds.size ?? 0}</td><td className="numeric">{totals?.count ?? 0}</td><td className="numeric">{money((totals?.incomeCents ?? 0) / 100)}</td></tr>;
+              })}
+            </tbody>
+          </table>
+        </div>
+        <div className="contractor-income-section-title">工程明細</div>
+        {visible.length === 0 ? <Empty title="此月份未有施工記錄" /> : (
+          <div className="table-scroll">
+            <table className="invoice-list-table contractor-income-table">
+              <thead><tr><th>日期</th><th>時間</th><th>工程單</th><th>客戶</th><th>施工項目</th><th className="numeric">進帳</th></tr></thead>
+              <tbody>
+                {visible.map((assignment) => <tr key={assignment.id}>
+                  <td>{dateOnly(assignment.startDate)}</td>
+                  <td>{assignment.time || "—"}</td>
+                  <td>{assignment.workOrderNumber}</td>
+                  <td>{assignment.customerName}</td>
+                  <td>{assignment.lineNames.length ? assignment.lineNames.join("、") : "施工項目"}</td>
+                  <td className="numeric">{money(assignment.incomeCents / 100)}</td>
+                </tr>)}
+              </tbody>
+              <tfoot><tr><td colSpan={5}>合計（{monthLabel}）</td><td className="numeric">{money(visibleIncome / 100)}</td></tr></tfoot>
+            </table>
+          </div>
+        )}
       </div>
-      <div className="contractor-income-months">
-        {Array.from(monthTotals.entries()).map(([key, totals]) => (
-          <button key={key} type="button" className={`contractor-income-month-card ${month === key ? "selected" : ""}`} onClick={() => setMonth(month === key ? "all" : key)}>
-            <span>{key.slice(0, 4)}年{Number(key.slice(5, 7))}月</span>
-            <strong>{money(totals.incomeCents / 100)}</strong>
-            <small>{totals.orderIds.size} 張工程單 · {totals.count} 項</small>
-          </button>
-        ))}
-      </div>
-      <div className="contractor-income-list-head"><h2>工程單及進帳明細</h2><span>{monthLabel} · 按施工開始日期所屬月份</span></div>
-      {orderGroups.length === 0 ? <Empty title="此月份未有施工記錄" description="師傅在此月份沒有被安排施工。" /> : orderGroups.map(({ order, assignments: groupAssignments }) => {
-        const groupIncome = groupAssignments.reduce((sum, assignment) => sum + assignment.incomeCents, 0);
-        return (
-          <article className="contractor-income-order" key={order.workOrderId}>
-            <div className="contractor-income-order-head">
-              <div><strong>{order.workOrderNumber}</strong><span className="contractor-income-order-customer">{order.customerName}</span><span className="contractor-income-order-invoice">INV-{order.invoiceNumber}</span></div>
-              <div className="contractor-income-order-actions"><span className="muted">{WORK_ORDER_STATUS[order.workOrderStatus] ?? order.workOrderStatus}</span><Button variant="ghost" onClick={() => nav(`/orders/${order.workOrderId}`)}>查看工程單</Button></div>
-            </div>
-            <div className="contractor-income-order-meta">工程日期：{dateOnly(order.workOrderStartDate)} 至 {dateOnly(order.workOrderEndDate)}{order.customerPhone ? ` · ${order.customerPhone}` : ""}</div>
-            <div className="contractor-income-assignments">
-              {groupAssignments.map((assignment) => (
-                <div className="contractor-income-assignment" key={assignment.id}>
-                  <div className="contractor-income-assignment-what"><strong>{assignment.lineNames.length ? assignment.lineNames.join("、") : "施工項目"}</strong><small>{dateOnly(assignment.startDate)} 至 {dateOnly(assignment.endDate)}{assignment.time ? ` · ${assignment.time}` : ""}</small></div>
-                  <div className="contractor-income-assignment-amounts">
-                    {assignment.materialDeductionAmountCents > 0 && <small>扣減 {assignment.materialDeductionItem || "材料"} −{money(assignment.materialDeductionAmountCents / 100)}</small>}
-                    {assignment.projectCommissionCents > 0 && assignment.projectCommissionEnabled && <small>項目佣金 +{money(assignment.projectCommissionCents / 100)}</small>}
-                    <strong>進帳 {money(assignment.incomeCents / 100)}</strong>
-                  </div>
-                </div>
-              ))}
-            </div>
-            <div className="contractor-income-order-total">此工程單個人進帳 <strong>{money(groupIncome / 100)}</strong></div>
-          </article>
-        );
-      })}
     </>
   );
 }
