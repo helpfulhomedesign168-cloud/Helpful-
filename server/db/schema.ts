@@ -331,6 +331,21 @@ export const payments = pgTable("payments", {
   index("payments_status_idx").on(table.status),
 ]);
 
+export const paymentProofs = pgTable("payment_proofs", {
+  paymentId: uuid("payment_id")
+    .notNull()
+    .references(() => payments.id, { onDelete: "cascade" }),
+  fileId: uuid("file_id")
+    .notNull()
+    .references(() => files.id),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.paymentId, table.fileId] }),
+  index("payment_proofs_payment_idx").on(table.paymentId),
+]);
+
 export const expenseCategoryEnum = pgEnum("expense_category", ["contractor_fee", "commission", "materials", "other"]);
 
 export const expenses = pgTable(

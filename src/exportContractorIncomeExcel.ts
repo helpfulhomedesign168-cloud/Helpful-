@@ -27,51 +27,54 @@ export async function exportContractorIncomeExcel(
   const workbook = new ExcelJS.Workbook();
   workbook.creator = "好幫手家居裝修設計有限公司";
   workbook.created = new Date();
+  const sheet = workbook.addWorksheet("師傅進帳", {
+    views: [{ showGridLines: false }],
+    pageSetup: { paperSize: 9, orientation: "landscape", fitToPage: true, fitToWidth: 1, fitToHeight: 1, margins: { left: 0.3, right: 0.3, top: 0.4, bottom: 0.4, header: 0.1, footer: 0.1 } },
+  });
+  sheet.columns = [{ width: 18 }, { width: 14 }, { width: 16 }, { width: 20 }, { width: 52 }, { width: 18 }];
   const thin = { style: "thin" as const, color: { argb: "FFB8C0CC" } };
   const border = { top: thin, left: thin, bottom: thin, right: thin };
-  const styleHeader = (sheet: import("exceljs").Worksheet, count: number) => {
-    sheet.views = [{ showGridLines: false }];
-    sheet.getRow(1).eachCell((cell, column) => {
-      if (column > count) return;
+
+  const sectionTitle = (value: string) => {
+    const row = sheet.addRow([value]);
+    sheet.mergeCells(row.number, 1, row.number, 6);
+    row.getCell(1).font = { name: "Microsoft JhengHei", size: 13, bold: true };
+    row.height = 24;
+    sheet.addRow([]);
+  };
+  const headerRow = (values: string[]) => {
+    const row = sheet.addRow(values);
+    row.eachCell((cell, column) => {
+      if (column > values.length) return;
       cell.font = { name: "Microsoft JhengHei", size: 11, bold: true, color: { argb: "FFFFFFFF" } };
       cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF1D3557" } };
       cell.border = border;
       cell.alignment = { horizontal: column === 1 ? "left" : "right", vertical: "middle" };
     });
-    sheet.getRow(1).height = 24;
+    row.height = 24;
+    return row;
+  };
+  const dataRow = (values: Array<string | number>, columns: number, bold = false) => {
+    const row = sheet.addRow(values);
+    for (let column = 1; column <= columns; column += 1) {
+      const cell = row.getCell(column);
+      cell.font = { name: "Microsoft JhengHei", size: 10, bold };
+      cell.border = border;
+      cell.alignment = { horizontal: column === 4 && columns === 4 ? "right" : column === columns ? "right" : "left", vertical: "middle", wrapText: columns === 6 && column === 5 };
+    }
+    return row;
   };
 
-  const monthly = workbook.addWorksheet("每月總收入");
-  monthly.columns = [{ width: 16 }, { width: 12 }, { width: 12 }, { width: 18 }];
-  monthly.addRow(["月份", "工程單數", "施工項目數", "總收入"]);
-  for (const item of months) monthly.addRow([item.monthLabel, item.orderCount, item.assignmentCount, documentMoney(item.incomeCents / 100)]);
-  const monthTotalCents = months.reduce((sum, item) => sum + item.incomeCents, 0);
-  monthly.addRow(["合計", "", "", documentMoney(monthTotalCents / 100)]);
-  styleHeader(monthly, 4);
-  for (let row = 2; row <= monthly.rowCount; row += 1) {
-    for (let column = 1; column <= 4; column += 1) {
-      const cell = monthly.getCell(row, column);
-      cell.font = { name: "Microsoft JhengHei", size: 10, bold: row === monthly.rowCount };
-      cell.border = border;
-      cell.alignment = { horizontal: column === 1 ? "left" : "right", vertical: "middle" };
-    }
-  }
+  sectionTitle("每月總收入");
+  headerRow(["月份", "工程單數", "施工項目數", "總收入"]);
+  for (const item of months) dataRow([item.monthLabel, item.orderCount, item.assignmentCount, documentMoney(item.incomeCents / 100)], 4);
+  dataRow(["合計", "", "", documentMoney(months.reduce((sum, item) => sum + item.incomeCents, 0) / 100)], 4, true);
+  sheet.addRow([]);
+  sectionTitle(`工程明細（${monthLabel}）`);
+  headerRow(["日期", "時間", "工程單", "客戶", "施工項目", "進帳"]);
+  for (const item of rows) dataRow([item.date, item.time, item.workOrderNumber, item.customerName, item.itemName, documentMoney(item.incomeCents / 100)], 6);
+  dataRow(["合計", "", "", "", "", documentMoney(rows.reduce((sum, item) => sum + item.incomeCents, 0) / 100)], 6, true);
 
-  const detail = workbook.addWorksheet("工程明細");
-  detail.columns = [{ width: 14 }, { width: 10 }, { width: 16 }, { width: 18 }, { width: 52 }, { width: 16 }];
-  detail.addRow(["日期", "時間", "工程單", "客戶", "施工項目", "進帳"]);
-  for (const row of rows) detail.addRow([row.date, row.time, row.workOrderNumber, row.customerName, row.itemName, documentMoney(row.incomeCents / 100)]);
-  const detailTotalCents = rows.reduce((sum, row) => sum + row.incomeCents, 0);
-  detail.addRow([`${monthLabel}合計`, "", "", "", "", documentMoney(detailTotalCents / 100)]);
-  styleHeader(detail, 6);
-  for (let row = 2; row <= detail.rowCount; row += 1) {
-    for (let column = 1; column <= 6; column += 1) {
-      const cell = detail.getCell(row, column);
-      cell.font = { name: "Microsoft JhengHei", size: 10, bold: row === detail.rowCount };
-      cell.border = border;
-      cell.alignment = { horizontal: column === 6 ? "right" : "left", vertical: "middle", wrapText: column === 5 };
-    }
-  }
   const buffer = await workbook.xlsx.writeBuffer();
   downloadBlob(
     new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }),

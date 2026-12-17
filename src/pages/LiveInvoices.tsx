@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, PenLine, Plus, Trash2 } from "lucide-react";
 import { useAuth } from "../auth";
@@ -282,9 +282,9 @@ export function LiveInvoiceDetail() {
   const [paymentNotes, setPaymentNotes] = useState("");
   const [paymentDate, setPaymentDate] = useState(todayLocal);
   const [paymentSaving, setPaymentSaving] = useState(false);
-  const [proofFileId, setProofFileId] = useState("");
-  const [proofName, setProofName] = useState("");
+  const [paymentProofFiles, setPaymentProofFiles] = useState<Array<{ id: string; filename: string; url: string | null }>>([]);
   const [proofUploading, setProofUploading] = useState(false);
+  const paymentProofInputRef = useRef<HTMLInputElement | null>(null);
   const [paymentNotice, setPaymentNotice] = useState("");
   const [editingPayment, setEditingPayment] = useState<ApiPayment | null>(null);
   const [editPaymentDate, setEditPaymentDate] = useState("");
@@ -293,9 +293,9 @@ export function LiveInvoiceDetail() {
   const [editReceiptDate, setEditReceiptDate] = useState("");
   const [editPaymentReference, setEditPaymentReference] = useState("");
   const [editPaymentNotes, setEditPaymentNotes] = useState("");
-  const [editProofFileId, setEditProofFileId] = useState("");
-  const [editProofName, setEditProofName] = useState("");
+  const [editProofs, setEditProofs] = useState<Array<{ id: string; filename: string; url: string | null }>>([]);
   const [editProofUploading, setEditProofUploading] = useState(false);
+  const editProofInputRef = useRef<HTMLInputElement | null>(null);
   const [editPaymentSaving, setEditPaymentSaving] = useState(false);
   const [receipts, setReceipts] = useState<Record<string, { id: string; number: string; issuedAt: string }>>({});
   const [receiptDialog, setReceiptDialog] = useState<{ payment: ApiPayment; existing?: { id: string; number: string; issuedAt: string } } | null>(null);
@@ -351,6 +351,27 @@ export function LiveInvoiceDetail() {
     await loadReceipts(nonce);
   }
 
+  async function uploadProofFiles(files: File[], mode: "payment" | "edit") {
+    if (!files.length || !accessToken) return;
+    if (mode === "payment") setProofUploading(true);
+    else setEditProofUploading(true);
+    setPaymentNotice("");
+    try {
+      for (const file of files) {
+        const data = new FormData();
+        data.append("file", file);
+        const uploaded = await apiUpload<{ id: string; filename: string; url: string | null }>(`/invoices/${id}/proofs`, accessToken, data);
+        if (mode === "payment") setPaymentProofFiles((current) => [...current, uploaded]);
+        else setEditProofs((current) => [...current, uploaded]);
+      }
+    } catch (e) {
+      setPaymentNotice(e instanceof ApiError ? e.message : "付款證明上載失敗。");
+    } finally {
+      if (mode === "payment") setProofUploading(false);
+      else setEditProofUploading(false);
+    }
+  }
+
   async function registerPayment(
     event: React.FormEvent | null,
     confirm = true,
@@ -374,15 +395,14 @@ export function LiveInvoiceDetail() {
           reference: paymentReference.trim() || undefined,
           notes: paymentNotes.trim() || undefined,
           confirm,
-          proofFileId: proofFileId || undefined,
+          proofFileIds: paymentProofFiles.map((proof) => proof.id),
         }),
       });
       setPaymentOpen(false);
       setPaymentAmount("");
       setPaymentAccount(BANK_ACCOUNTS.fps[0]);
       setPaymentCustody("company");
-      setProofFileId("");
-      setProofName("");
+      setPaymentProofFiles([]);
       setPaymentReference("");
       setPaymentNotes("");
       setPaymentNotice(
@@ -438,8 +458,11 @@ export function LiveInvoiceDetail() {
     setEditReceiptDate(receipts[payment.id] ? hktDateInput(receipts[payment.id].issuedAt) : "");
     setEditPaymentReference(payment.reference ?? "");
     setEditPaymentNotes(payment.notes ?? "");
-    setEditProofFileId("");
-    setEditProofName(payment.proofFilename ?? "");
+    setEditProofs(payment.proofs?.length
+      ? payment.proofs
+      : payment.proofUrl
+        ? [{ id: payment.proofFileId ?? "", filename: payment.proofFilename ?? "付款證明", url: payment.proofUrl }]
+        : []);
     setPaymentNotice("");
   }
 
@@ -457,7 +480,7 @@ export function LiveInvoiceDetail() {
           paymentAccount: editPaymentAccount || null,
           reference: editPaymentReference.trim() || null,
           notes: editPaymentNotes.trim() || null,
-          ...(editProofFileId ? { proofFileId: editProofFileId } : {}),
+          proofFileIds: editProofs.map((proof) => proof.id).filter(Boolean),
         }),
       });
       if (receipts[editingPayment.id] && editReceiptDate) {
@@ -537,8 +560,7 @@ export function LiveInvoiceDetail() {
     setPaymentStage(stage.installment);
     setPaymentAmount(String(Math.max(0, stage.amountCents - stage.receivedCents - stage.pendingCents) / 100));
     setPaymentDate(todayLocal());
-    setProofFileId("");
-    setProofName("");
+    setPaymentProofFiles([]);
     setPaymentReference("");
     setPaymentNotes("");
     setPaymentNotice("");
@@ -647,7 +669,7 @@ export function LiveInvoiceDetail() {
                   <small>第{payment.installment}期 · {payment.paidAt} · {METHOD_NAMES[payment.method as keyof typeof METHOD_NAMES] || payment.method}{payment.paymentAccount ? ` · ${payment.paymentAccount}` : ""} · {payment.reference || "未填參考"}</small>
                 </div>
                 <div className="payment-ledger-actions">
-                  {payment.proofUrl && <a className="payment-proof-thumb" href={payment.proofUrl} target="_blank" rel="noreferrer" aria-label="查看付款證明"><img src={payment.proofUrl} alt="付款證明" /></a>}
+                  {(payment.proofs?.length ? payment.proofs : payment.proofUrl ? [{ id: payment.proofFileId ?? payment.id, filename: payment.proofFilename ?? "付款證明", url: payment.proofUrl }] : []).map((proof, index) => proof.url ? <a className="payment-proof-link" key={proof.id || index} href={proof.url} target="_blank" rel="noreferrer">{proof.filename || `付款證明 ${index + 1}`}</a> : null)}
                   {canValidatePayment && payment.status === "pending" && <Button variant="primary" onClick={() => void validatePayment(payment)}>核對收款</Button>}
                   {canEditPayment && ["valid", "pending"].includes(payment.status) && <Button variant="ghost" onClick={() => openPaymentEdit(payment)}><PenLine size={16} /> 編輯</Button>}
                   {canIssueReceipt && payment.status === "valid" && !receipts[payment.id] && <Button variant="ghost" onClick={() => openReceiptDialog(payment)}>出收據</Button>}
@@ -733,29 +755,24 @@ export function LiveInvoiceDetail() {
             <Field label="參考編號"><input value={editPaymentReference} onChange={(event) => setEditPaymentReference(event.target.value)} placeholder="例如：轉數快參考編號" /></Field>
             <Field label="備註"><input value={editPaymentNotes} onChange={(event) => setEditPaymentNotes(event.target.value)} placeholder="付款備註" /></Field>
             <Field label="付款證明">
-              {editingPayment.proofUrl && <a className="payment-proof-current" href={editingPayment.proofUrl} target="_blank" rel="noreferrer">查看現有付款證明</a>}
+              {editProofs.length > 0 && <div className="payment-proof-links">
+                {editProofs.map((proof, index) => proof.url ? <a key={proof.id || index} href={proof.url} target="_blank" rel="noreferrer">{proof.filename || `付款證明 ${index + 1}`}</a> : <span key={proof.id || index}>{proof.filename || `付款證明 ${index + 1}`}</span>)}
+              </div>}
+              <Button type="button" onClick={() => editProofInputRef.current?.click()} disabled={editProofUploading}><Plus size={16} /> 新增上載</Button>
               <input
+                ref={editProofInputRef}
                 type="file"
+                multiple
+                style={{ display: "none" }}
                 accept="image/jpeg,image/png,image/webp,application/pdf"
                 disabled={editProofUploading}
-                onChange={async (event) => {
-                  const file = event.target.files?.[0];
-                  if (!file || !accessToken) return;
-                  setEditProofUploading(true);
-                  try {
-                    const data = new FormData();
-                    data.append("file", file);
-                    const uploaded = await apiUpload<{ id: string; filename: string }>(`/invoices/${id}/proofs`, accessToken, data);
-                    setEditProofFileId(uploaded.id);
-                    setEditProofName(uploaded.filename);
-                  } catch (e) {
-                    setPaymentNotice(e instanceof ApiError ? e.message : "付款證明上載失敗。");
-                  } finally {
-                    setEditProofUploading(false);
-                  }
+                onChange={(event) => {
+                  const files = Array.from(event.target.files ?? []);
+                  event.target.value = "";
+                  if (files.length) void uploadProofFiles(files, "edit");
                 }}
               />
-              {editProofName && <small className="muted">目前檔案：{editProofName}</small>}
+              {editProofUploading && <small className="muted">上載中…</small>}
             </Field>
             <div className="dialog-actions">
               <Button type="button" onClick={() => setEditingPayment(null)}>取消</Button>
@@ -832,33 +849,24 @@ export function LiveInvoiceDetail() {
                 <Field label="參考資料"><input value={paymentReference} onChange={(e) => setPaymentReference(e.target.value)} /></Field>
                 <Field label="備註"><input value={paymentNotes} onChange={(e) => setPaymentNotes(e.target.value)} /></Field>
                 <Field label="上載入數單">
+                  {paymentProofFiles.length > 0 && <div className="payment-proof-links">
+                    {paymentProofFiles.map((proof, index) => proof.url ? <a key={proof.id} href={proof.url} target="_blank" rel="noreferrer">{proof.filename || `付款證明 ${index + 1}`}</a> : <span key={proof.id}>{proof.filename || `付款證明 ${index + 1}`}</span>)}
+                  </div>}
+                  <Button type="button" onClick={() => paymentProofInputRef.current?.click()} disabled={proofUploading}><Plus size={16} /> 新增上載</Button>
                   <input
+                    ref={paymentProofInputRef}
                     type="file"
+                    multiple
+                    style={{ display: "none" }}
                     accept="image/jpeg,image/png,image/webp,application/pdf"
                     disabled={proofUploading}
-                    onChange={async (event) => {
-                      const file = event.target.files?.[0];
-                      if (!file || !accessToken) return;
-                      setProofUploading(true);
-                      try {
-                        const data = new FormData();
-                        data.append("file", file);
-                        const uploaded = await apiUpload<{ id: string; filename: string }>(
-                          `/invoices/${id}/proofs`,
-                          accessToken,
-                          data,
-                        );
-                        setProofFileId(uploaded.id);
-                        setProofName(uploaded.filename);
-                      } catch (e) {
-                        setPaymentNotice(e instanceof ApiError ? e.message : "付款證明上載失敗。");
-                      } finally {
-                        setProofUploading(false);
-                        event.target.value = "";
-                      }
+                    onChange={(event) => {
+                      const files = Array.from(event.target.files ?? []);
+                      event.target.value = "";
+                      if (files.length) void uploadProofFiles(files, "payment");
                     }}
                   />
-                  {proofUploading ? <small>上載中…</small> : proofName ? <small>已上載：{proofName}</small> : null}
+                  {proofUploading && <small className="muted">上載中…</small>}
                 </Field>
               </div>
               <div className="dialog-actions">

@@ -33773,6 +33773,7 @@ __export(schema_exports, {
   numberSequences: () => numberSequences,
   paymentCustodyEnum: () => paymentCustodyEnum,
   paymentMethodEnum: () => paymentMethodEnum,
+  paymentProofs: () => paymentProofs,
   paymentStatusEnum: () => paymentStatusEnum,
   payments: () => payments,
   productStyleImages: () => productStyleImages,
@@ -34074,6 +34075,14 @@ var payments = pgTable("payments", {
 }, (table2) => [
   index("payments_invoice_idx").on(table2.invoiceId),
   index("payments_status_idx").on(table2.status)
+]);
+var paymentProofs = pgTable("payment_proofs", {
+  paymentId: uuid("payment_id").notNull().references(() => payments.id, { onDelete: "cascade" }),
+  fileId: uuid("file_id").notNull().references(() => files.id),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull()
+}, (table2) => [
+  primaryKey({ columns: [table2.paymentId, table2.fileId] }),
+  index("payment_proofs_payment_idx").on(table2.paymentId)
 ]);
 var expenseCategoryEnum = pgEnum("expense_category", ["contractor_fee", "commission", "materials", "other"]);
 var expenses = pgTable(
@@ -38049,6 +38058,7 @@ var paymentSchema = external_exports.object({
   reference: external_exports.string().trim().max(200).optional(),
   notes: external_exports.string().trim().max(1e3).optional(),
   proofFileId: external_exports.string().uuid().optional(),
+  proofFileIds: external_exports.array(external_exports.string().uuid()).max(20).optional(),
   confirm: external_exports.boolean().default(false)
 });
 var paymentUpdateSchema = external_exports.object({
@@ -38057,7 +38067,8 @@ var paymentUpdateSchema = external_exports.object({
   paymentAccount: external_exports.string().trim().max(120).nullable().optional(),
   reference: external_exports.string().trim().max(200).nullable().optional(),
   notes: external_exports.string().trim().max(1e3).nullable().optional(),
-  proofFileId: external_exports.string().uuid().nullable().optional()
+  proofFileId: external_exports.string().uuid().nullable().optional(),
+  proofFileIds: external_exports.array(external_exports.string().uuid()).max(20).optional()
 });
 var error66 = (code, message2) => ({
   error: { code, message: message2 }
@@ -38116,15 +38127,31 @@ paymentsRoute.get(
   requireAuth,
   requireCapability("payment.read"),
   async (c2) => {
-    const rows = await getDb().select({ payment: payments, proof: files }).from(payments).leftJoin(files, eq(payments.proofFileId, files.id)).where(eq(payments.invoiceId, c2.req.param("invoiceId"))).orderBy(desc(payments.createdAt));
+    const invoiceId = c2.req.param("invoiceId");
+    const rows = await getDb().select({ payment: payments, proof: files }).from(payments).leftJoin(files, eq(payments.proofFileId, files.id)).where(eq(payments.invoiceId, invoiceId)).orderBy(desc(payments.createdAt));
+    const linkedProofs = await getDb().select({ paymentId: paymentProofs.paymentId, file: files }).from(paymentProofs).innerJoin(files, eq(paymentProofs.fileId, files.id)).innerJoin(payments, eq(paymentProofs.paymentId, payments.id)).where(eq(payments.invoiceId, invoiceId));
+    const proofsByPayment = /* @__PURE__ */ new Map();
+    for (const row of linkedProofs) {
+      const current = proofsByPayment.get(row.paymentId) ?? [];
+      if (!current.some((file2) => file2.id === row.file.id)) current.push(row.file);
+      proofsByPayment.set(row.paymentId, current);
+    }
     return c2.json(
       await Promise.all(
         rows.map(async ({ payment, proof }) => {
           const { idempotencyKey: _idempotencyKey, idempotencyHash: _idempotencyHash, ...publicPayment } = payment;
+          const proofFiles = [...proofsByPayment.get(payment.id) ?? []];
+          if (proof && !proofFiles.some((file2) => file2.id === proof.id)) proofFiles.push(proof);
+          const proofs = await Promise.all(proofFiles.map(async (file2) => ({
+            id: file2.id,
+            filename: file2.filename,
+            url: await signedPaymentProof(file2.storageKey).catch(() => null)
+          })));
           return {
             ...publicPayment,
-            proofFilename: proof?.filename ?? null,
-            proofUrl: proof ? await signedPaymentProof(proof.storageKey).catch(() => null) : null
+            proofs,
+            proofFilename: proofs[0]?.filename ?? null,
+            proofUrl: proofs[0]?.url ?? null
           };
         })
       )
@@ -38152,6 +38179,10 @@ paymentsRoute.post(
     const actor = c2.get("user");
     const invoiceId = c2.req.param("invoiceId");
     const idempotencyKey = c2.req.header("Idempotency-Key")?.trim();
+    const proofFileIds = [.../* @__PURE__ */ new Set([
+      ...parsed.data.proofFileIds ?? [],
+      ...parsed.data.proofFileId ? [parsed.data.proofFileId] : []
+    ])];
     const idempotencyHash = idempotencyKey ? createHash2("sha256").update(JSON.stringify({
       invoiceId,
       amountCents: parsed.data.amountCents,
@@ -38163,7 +38194,7 @@ paymentsRoute.post(
       paidAt: parsed.data.paidAt,
       reference: parsed.data.reference ?? null,
       notes: parsed.data.notes ?? null,
-      proofFileId: parsed.data.proofFileId ?? null,
+      proofFileIds,
       actorId: actor.id
     })).digest("hex") : null;
     const outcome = await getDb().transaction(async (tx) => {
@@ -38209,13 +38240,13 @@ paymentsRoute.post(
       if (Number(occupied?.total ?? 0) + parsed.data.amountCents > invoice.totalCents) {
         return { status: 422, body: error66("PAYMENT_EXCEEDS_TOTAL", "\u4ED8\u6B3E\u91D1\u984D\u8D85\u904E\u767C\u7968\u7E3D\u984D\u3002") };
       }
-      if (parsed.data.proofFileId) {
-        const [proof] = await tx.select({ id: files.id }).from(files).where(and(
-          eq(files.id, parsed.data.proofFileId),
+      if (proofFileIds.length) {
+        const proofRows = await tx.select({ id: files.id }).from(files).where(and(
+          inArray(files.id, proofFileIds),
           eq(files.ownerType, "invoice"),
           eq(files.ownerId, invoice.id)
-        )).limit(1);
-        if (!proof) {
+        ));
+        if (proofRows.length !== proofFileIds.length) {
           return { status: 422, body: error66("INVALID_PROOF", "\u4ED8\u6B3E\u8B49\u660E\u4E0D\u5C6C\u65BC\u6B64\u767C\u7968\u3002") };
         }
       }
@@ -38239,7 +38270,7 @@ paymentsRoute.post(
         paidAt: parsed.data.paidAt,
         reference: parsed.data.reference,
         notes: parsed.data.notes,
-        proofFileId: parsed.data.proofFileId,
+        proofFileId: proofFileIds[0] ?? null,
         createdBy: actor.id,
         validatedBy: parsed.data.confirm ? actor.id : null,
         validatedAt: parsed.data.confirm ? /* @__PURE__ */ new Date() : null,
@@ -38261,6 +38292,9 @@ paymentsRoute.post(
         return { status: 200, body: existing };
       }
       if (!payment) return { status: 409, body: error66("PAYMENT_NOT_CREATED", "\u672A\u80FD\u5EFA\u7ACB\u4ED8\u6B3E\u3002") };
+      if (proofFileIds.length) {
+        await tx.insert(paymentProofs).values(proofFileIds.map((fileId) => ({ paymentId: payment.id, fileId }))).onConflictDoNothing();
+      }
       if (parsed.data.confirm) {
         await applyValidPayment(tx, invoice.id, actor.id, c2.get("requestId"));
       }
@@ -38300,13 +38334,20 @@ paymentsRoute.patch(
       if (!["valid", "pending"].includes(payment.status)) {
         return { status: 409, body: error66("INVALID_PAYMENT_STATE", "\u53EA\u6709\u5DF2\u767B\u8A18\u6216\u5F85\u6838\u5C0D\u7684\u4ED8\u6B3E\u53EF\u4EE5\u4FEE\u6539\u3002") };
       }
-      if (parsed.data.proofFileId) {
-        const [proof] = await tx.select({ id: files.id }).from(files).where(and(
-          eq(files.id, parsed.data.proofFileId),
-          eq(files.ownerType, "invoice"),
-          eq(files.ownerId, invoiceId)
-        )).limit(1);
-        if (!proof) return { status: 422, body: error66("INVALID_PROOF", "\u4ED8\u6B3E\u8B49\u660E\u4E0D\u5C6C\u65BC\u6B64\u767C\u7968\u3002") };
+      let nextProofFileIds;
+      if (parsed.data.proofFileIds !== void 0 || parsed.data.proofFileId !== void 0) {
+        nextProofFileIds = [.../* @__PURE__ */ new Set([
+          ...parsed.data.proofFileIds ?? [],
+          ...parsed.data.proofFileId ? [parsed.data.proofFileId] : []
+        ])];
+        if (nextProofFileIds.length) {
+          const proofRows = await tx.select({ id: files.id }).from(files).where(and(
+            inArray(files.id, nextProofFileIds),
+            eq(files.ownerType, "invoice"),
+            eq(files.ownerId, invoiceId)
+          ));
+          if (proofRows.length !== nextProofFileIds.length) return { status: 422, body: error66("INVALID_PROOF", "\u4ED8\u6B3E\u8B49\u660E\u4E0D\u5C6C\u65BC\u6B64\u767C\u7968\u3002") };
+        }
       }
       const changes = {};
       if (parsed.data.paidAt !== void 0) changes.paidAt = parsed.data.paidAt;
@@ -38314,9 +38355,15 @@ paymentsRoute.patch(
       if (parsed.data.paymentAccount !== void 0) changes.paymentAccount = parsed.data.paymentAccount;
       if (parsed.data.reference !== void 0) changes.reference = parsed.data.reference;
       if (parsed.data.notes !== void 0) changes.notes = parsed.data.notes;
-      if (parsed.data.proofFileId !== void 0) changes.proofFileId = parsed.data.proofFileId;
+      if (nextProofFileIds !== void 0) changes.proofFileId = nextProofFileIds[0] ?? null;
       if (!Object.keys(changes).length) return { status: 400, body: error66("NO_CHANGES", "\u6C92\u6709\u4FEE\u6539\u4EFB\u4F55\u4ED8\u6B3E\u8CC7\u6599\u3002") };
       const [updated] = await tx.update(payments).set(changes).where(eq(payments.id, paymentId)).returning();
+      if (nextProofFileIds !== void 0) {
+        await tx.delete(paymentProofs).where(eq(paymentProofs.paymentId, paymentId));
+        if (nextProofFileIds.length) {
+          await tx.insert(paymentProofs).values(nextProofFileIds.map((fileId) => ({ paymentId, fileId }))).onConflictDoNothing();
+        }
+      }
       await tx.insert(auditLogs).values({
         actorId: c2.get("user").id,
         action: "payment_updated",

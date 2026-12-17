@@ -498,6 +498,13 @@
       "when": 1797472111876,
       "tag": "0070_item_pricing_cleanup",
       "breakpoints": true
+    },
+    {
+      "idx": 71,
+      "version": "7",
+      "when": 1797477574799,
+      "tag": "0071_payment_proofs",
+      "breakpoints": true
     }
   ]
 }

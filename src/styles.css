@@ -13936,3 +13936,7 @@ textarea::placeholder {
 .contractor-income-table tbody tr { cursor: pointer; }
 .contractor-income-table tbody tr.selected { background: #fff7ed; }
 .contractor-income-table tfoot td { padding-top: 14px; border-top: 1px solid #dfe3e9; font-weight: 700; text-align: right; }
+
+.payment-proof-links { display: flex; flex-wrap: wrap; gap: 6px 12px; margin-bottom: 8px; }
+.payment-proof-links a, .payment-proof-link { color: #2563eb; font-size: 13px; text-decoration: none; }
+.payment-proof-link { margin-right: 8px; }

@@ -181,8 +181,10 @@ export type ApiPayment = {
   paidAt: string;
   reference: string | null;
   notes: string | null;
+  proofFileId?: string | null;
   proofFilename?: string | null;
   proofUrl?: string | null;
+  proofs?: Array<{ id: string; filename: string; url: string | null }>;
 };
 
 export async function apiUpload<T>(

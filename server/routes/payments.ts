@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { createHash } from "node:crypto";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "../db/client";
 import {
@@ -10,6 +10,7 @@ import {
   invoiceVersions,
   invoices,
   numberSequences,
+  paymentProofs,
   payments,
   receipts,
   workOrders,
@@ -30,6 +31,7 @@ const paymentSchema = z.object({
   reference: z.string().trim().max(200).optional(),
   notes: z.string().trim().max(1000).optional(),
   proofFileId: z.string().uuid().optional(),
+  proofFileIds: z.array(z.string().uuid()).max(20).optional(),
   confirm: z.boolean().default(false),
 });
 
@@ -40,6 +42,7 @@ const paymentUpdateSchema = z.object({
   reference: z.string().trim().max(200).nullable().optional(),
   notes: z.string().trim().max(1000).nullable().optional(),
   proofFileId: z.string().uuid().nullable().optional(),
+  proofFileIds: z.array(z.string().uuid()).max(20).optional(),
 });
 
 const error = (code: string, message: string) => ({
@@ -148,22 +151,41 @@ paymentsRoute.get(
   requireAuth,
   requireCapability("payment.read"),
   async (c) => {
+    const invoiceId = c.req.param("invoiceId");
     const rows = await getDb()
       .select({ payment: payments, proof: files })
       .from(payments)
       .leftJoin(files, eq(payments.proofFileId, files.id))
-      .where(eq(payments.invoiceId, c.req.param("invoiceId")))
+      .where(eq(payments.invoiceId, invoiceId))
       .orderBy(desc(payments.createdAt));
+    const linkedProofs = await getDb()
+      .select({ paymentId: paymentProofs.paymentId, file: files })
+      .from(paymentProofs)
+      .innerJoin(files, eq(paymentProofs.fileId, files.id))
+      .innerJoin(payments, eq(paymentProofs.paymentId, payments.id))
+      .where(eq(payments.invoiceId, invoiceId));
+    const proofsByPayment = new Map<string, Array<typeof files.$inferSelect>>();
+    for (const row of linkedProofs) {
+      const current = proofsByPayment.get(row.paymentId) ?? [];
+      if (!current.some((file) => file.id === row.file.id)) current.push(row.file);
+      proofsByPayment.set(row.paymentId, current);
+    }
     return c.json(
       await Promise.all(
         rows.map(async ({ payment, proof }) => {
           const { idempotencyKey: _idempotencyKey, idempotencyHash: _idempotencyHash, ...publicPayment } = payment;
+          const proofFiles = [...(proofsByPayment.get(payment.id) ?? [])];
+          if (proof && !proofFiles.some((file) => file.id === proof.id)) proofFiles.push(proof);
+          const proofs = await Promise.all(proofFiles.map(async (file) => ({
+            id: file.id,
+            filename: file.filename,
+            url: await signedPaymentProof(file.storageKey).catch(() => null),
+          })));
           return {
-          ...publicPayment,
-          proofFilename: proof?.filename ?? null,
-          proofUrl: proof
-            ? await signedPaymentProof(proof.storageKey).catch(() => null)
-            : null,
+            ...publicPayment,
+            proofs,
+            proofFilename: proofs[0]?.filename ?? null,
+            proofUrl: proofs[0]?.url ?? null,
           };
         }),
       ),
@@ -192,6 +214,10 @@ paymentsRoute.post(
     const actor = c.get("user");
     const invoiceId = c.req.param("invoiceId");
     const idempotencyKey = c.req.header("Idempotency-Key")?.trim();
+    const proofFileIds = [...new Set([
+      ...(parsed.data.proofFileIds ?? []),
+      ...(parsed.data.proofFileId ? [parsed.data.proofFileId] : []),
+    ])];
     const idempotencyHash = idempotencyKey
       ? createHash("sha256")
           .update(JSON.stringify({
@@ -205,7 +231,7 @@ paymentsRoute.post(
             paidAt: parsed.data.paidAt,
             reference: parsed.data.reference ?? null,
             notes: parsed.data.notes ?? null,
-            proofFileId: parsed.data.proofFileId ?? null,
+            proofFileIds,
             actorId: actor.id,
           }))
           .digest("hex")
@@ -273,17 +299,16 @@ paymentsRoute.post(
       if (Number(occupied?.total ?? 0) + parsed.data.amountCents > invoice.totalCents) {
         return { status: 422, body: error("PAYMENT_EXCEEDS_TOTAL", "付款金額超過發票總額。") };
       }
-      if (parsed.data.proofFileId) {
-        const [proof] = await tx
+      if (proofFileIds.length) {
+        const proofRows = await tx
           .select({ id: files.id })
           .from(files)
           .where(and(
-            eq(files.id, parsed.data.proofFileId),
+            inArray(files.id, proofFileIds),
             eq(files.ownerType, "invoice"),
             eq(files.ownerId, invoice.id),
-          ))
-          .limit(1);
-        if (!proof) {
+          ));
+        if (proofRows.length !== proofFileIds.length) {
           return { status: 422, body: error("INVALID_PROOF", "付款證明不屬於此發票。") };
         }
       }
@@ -313,7 +338,7 @@ paymentsRoute.post(
           paidAt: parsed.data.paidAt,
           reference: parsed.data.reference,
           notes: parsed.data.notes,
-          proofFileId: parsed.data.proofFileId,
+          proofFileId: proofFileIds[0] ?? null,
           createdBy: actor.id,
           validatedBy: parsed.data.confirm ? actor.id : null,
           validatedAt: parsed.data.confirm ? new Date() : null,
@@ -341,6 +366,9 @@ paymentsRoute.post(
         return { status: 200, body: existing };
       }
       if (!payment) return { status: 409, body: error("PAYMENT_NOT_CREATED", "未能建立付款。") };
+      if (proofFileIds.length) {
+        await tx.insert(paymentProofs).values(proofFileIds.map((fileId) => ({ paymentId: payment.id, fileId }))).onConflictDoNothing();
+      }
       if (parsed.data.confirm) {
         await applyValidPayment(tx, invoice.id, actor.id, c.get("requestId"));
       }
@@ -389,17 +417,23 @@ paymentsRoute.patch(
       if (!["valid", "pending"].includes(payment.status)) {
         return { status: 409, body: error("INVALID_PAYMENT_STATE", "只有已登記或待核對的付款可以修改。") };
       }
-      if (parsed.data.proofFileId) {
-        const [proof] = await tx
-          .select({ id: files.id })
-          .from(files)
-          .where(and(
-            eq(files.id, parsed.data.proofFileId),
-            eq(files.ownerType, "invoice"),
-            eq(files.ownerId, invoiceId),
-          ))
-          .limit(1);
-        if (!proof) return { status: 422, body: error("INVALID_PROOF", "付款證明不屬於此發票。") };
+      let nextProofFileIds: string[] | undefined;
+      if (parsed.data.proofFileIds !== undefined || parsed.data.proofFileId !== undefined) {
+        nextProofFileIds = [...new Set([
+          ...(parsed.data.proofFileIds ?? []),
+          ...(parsed.data.proofFileId ? [parsed.data.proofFileId] : []),
+        ])];
+        if (nextProofFileIds.length) {
+          const proofRows = await tx
+            .select({ id: files.id })
+            .from(files)
+            .where(and(
+              inArray(files.id, nextProofFileIds),
+              eq(files.ownerType, "invoice"),
+              eq(files.ownerId, invoiceId),
+            ));
+          if (proofRows.length !== nextProofFileIds.length) return { status: 422, body: error("INVALID_PROOF", "付款證明不屬於此發票。") };
+        }
       }
       const changes: Record<string, unknown> = {};
       if (parsed.data.paidAt !== undefined) changes.paidAt = parsed.data.paidAt;
@@ -407,13 +441,19 @@ paymentsRoute.patch(
       if (parsed.data.paymentAccount !== undefined) changes.paymentAccount = parsed.data.paymentAccount;
       if (parsed.data.reference !== undefined) changes.reference = parsed.data.reference;
       if (parsed.data.notes !== undefined) changes.notes = parsed.data.notes;
-      if (parsed.data.proofFileId !== undefined) changes.proofFileId = parsed.data.proofFileId;
+      if (nextProofFileIds !== undefined) changes.proofFileId = nextProofFileIds[0] ?? null;
       if (!Object.keys(changes).length) return { status: 400, body: error("NO_CHANGES", "沒有修改任何付款資料。") };
       const [updated] = await tx
         .update(payments)
         .set(changes)
         .where(eq(payments.id, paymentId))
         .returning();
+      if (nextProofFileIds !== undefined) {
+        await tx.delete(paymentProofs).where(eq(paymentProofs.paymentId, paymentId));
+        if (nextProofFileIds.length) {
+          await tx.insert(paymentProofs).values(nextProofFileIds.map((fileId) => ({ paymentId, fileId }))).onConflictDoNothing();
+        }
+      }
       await tx.insert(auditLogs).values({
         actorId: c.get("user").id,
         action: "payment_updated",

@@ -254,7 +254,7 @@ export function LiveContractorDetail() {
       <PageHead eyebrow="師傅進帳" title={contractor.name} actions={<Button onClick={() => nav("/contractors")}>返回師傅列表</Button>} />
       <div className="list-panel">
         <div className="contractor-income-toolbar">
-          <label><span>月份</span><select value={month} onChange={(event) => setMonth(event.target.value)}><option value="all">全部月份</option>{months.map((key) => <option key={key} value={key}>{monthLabelOf(key)}</option>)}</select></label>
+          <select aria-label="月份" value={month} onChange={(event) => setMonth(event.target.value)}><option value="all">全部月份</option>{months.map((key) => <option key={key} value={key}>{monthLabelOf(key)}</option>)}</select>
           <Button variant="primary" onClick={() => void exportIncome()} disabled={exporting}><Download size={18} /> {exporting ? "匯出中…" : "匯出"}</Button>
         </div>
         <div className="contractor-income-section-title">每月總收入</div>
