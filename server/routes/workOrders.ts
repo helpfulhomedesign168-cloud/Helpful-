@@ -235,6 +235,7 @@ workOrdersRoute.get(
         customerName: customers.name,
         phone: customers.phone,
         district: customers.district,
+        address: customers.address,
       })
       .from(workOrders)
       .innerJoin(invoices, eq(workOrders.invoiceId, invoices.id))

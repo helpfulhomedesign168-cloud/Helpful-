@@ -13947,3 +13947,7 @@ textarea::placeholder {
 
 .app-update-banner { display: flex; align-items: center; justify-content: center; gap: 14px; padding: 10px 18px; background: #fff7ed; border-bottom: 1px solid #f6d5ad; color: #8a4b0b; font-size: 14px; }
 .app-update-banner .btn { padding: 6px 14px; font-size: 13px; }
+
+.order-rail-row-top strong { color: #1f6978; }
+.order-rail-row .order-rail-address { margin-top: 6px; color: #111827; font-size: 15px; font-weight: 700; line-height: 1.45; }
+.order-rail-row .order-rail-meta { margin-top: 5px; color: #1f6978; font-size: 14px; line-height: 1.5; }

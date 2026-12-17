@@ -27,6 +27,7 @@ type WorkOrderRow = {
   customerName: string;
   phone: string;
   district: string | null;
+  address: string | null;
 };
 
 type Staff = { id: string; name: string; role: string };
@@ -324,7 +325,7 @@ export function LiveWorkOrders({ mode }: { mode: "handoff" | "orders" }) {
         </div>
         <div className="orders-workspace">
           <aside className="order-rail"><div className="order-rail-head"><h2>工程單</h2></div><div className="order-rail-list">
-            {filteredOrders.length === 0 ? <p className="section-empty">此月份沒有工程單。</p> : filteredOrders.map((order) => <div key={order.id} role="link" tabIndex={0} className="order-rail-row" onClick={() => openOrder(order.id)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") openOrder(order.id); }}><span className="order-rail-row-top"><strong>{order.number}</strong><span className="order-rail-dots">{order.categories.map((category) => <i key={category} className={`order-rail-dot ${category}`} title={category === "grant-80k" ? "8萬" : category === "group-buy" ? "團購" : "自費"} />)}</span></span><small>INV-{order.invoiceNumber || "—"}</small><small>已收 {order.paidPercent}% 訂金</small></div>)}
+            {filteredOrders.length === 0 ? <p className="section-empty">此月份沒有工程單。</p> : filteredOrders.map((order) => <div key={order.id} role="link" tabIndex={0} className="order-rail-row" onClick={() => openOrder(order.id)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") openOrder(order.id); }}><span className="order-rail-row-top"><strong>{order.number}</strong><span className="order-rail-dots">{order.categories.map((category) => <i key={category} className={`order-rail-dot ${category}`} title={category === "grant-80k" ? "8萬" : category === "group-buy" ? "團購" : "自費"} />)}</span></span><small className="order-rail-address">{order.address || order.district || "—"}</small><small className="order-rail-meta">{order.customerName}{order.phone ? `　電：${order.phone}` : ""}{order.csOwnerName ? `　${order.csOwnerName}` : "　未安排"}</small></div>)}
           </div></aside>
           <div className="workorder-main"><div className="list-panel"><Empty title="請選擇工程單" description="從左邊列表選擇工程。" /></div></div>
         </div>
@@ -480,7 +481,7 @@ export function LiveOrderDetailPage() {
         <label className="orders-filter-select"><select aria-label="工程類別" value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)}><option value="all">全部類別</option><option value="self-pay">自費</option><option value="group-buy">團購</option><option value="grant-80k">8萬資助</option></select></label>
       </div></div>
       <div className="orders-workspace">
-        <aside className="order-rail"><div className="order-rail-head"><h2>工程單</h2></div><div className="order-rail-list">{filtered.map((order) => <div key={order.id} role="link" tabIndex={0} className={`order-rail-row ${order.id === id ? "selected" : ""}`} onClick={() => openOrder(order.id)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") openOrder(order.id); }}><span className="order-rail-row-top"><strong>{order.number}</strong><span className="order-rail-dots">{order.categories.map((category) => <i key={category} className={`order-rail-dot ${category}`} />)}</span></span><small>INV-{order.invoiceNumber}</small><small>{order.customerName} · {order.csOwnerName || "未安排"}</small></div>)}</div></aside>
+        <aside className="order-rail"><div className="order-rail-head"><h2>工程單</h2></div><div className="order-rail-list">{filtered.map((order) => <div key={order.id} role="link" tabIndex={0} className={`order-rail-row ${order.id === id ? "selected" : ""}`} onClick={() => openOrder(order.id)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") openOrder(order.id); }}><span className="order-rail-row-top"><strong>{order.number}</strong><span className="order-rail-dots">{order.categories.map((category) => <i key={category} className={`order-rail-dot ${category}`} />)}</span></span><small className="order-rail-address">{order.address || order.district || "—"}</small><small className="order-rail-meta">{order.customerName}{order.phone ? `　電：${order.phone}` : ""}{order.csOwnerName ? `　${order.csOwnerName}` : "　未安排"}</small></div>)}</div></aside>
         <div className="workorder-main"><LiveWorkOrderDetail /></div>
       </div>
     </>
