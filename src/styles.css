@@ -13969,3 +13969,7 @@ textarea::placeholder {
 .customer-summary-grid strong { display: block; color: #111827; font-size: 19px; line-height: 1.45; }
 .customer-detail-panel .section-title { padding: 0 24px; }
 @media (max-width: 720px) { .customer-summary-grid { grid-template-columns: 1fr; padding: 16px 18px; } }
+
+.supplier-name-cell .supplier-logo,
+.supplier-logo-placeholder { width: 32px; height: 32px; flex: 0 0 32px; border: 1px solid #e2e5dc; border-radius: 6px; background: #fff; object-fit: contain; }
+.supplier-logo-placeholder { display: inline-block; }
