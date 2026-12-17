@@ -13951,3 +13951,11 @@ textarea::placeholder {
 .order-rail-row-top strong { color: #1f6978; }
 .order-rail-row .order-rail-address { margin-top: 6px; color: #111827; font-size: 15px; font-weight: 700; line-height: 1.45; }
 .order-rail-row .order-rail-meta { margin-top: 5px; color: #1f6978; font-size: 14px; line-height: 1.5; }
+
+/* Align all engineering-management widths with the summary strips */
+.orders-filter-bar, .orders-workspace { max-width: none; }
+.orders-filter-controls > .search { flex: 0 1 320px; width: 320px; }
+.order-rail-row .order-rail-row-top strong { font-size: 18px; }
+.order-rail-row .order-rail-address { margin-top: 6px; color: #111827; font-size: 20px; font-weight: 700; line-height: 1.35; }
+.order-rail-row .order-rail-meta { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-top: 6px; color: #1f6978; font-size: 14px; line-height: 1.45; }
+.order-rail-row .order-rail-meta span:last-child { text-align: right; white-space: nowrap; }

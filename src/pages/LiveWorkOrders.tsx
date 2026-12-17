@@ -305,6 +305,7 @@ export function LiveWorkOrders({ mode }: { mode: "handoff" | "orders" }) {
       .filter((row) => monthFilter === "all" || row.releasedAt?.startsWith(monthFilter))
       .filter((row) => csFilter === "all" || (csFilter === "unassigned" ? !row.csOwnerId : row.csOwnerName === csFilter))
       .filter((row) => categoryFilter === "all" || row.categories.includes(categoryFilter))
+      .filter((row) => `${row.number} ${row.invoiceNumber} ${row.customerName} ${row.phone} ${row.address ?? ""} ${row.district ?? ""} ${row.salesName ?? ""} ${row.csOwnerName ?? ""}`.toLowerCase().includes(search.toLowerCase()))
       .sort((a, b) => (b.releasedAt ?? "").localeCompare(a.releasedAt ?? ""));
     const openOrder = (orderId: string) => {
       const query = new URLSearchParams({ month: monthFilter, ownerId: csFilter, category: categoryFilter });
@@ -318,6 +319,7 @@ export function LiveWorkOrders({ mode }: { mode: "handoff" | "orders" }) {
         <div className="orders-filter-bar">
           <h2>工程單</h2>
           <div className="orders-filter-controls">
+            <Search value={search} onChange={setSearch} placeholder="搜尋工程單、客戶、電話、地址、Sales或Invoice" />
             {["cs_supervisor", "admin", "admin_staff"].includes(user?.role ?? "") && <label className="orders-filter-select"><select aria-label="跟進同事" value={csFilter} onChange={(e) => setCsFilter(e.target.value)}><option value="all">全部同事</option><option value="unassigned">未安排</option>{staff.map((member) => <option key={member.id} value={member.name}>{member.name}</option>)}</select><ChevronDown size={18} /></label>}
             <label className="orders-filter-select"><select aria-label="工程單月份" value={monthFilter} onChange={(e) => setMonthFilter(e.target.value)}><option value="all">全部月份</option>{orderMonths.map((month) => <option key={month} value={month}>{month}</option>)}</select><ChevronDown size={18} /></label>
             <label className="orders-filter-select"><select aria-label="工程類別" value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)}><option value="all">全部類別</option><option value="self-pay">自費</option><option value="group-buy">團購</option><option value="grant-80k">8萬資助</option></select><ChevronDown size={18} /></label>
@@ -325,7 +327,7 @@ export function LiveWorkOrders({ mode }: { mode: "handoff" | "orders" }) {
         </div>
         <div className="orders-workspace">
           <aside className="order-rail"><div className="order-rail-head"><h2>工程單</h2></div><div className="order-rail-list">
-            {filteredOrders.length === 0 ? <p className="section-empty">此月份沒有工程單。</p> : filteredOrders.map((order) => <div key={order.id} role="link" tabIndex={0} className="order-rail-row" onClick={() => openOrder(order.id)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") openOrder(order.id); }}><span className="order-rail-row-top"><strong>{order.number}</strong><span className="order-rail-dots">{order.categories.map((category) => <i key={category} className={`order-rail-dot ${category}`} title={category === "grant-80k" ? "8萬" : category === "group-buy" ? "團購" : "自費"} />)}</span></span><small className="order-rail-address">{order.address || order.district || "—"}</small><small className="order-rail-meta">{order.customerName}{order.phone ? `　電：${order.phone}` : ""}{order.csOwnerName ? `　${order.csOwnerName}` : "　未安排"}</small></div>)}
+            {filteredOrders.length === 0 ? <p className="section-empty">此月份沒有工程單。</p> : filteredOrders.map((order) => <div key={order.id} role="link" tabIndex={0} className="order-rail-row" onClick={() => openOrder(order.id)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") openOrder(order.id); }}><span className="order-rail-row-top"><strong>{order.number}</strong><span className="order-rail-dots">{order.categories.map((category) => <i key={category} className={`order-rail-dot ${category}`} title={category === "grant-80k" ? "8萬" : category === "group-buy" ? "團購" : "自費"} />)}</span></span><small className="order-rail-address">{order.address || order.district || "—"}</small><small className="order-rail-meta"><span>{order.customerName}{order.phone ? `　電：${order.phone}` : ""}</span><span>{order.csOwnerName || "未安排"}</span></small></div>)}
           </div></aside>
           <div className="workorder-main"><div className="list-panel"><Empty title="請選擇工程單" description="從左邊列表選擇工程。" /></div></div>
         </div>
@@ -341,7 +343,7 @@ export function LiveWorkOrders({ mode }: { mode: "handoff" | "orders" }) {
     .filter((row) => salesFilter === "all" || row.salesName === salesFilter)
     .filter((row) => csFilter === "all" || (csFilter === "unassigned" ? !row.csOwnerId : row.csOwnerName === csFilter))
     .filter((row) => categoryFilter === "all" || row.categories.includes(categoryFilter))
-    .filter((row) => `${row.number} ${row.invoiceNumber} ${row.customerName} ${row.phone} ${row.salesName ?? ""} ${row.csOwnerName ?? ""}`.toLowerCase().includes(search.toLowerCase()))
+    .filter((row) => `${row.number} ${row.invoiceNumber} ${row.customerName} ${row.phone} ${row.address ?? ""} ${row.district ?? ""} ${row.salesName ?? ""} ${row.csOwnerName ?? ""}`.toLowerCase().includes(search.toLowerCase()))
     .sort((a, b) => {
       const byDate = (b.releasedAt ?? "").localeCompare(a.releasedAt ?? "");
       return sortOrder === "newest" ? byDate : -byDate;
@@ -354,7 +356,7 @@ export function LiveWorkOrders({ mode }: { mode: "handoff" | "orders" }) {
       {closingSummary && <WorkOrderClosingStrip summary={closingSummary} monthFilter={monthFilter} />}
       <div className="list-panel">
         <div className="submission-toolbar">
-          <Search value={search} onChange={setSearch} placeholder="搜尋工程單、客戶、電話、Sales或Invoice" />
+          <Search value={search} onChange={setSearch} placeholder="搜尋工程單、客戶、電話、地址、Sales或Invoice" />
           <div className="submission-filters">
             <select aria-label="Sales" value={salesFilter} onChange={(e) => setSalesFilter(e.target.value)}><option value="all">全部 Sales</option>{salesNames.map((name) => <option key={name} value={name}>{name}</option>)}</select>
             <select aria-label="跟進同事" value={csFilter} onChange={(e) => setCsFilter(e.target.value)}><option value="all">全部跟進同事</option><option value="unassigned">未安排</option>{csNames.map((name) => <option key={name} value={name}>{name}</option>)}</select>
@@ -370,7 +372,7 @@ export function LiveWorkOrders({ mode }: { mode: "handoff" | "orders" }) {
           <div className="table-scroll">
             <table className="invoice-list-table live-work-table">
               <thead>
-                <tr><th>工程單號</th><th>Invoice</th><th>客戶</th><th>電話</th><th>Sales</th><th>類別</th><th>跟進同事</th><th>狀態</th><th /></tr>
+                <tr><th>工程單號</th><th>Invoice</th><th>客戶</th><th>地址</th><th>Sales</th><th>類別</th><th>跟進同事</th><th>狀態</th><th /></tr>
               </thead>
               <tbody>
                 {shown.map((row) => (
@@ -395,7 +397,7 @@ export function LiveWorkOrders({ mode }: { mode: "handoff" | "orders" }) {
                     <td><strong>{row.number}</strong><small>{row.releasedAt?.slice(0, 10)}</small></td>
                     <td>{row.invoiceNumber}</td>
                     <td><strong>{row.customerName}</strong><small>{row.district}</small></td>
-                    <td>{row.phone}</td>
+                    <td>{row.address || row.district || "—"}</td>
                     <td>{row.salesName || "—"}</td>
                     <td><CategoryChips categories={row.categories as never} /></td>
                     <td>{row.csOwnerName || <span className="unassigned-tag">未安排</span>}</td>
@@ -455,6 +457,7 @@ export function LiveOrderDetailPage() {
   const [monthFilter, setMonthFilter] = useState(searchParams.get("month") ?? "all");
   const [csFilter, setCsFilter] = useState(searchParams.get("ownerId") ?? "all");
   const [categoryFilter, setCategoryFilter] = useState(searchParams.get("category") ?? "all");
+  const [search, setSearch] = useState("");
   useEffect(() => {
     if (!accessToken) return;
     apiRequest<WorkOrderRow[]>("/work-orders?limit=100", accessToken).then(setRows).catch(() => setRows([]));
@@ -466,6 +469,7 @@ export function LiveOrderDetailPage() {
     .filter((row) => monthFilter === "all" || row.releasedAt?.startsWith(monthFilter))
     .filter((row) => csFilter === "all" || (csFilter === "unassigned" ? !row.csOwnerId : row.csOwnerName === csFilter))
     .filter((row) => categoryFilter === "all" || row.categories.includes(categoryFilter))
+    .filter((row) => `${row.number} ${row.invoiceNumber} ${row.customerName} ${row.phone} ${row.address ?? ""} ${row.district ?? ""} ${row.salesName ?? ""} ${row.csOwnerName ?? ""}`.toLowerCase().includes(search.toLowerCase()))
     .sort((a, b) => (b.releasedAt ?? "").localeCompare(a.releasedAt ?? ""));
   const months = Array.from(new Set(rows.map((row) => row.releasedAt?.slice(0, 7)).filter((value): value is string => Boolean(value)))).sort().reverse();
   const openOrder = (orderId: string) => {
@@ -476,12 +480,13 @@ export function LiveOrderDetailPage() {
     <>
       <PageHead title="工程管理" />
       <div className="orders-filter-bar"><h2>工程單</h2><div className="orders-filter-controls">
+        <Search value={search} onChange={setSearch} placeholder="搜尋工程單、客戶、電話、地址、Sales或Invoice" />
         {["cs_supervisor", "admin", "admin_staff"].includes(user?.role ?? "") && <label className="orders-filter-select"><select aria-label="跟進同事" value={csFilter} onChange={(e) => setCsFilter(e.target.value)}><option value="all">全部同事</option><option value="unassigned">未安排</option>{staff.map((member) => <option key={member.id} value={member.name}>{member.name}</option>)}</select></label>}
         <label className="orders-filter-select"><select aria-label="工程單月份" value={monthFilter} onChange={(e) => setMonthFilter(e.target.value)}><option value="all">全部月份</option>{months.map((month) => <option key={month} value={month}>{month}</option>)}</select></label>
         <label className="orders-filter-select"><select aria-label="工程類別" value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)}><option value="all">全部類別</option><option value="self-pay">自費</option><option value="group-buy">團購</option><option value="grant-80k">8萬資助</option></select></label>
       </div></div>
       <div className="orders-workspace">
-        <aside className="order-rail"><div className="order-rail-head"><h2>工程單</h2></div><div className="order-rail-list">{filtered.map((order) => <div key={order.id} role="link" tabIndex={0} className={`order-rail-row ${order.id === id ? "selected" : ""}`} onClick={() => openOrder(order.id)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") openOrder(order.id); }}><span className="order-rail-row-top"><strong>{order.number}</strong><span className="order-rail-dots">{order.categories.map((category) => <i key={category} className={`order-rail-dot ${category}`} />)}</span></span><small className="order-rail-address">{order.address || order.district || "—"}</small><small className="order-rail-meta">{order.customerName}{order.phone ? `　電：${order.phone}` : ""}{order.csOwnerName ? `　${order.csOwnerName}` : "　未安排"}</small></div>)}</div></aside>
+        <aside className="order-rail"><div className="order-rail-head"><h2>工程單</h2></div><div className="order-rail-list">{filtered.map((order) => <div key={order.id} role="link" tabIndex={0} className={`order-rail-row ${order.id === id ? "selected" : ""}`} onClick={() => openOrder(order.id)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") openOrder(order.id); }}><span className="order-rail-row-top"><strong>{order.number}</strong><span className="order-rail-dots">{order.categories.map((category) => <i key={category} className={`order-rail-dot ${category}`} />)}</span></span><small className="order-rail-address">{order.address || order.district || "—"}</small><small className="order-rail-meta"><span>{order.customerName}{order.phone ? `　電：${order.phone}` : ""}</span><span>{order.csOwnerName || "未安排"}</span></small></div>)}</div></aside>
         <div className="workorder-main"><LiveWorkOrderDetail /></div>
       </div>
     </>
