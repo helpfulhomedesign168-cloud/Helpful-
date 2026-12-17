@@ -582,6 +582,7 @@ export function LiveWorkOrderDetail() {
   const [projectCommissionEnabled, setProjectCommissionEnabled] = useState(false);
   const [projectCommissionAmount, setProjectCommissionAmount] = useState("");
   const [assignmentSaving, setAssignmentSaving] = useState(false);
+  const [assignmentError, setAssignmentError] = useState("");
   const [deductions, setDeductions] = useState<Deduction[]>([]);
   const [deductionName, setDeductionName] = useState("");
   const [deductionAmount, setDeductionAmount] = useState("");
@@ -735,7 +736,11 @@ export function LiveWorkOrderDetail() {
 
   async function addAssignment(event: React.FormEvent) {
     event.preventDefault();
-    if (!workerName.trim()) return;
+    if (!workerName.trim()) {
+      setAssignmentError("請選擇執行師傅。");
+      return;
+    }
+    setAssignmentError("");
     setAssignmentSaving(true);
     try {
       if (editingAssignmentId) {
@@ -1149,6 +1154,7 @@ export function LiveWorkOrderDetail() {
   const unassignedCount = order.lines.filter((line) => !assignedByLine.has(line.id)).length;
 
   function openAssignment(lineId = "", assignment?: Assignment) {
+    setAssignmentError("");
     setEditingAssignmentId(assignment?.id ?? "");
     setAssignmentContractorId(assignment?.contractorId ?? (assignment ? "__free__" : ""));
     setWorkerName(assignment?.workerName ?? "");
@@ -1333,7 +1339,7 @@ export function LiveWorkOrderDetail() {
           <p className="dialog-intro">正在安排：{assignmentLineIds.length ? order.lines.find((line) => line.id === assignmentLineIds[0])?.name : "整個工程"}</p>
           <div className="form-grid two">
             <Field label="執行師傅" required>
-              <select value={assignmentContractorId} onChange={(event) => {
+              <select required aria-required="true" value={assignmentContractorId} onChange={(event) => {
                 const value = event.target.value;
                 const selected = resourceOptions.find((item) => item.id === value);
                 setAssignmentContractorId(value);
@@ -1357,7 +1363,6 @@ export function LiveWorkOrderDetail() {
             <Field label="師傅收費（可修改）" required><input type="number" min="0" value={fee} readOnly={assignmentFeeMode === "project60"} onChange={(event) => setFee(event.target.value)} placeholder={assignmentFeeMode === "project60" ? "項目6成自動計算" : "輸入師傅收費"} /></Field>
           </div>
           <div className="form-grid two">
-            <Field label="工種"><input value={trade} onChange={(event) => setTrade(event.target.value)} /></Field>
             <Field label="項目佣金"><label className="checkbox-label"><input type="checkbox" checked={projectCommissionEnabled} onChange={(event) => setProjectCommissionEnabled(event.target.checked)} /> 啟用項目佣金</label></Field>
           </div>
           {projectCommissionEnabled && <Field label="項目佣金金額（HKD）"><input type="number" min="0" value={projectCommissionAmount} onChange={(event) => setProjectCommissionAmount(event.target.value)} /></Field>}
@@ -1380,6 +1385,7 @@ export function LiveWorkOrderDetail() {
             </div>
           </Field>
           <Field label="安排備註"><input value={assignmentNotes} onChange={(event) => setAssignmentNotes(event.target.value)} placeholder="檔期或現場注意事項" /></Field>
+          {assignmentError && <p className="form-error">{assignmentError}</p>}
           <div className="dialog-actions"><Button type="button" onClick={() => setAssignmentOpen(false)}>取消</Button><Button type="submit" variant="primary" disabled={assignmentSaving}>{assignmentSaving ? "儲存中…" : "儲存安排"}</Button></div>
         </form>
       </Dialog>}
