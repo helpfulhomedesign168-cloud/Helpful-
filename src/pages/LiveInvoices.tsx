@@ -287,6 +287,7 @@ export function LiveInvoiceDetail() {
   const paymentProofInputRef = useRef<HTMLInputElement | null>(null);
   const [paymentNotice, setPaymentNotice] = useState("");
   const [editingPayment, setEditingPayment] = useState<ApiPayment | null>(null);
+  const [editPaymentAmount, setEditPaymentAmount] = useState("");
   const [editPaymentDate, setEditPaymentDate] = useState("");
   const [editPaymentMethod, setEditPaymentMethod] = useState("fps");
   const [editPaymentAccount, setEditPaymentAccount] = useState<string>(BANK_ACCOUNTS.fps[0]);
@@ -452,6 +453,7 @@ export function LiveInvoiceDetail() {
 
   function openPaymentEdit(payment: ApiPayment) {
     setEditingPayment(payment);
+    setEditPaymentAmount(String(payment.amountCents / 100));
     setEditPaymentDate(payment.paidAt);
     setEditPaymentMethod(payment.method);
     setEditPaymentAccount(payment.paymentAccount ?? accountOptions(payment.method)[0] ?? "");
@@ -475,6 +477,7 @@ export function LiveInvoiceDetail() {
       await apiRequest(`/invoices/${id}/payments/${editingPayment.id}`, accessToken, {
         method: "PATCH",
         body: JSON.stringify({
+          amountCents: Math.round((Number(editPaymentAmount) || 0) * 100),
           paidAt: editPaymentDate,
           method: editPaymentMethod,
           paymentAccount: editPaymentAccount || null,
@@ -740,8 +743,9 @@ export function LiveInvoiceDetail() {
       {editingPayment && (
         <Dialog title="編輯收款" onClose={() => setEditingPayment(null)}>
           <form onSubmit={updatePayment}>
-            <p className="dialog-intro">第{editingPayment.installment}期 · HK${(editingPayment.amountCents / 100).toLocaleString("zh-HK", { minimumFractionDigits: 2 })}</p>
+            <p className="dialog-intro">第{editingPayment.installment}期</p>
             {paymentNotice && <p className="form-error">{paymentNotice}</p>}
+            <Field label="付款金額" required><input type="number" min="0.01" step="0.01" required value={editPaymentAmount} onChange={(event) => setEditPaymentAmount(event.target.value)} /></Field>
             <div className="form-grid two">
               <Field label="入數日期" required><input type="date" value={editPaymentDate} onChange={(event) => setEditPaymentDate(event.target.value)} required /></Field>
               <Field label="入數方式" required><select value={editPaymentMethod} onChange={(event) => { const next = event.target.value; setEditPaymentMethod(next); setEditPaymentAccount(accountOptions(next)[0] ?? ""); }}><option value="fps">FPS</option><option value="transfer">銀行轉賬</option><option value="cash">現金</option><option value="cheque">支票</option><option value="na">N/A</option></select></Field>
@@ -776,7 +780,7 @@ export function LiveInvoiceDetail() {
             </Field>
             <div className="dialog-actions">
               <Button type="button" onClick={() => setEditingPayment(null)}>取消</Button>
-              <Button type="submit" variant="primary" disabled={editPaymentSaving || editProofUploading || !editPaymentDate}>{editPaymentSaving ? "儲存中…" : "儲存修改"}</Button>
+              <Button type="submit" variant="primary" disabled={editPaymentSaving || editProofUploading || !editPaymentDate || (Number(editPaymentAmount) || 0) <= 0}>{editPaymentSaving ? "儲存中…" : "儲存修改"}</Button>
             </div>
           </form>
         </Dialog>

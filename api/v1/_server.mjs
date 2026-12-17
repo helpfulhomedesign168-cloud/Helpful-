@@ -38062,6 +38062,7 @@ var paymentSchema = external_exports.object({
   confirm: external_exports.boolean().default(false)
 });
 var paymentUpdateSchema = external_exports.object({
+  amountCents: external_exports.number().int().positive().optional(),
   paidAt: external_exports.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   method: external_exports.enum(["cash", "fps", "transfer", "cheque", "na"]).optional(),
   paymentAccount: external_exports.string().trim().max(120).nullable().optional(),
@@ -38088,6 +38089,10 @@ async function applyValidPayment(tx, invoiceId, actorId, requestId) {
   }).from(payments).where(eq(payments.invoiceId, invoiceId));
   const validPaidCents = Number(totals?.valid ?? 0);
   const [order2] = await tx.select().from(workOrders).where(eq(workOrders.invoiceId, invoiceId)).limit(1);
+  if (order2?.status === "completed" && order2.closedAt && validPaidCents < invoice.totalCents) {
+    await tx.update(workOrders).set({ closedAt: null, closedBy: null, updatedAt: /* @__PURE__ */ new Date() }).where(eq(workOrders.id, order2.id));
+    order2.closedAt = null;
+  }
   if (order2?.status === "completed" && !order2.closedAt && validPaidCents >= invoice.totalCents) {
     const closedAt = /* @__PURE__ */ new Date();
     await tx.update(workOrders).set({ closedAt, closedBy: actorId, updatedAt: /* @__PURE__ */ new Date() }).where(eq(workOrders.id, order2.id));
@@ -38349,7 +38354,18 @@ paymentsRoute.patch(
           if (proofRows.length !== nextProofFileIds.length) return { status: 422, body: error66("INVALID_PROOF", "\u4ED8\u6B3E\u8B49\u660E\u4E0D\u5C6C\u65BC\u6B64\u767C\u7968\u3002") };
         }
       }
+      if (parsed.data.amountCents !== void 0) {
+        const [occupied] = await tx.select({ total: sql`coalesce(sum(${payments.amountCents}), 0)::bigint` }).from(payments).where(and(
+          eq(payments.invoiceId, invoiceId),
+          sql`${payments.id} <> ${paymentId}`,
+          sql`${payments.status} in ('valid','pending')`
+        ));
+        if (Number(occupied?.total ?? 0) + parsed.data.amountCents > invoice.totalCents) {
+          return { status: 422, body: error66("PAYMENT_EXCEEDS_TOTAL", "\u4ED8\u6B3E\u91D1\u984D\u8D85\u904E\u767C\u7968\u5C1A\u53EF\u6536\u91D1\u984D\u3002") };
+        }
+      }
       const changes = {};
+      if (parsed.data.amountCents !== void 0) changes.amountCents = parsed.data.amountCents;
       if (parsed.data.paidAt !== void 0) changes.paidAt = parsed.data.paidAt;
       if (parsed.data.method !== void 0) changes.method = parsed.data.method;
       if (parsed.data.paymentAccount !== void 0) changes.paymentAccount = parsed.data.paymentAccount;
@@ -38364,12 +38380,31 @@ paymentsRoute.patch(
           await tx.insert(paymentProofs).values(nextProofFileIds.map((fileId) => ({ paymentId, fileId }))).onConflictDoNothing();
         }
       }
+      if (parsed.data.amountCents !== void 0) {
+        const [receipt] = await tx.select().from(receipts).where(eq(receipts.paymentId, paymentId)).limit(1);
+        if (receipt) {
+          await tx.update(receipts).set({ amountCents: parsed.data.amountCents }).where(eq(receipts.id, receipt.id));
+          await tx.insert(auditLogs).values({
+            actorId: c2.get("user").id,
+            action: "receipt_amount_updated",
+            entityType: "receipt",
+            entityId: receipt.id,
+            before: { amountCents: receipt.amountCents },
+            after: { amountCents: parsed.data.amountCents, paymentId },
+            requestId: c2.get("requestId")
+          });
+        }
+        if (payment.status === "valid") {
+          await applyValidPayment(tx, invoiceId, c2.get("user").id, c2.get("requestId"));
+        }
+      }
       await tx.insert(auditLogs).values({
         actorId: c2.get("user").id,
         action: "payment_updated",
         entityType: "payment",
         entityId: paymentId,
         before: {
+          amountCents: payment.amountCents,
           paidAt: payment.paidAt,
           method: payment.method,
           reference: payment.reference,

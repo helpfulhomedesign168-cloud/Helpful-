@@ -36,6 +36,7 @@ const paymentSchema = z.object({
 });
 
 const paymentUpdateSchema = z.object({
+  amountCents: z.number().int().positive().optional(),
   paidAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   method: z.enum(["cash", "fps", "transfer", "cheque", "na"]).optional(),
   paymentAccount: z.string().trim().max(120).nullable().optional(),
@@ -94,6 +95,12 @@ async function applyValidPayment(
   // Payments only update collection status. Work-order release is an explicit
   // company decision (Step 4 / invoice release action), never a deposit gate.
   // Closing requires BOTH construction completed and full valid payment.
+  if (order?.status === "completed" && order.closedAt && validPaidCents < invoice.totalCents) {
+    await tx.update(workOrders)
+      .set({ closedAt: null, closedBy: null, updatedAt: new Date() })
+      .where(eq(workOrders.id, order.id));
+    order.closedAt = null;
+  }
   if (order?.status === "completed" && !order.closedAt && validPaidCents >= invoice.totalCents) {
     const closedAt = new Date();
     await tx.update(workOrders)
@@ -435,7 +442,21 @@ paymentsRoute.patch(
           if (proofRows.length !== nextProofFileIds.length) return { status: 422, body: error("INVALID_PROOF", "付款證明不屬於此發票。") };
         }
       }
+      if (parsed.data.amountCents !== undefined) {
+        const [occupied] = await tx
+          .select({ total: sql<number>`coalesce(sum(${payments.amountCents}), 0)::bigint` })
+          .from(payments)
+          .where(and(
+            eq(payments.invoiceId, invoiceId),
+            sql`${payments.id} <> ${paymentId}`,
+            sql`${payments.status} in ('valid','pending')`,
+          ));
+        if (Number(occupied?.total ?? 0) + parsed.data.amountCents > invoice.totalCents) {
+          return { status: 422, body: error("PAYMENT_EXCEEDS_TOTAL", "付款金額超過發票尚可收金額。") };
+        }
+      }
       const changes: Record<string, unknown> = {};
+      if (parsed.data.amountCents !== undefined) changes.amountCents = parsed.data.amountCents;
       if (parsed.data.paidAt !== undefined) changes.paidAt = parsed.data.paidAt;
       if (parsed.data.method !== undefined) changes.method = parsed.data.method;
       if (parsed.data.paymentAccount !== undefined) changes.paymentAccount = parsed.data.paymentAccount;
@@ -454,12 +475,35 @@ paymentsRoute.patch(
           await tx.insert(paymentProofs).values(nextProofFileIds.map((fileId) => ({ paymentId, fileId }))).onConflictDoNothing();
         }
       }
+      if (parsed.data.amountCents !== undefined) {
+        const [receipt] = await tx
+          .select()
+          .from(receipts)
+          .where(eq(receipts.paymentId, paymentId))
+          .limit(1);
+        if (receipt) {
+          await tx.update(receipts).set({ amountCents: parsed.data.amountCents }).where(eq(receipts.id, receipt.id));
+          await tx.insert(auditLogs).values({
+            actorId: c.get("user").id,
+            action: "receipt_amount_updated",
+            entityType: "receipt",
+            entityId: receipt.id,
+            before: { amountCents: receipt.amountCents },
+            after: { amountCents: parsed.data.amountCents, paymentId },
+            requestId: c.get("requestId"),
+          });
+        }
+        if (payment.status === "valid") {
+          await applyValidPayment(tx, invoiceId, c.get("user").id, c.get("requestId"));
+        }
+      }
       await tx.insert(auditLogs).values({
         actorId: c.get("user").id,
         action: "payment_updated",
         entityType: "payment",
         entityId: paymentId,
         before: {
+          amountCents: payment.amountCents,
           paidAt: payment.paidAt,
           method: payment.method,
           reference: payment.reference,
