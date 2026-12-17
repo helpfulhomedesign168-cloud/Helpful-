@@ -13959,3 +13959,13 @@ textarea::placeholder {
 .order-rail-row .order-rail-address { margin-top: 6px; color: #111827; font-size: 20px; font-weight: 700; line-height: 1.35; }
 .order-rail-row .order-rail-meta { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-top: 6px; color: #1f6978; font-size: 14px; line-height: 1.45; }
 .order-rail-row .order-rail-meta span:last-child { text-align: right; white-space: nowrap; }
+
+.customer-toolbar { justify-content: space-between; }
+.customer-toolbar .search { flex: 1 1 auto; max-width: none; min-width: 0; }
+.customer-toolbar > .btn { margin-left: auto; flex: 0 0 auto; }
+.customer-summary-grid { display: grid; grid-template-columns: minmax(220px, 1fr) minmax(0, 2fr); gap: 16px; padding: 24px; }
+.customer-summary-grid > div { padding: 18px 20px; border: 1px solid #e5e8e2; border-radius: 12px; background: #fff; }
+.customer-summary-grid span { display: block; margin-bottom: 6px; color: #6b7280; font-size: 13px; }
+.customer-summary-grid strong { display: block; color: #111827; font-size: 19px; line-height: 1.45; }
+.customer-detail-panel .section-title { padding: 0 24px; }
+@media (max-width: 720px) { .customer-summary-grid { grid-template-columns: 1fr; padding: 16px 18px; } }

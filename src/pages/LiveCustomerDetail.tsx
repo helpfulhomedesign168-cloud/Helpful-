@@ -1,9 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft } from "lucide-react";
 import { useAuth } from "../auth";
 import { apiRequest, ApiError } from "../api/client";
-import { Badge, Button, Empty } from "../components/ui";
+import { Badge, Button, Empty, PageHead } from "../components/ui";
 import { money } from "../domain/types";
 
 type Customer = { id: string; name: string; phone: string; whatsapp: string | null; address: string | null; district: string | null; createdAt: string };
@@ -37,12 +36,11 @@ export function LiveCustomerDetail() {
   if (!customer) return <p className="muted">正在讀取客戶…</p>;
   return (
     <>
-      <div className="page-head"><div><button className="icon-button" onClick={() => nav("/customers")} aria-label="返回客戶"><ArrowLeft size={20} /></button><p className="eyebrow">客戶 · Live API</p><h1>{customer.name}</h1></div></div>
-      <div className="list-panel">
-        <div className="invoice-summary-grid">
+      <PageHead title={customer.name} actions={<Button onClick={() => nav("/customers")}>返回客戶列表</Button>} />
+      <div className="list-panel customer-detail-panel">
+        <div className="customer-summary-grid">
           <div><span>電話</span><strong>{customer.phone}</strong></div>
-          <div><span>WhatsApp</span><strong>{customer.whatsapp || "—"}</strong></div>
-          <div><span>地區／地址</span><strong>{customer.district || customer.address || "—"}</strong></div>
+          <div><span>地址</span><strong>{customer.address || customer.district || "—"}</strong></div>
         </div>
         <h2 className="section-title">Invoice 紀錄</h2>
         {invoices.length === 0 ? <p className="muted">暫無 Invoice。</p> : (

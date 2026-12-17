@@ -39,7 +39,12 @@ customersRoute.get(
     const q = c.req.query("q")?.trim();
     const limit = Math.min(Number(c.req.query("limit") ?? 25) || 25, 100);
     const conditions = [];
-    if (q) conditions.push(or(ilike(customers.name, `%${q}%`), ilike(customers.phone, `%${q}%`)));
+    if (q) conditions.push(or(
+      ilike(customers.name, `%${q}%`),
+      ilike(customers.phone, `%${q}%`),
+      ilike(customers.address, `%${q}%`),
+      ilike(customers.district, `%${q}%`),
+    ));
     const rows = await getDb()
       .select()
       .from(customers)

@@ -35413,7 +35413,12 @@ customersRoute.get(
     const q = c2.req.query("q")?.trim();
     const limit3 = Math.min(Number(c2.req.query("limit") ?? 25) || 25, 100);
     const conditions = [];
-    if (q) conditions.push(or(ilike(customers.name, `%${q}%`), ilike(customers.phone, `%${q}%`)));
+    if (q) conditions.push(or(
+      ilike(customers.name, `%${q}%`),
+      ilike(customers.phone, `%${q}%`),
+      ilike(customers.address, `%${q}%`),
+      ilike(customers.district, `%${q}%`)
+    ));
     const rows = await getDb().select().from(customers).where(conditions.length ? and(...conditions) : void 0).orderBy(asc(customers.name)).limit(limit3);
     return c2.json(rows);
   }

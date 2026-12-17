@@ -100,8 +100,8 @@ export function LiveCustomers() {
     <>
       <PageHead title="客戶" />
       <div className="list-panel">
-        <div className="submission-toolbar">
-          <Search value={search} onChange={setSearch} placeholder="搜尋客戶姓名／電話" />
+        <div className="submission-toolbar customer-toolbar">
+          <Search value={search} onChange={setSearch} placeholder="搜尋客戶姓名／電話／地址" />
           <Button variant="primary" onClick={openCreate}><Plus size={18} /> 新增客戶</Button>
         </div>
         {loading ? <p className="muted">正在讀取客戶…</p> : error ? (
@@ -111,14 +111,13 @@ export function LiveCustomers() {
         ) : (
           <div className="table-scroll">
             <table className="invoice-list-table live-work-table">
-              <thead><tr><th>客戶</th><th>電話</th><th>WhatsApp</th><th>地區／地址</th><th>建立日期</th><th /></tr></thead>
+              <thead><tr><th>客戶</th><th>電話</th><th>地址</th><th>建立日期</th><th /></tr></thead>
               <tbody>
                 {rows.map((customer) => (
                   <tr key={customer.id}>
                     <td><strong>{customer.name}</strong></td>
                     <td>{customer.phone}</td>
-                    <td>{customer.whatsapp || "—"}</td>
-                    <td>{customer.district || customer.address || "—"}</td>
+                    <td>{customer.address || customer.district || "—"}</td>
                     <td>{customer.createdAt.slice(0, 10)}</td>
                     <td><Button variant="ghost" onClick={() => nav(`/customers/${customer.id}`)}>查看</Button><Button variant="ghost" onClick={() => openEdit(customer)}>修改</Button></td>
                   </tr>
