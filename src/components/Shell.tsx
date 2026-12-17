@@ -105,6 +105,36 @@ export function Shell() {
   const [notifications, setNotifications] = useState(false);
   const [mobile, setMobile] = useState(false);
   const [tools, setTools] = useState(false);
+  const [updateReady, setUpdateReady] = useState(false);
+  useEffect(() => {
+    if (!import.meta.env.PROD) return;
+    const currentAsset = document.querySelector('script[type="module"][src]')?.getAttribute("src");
+    if (!currentAsset) return;
+    let lastCheck = 0;
+    let cancelled = false;
+    async function checkForUpdate() {
+      if (cancelled || Date.now() - lastCheck < 30_000) return;
+      lastCheck = Date.now();
+      try {
+        const response = await fetch(`/?_=${Date.now()}`, { cache: "no-store", headers: { "Cache-Control": "no-cache" } });
+        const html = await response.text();
+        const nextAsset = html.match(/src="(\/assets\/index-[^"]+\.js)"/)?.[1];
+        if (nextAsset && nextAsset !== currentAsset) setUpdateReady(true);
+      } catch {}
+    }
+    const interval = window.setInterval(() => void checkForUpdate(), 60_000);
+    const checkWhenVisible = () => { if (document.visibilityState === "visible") void checkForUpdate(); };
+    window.addEventListener("focus", checkWhenVisible);
+    document.addEventListener("visibilitychange", checkWhenVisible);
+    void checkForUpdate();
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+      window.removeEventListener("focus", checkWhenVisible);
+      document.removeEventListener("visibilitychange", checkWhenVisible);
+    };
+  }, []);
+
   const selling = ["sales", "supervisor", "head"].includes(actor.role);
   const office = [
     "cs",
@@ -370,6 +400,10 @@ export function Shell() {
         />
       )}
       <div className="app-main">
+        {updateReady && <div className="app-update-banner" role="status">
+          <span>系統已有新版本</span>
+          <Button variant="primary" onClick={() => window.location.reload()}>重新載入</Button>
+        </div>}
         <main className="workspace">
           <Notice />
           <Outlet />

@@ -13944,3 +13944,6 @@ textarea::placeholder {
 .payment-review-check { display: flex; align-items: center; gap: 6px; margin: 10px 0; font-size: 13px; color: #344054; }
 .payment-review-proof > a { display: block; margin-bottom: 8px; }
 .payment-review-proof img { max-width: 100%; max-height: 240px; width: auto; border-radius: 8px; border: 1px solid #e4e7ec; }
+
+.app-update-banner { display: flex; align-items: center; justify-content: center; gap: 14px; padding: 10px 18px; background: #fff7ed; border-bottom: 1px solid #f6d5ad; color: #8a4b0b; font-size: 14px; }
+.app-update-banner .btn { padding: 6px 14px; font-size: 13px; }
