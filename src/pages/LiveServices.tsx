@@ -25,8 +25,6 @@ type ServiceRow = {
     linkedServiceIds?: string[];
   } | null;
 };
-const SCOPES = ["廚房", "廁所", "全屋", "廳房", "露台", "花園", "其他"];
-const MEASURES: Array<[ServiceRow["measure"], string]> = [["area", "面積(長X闊)"], ["length", "直呎"], ["fixed", "固定價"], ["quantity", "件數／套數"]];
 const money = (cents: number) => `HK$${(cents / 100).toLocaleString("zh-HK", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 export function LiveServices() {
@@ -65,7 +63,7 @@ export function LiveServices() {
   const setMeta = (values: Partial<NonNullable<ServiceRow["metadata"]>>) => setEditing((current) => current ? { ...current, metadata: { ...(current.metadata ?? {}), ...values } } : null);
   function newItem() {
     const category = activeCategory === "全部" ? categories[0] ?? "其他" : activeCategory;
-    setEditing({ id: "", code: `S-${String(rows.length + 1).padStart(3, "0")}`, name: "", category, unit: "平方呎", priceCents: 0, measure: "area", published: true, metadata: { scope: "廚房", details: "", packageItems: "", needsProductStyle: true, minQty: 0, minAmount: 0, increment: 0.5, minScope: "service", linkedServiceIds: [] } });
+    setEditing({ id: "", code: `S-${String(rows.length + 1).padStart(3, "0")}`, name: "", category, unit: "項", priceCents: 0, measure: "quantity", published: true, metadata: { scope: "", details: "", packageItems: "", needsProductStyle: true, minQty: 0, minAmount: 0, increment: 0.5, minScope: "service", linkedServiceIds: [] } });
   }
   async function save() {
     if (!editing) return;
@@ -85,7 +83,7 @@ export function LiveServices() {
     catch (e) { setError(e instanceof ApiError ? e.message : "未能刪除工程項目。"); }
   }
   const linked = (editing?.metadata?.linkedServiceIds ?? []).map((id) => rows.find((row) => row.id === id)).filter((row): row is ServiceRow => Boolean(row));
-  const retailLabel = editing?.measure === "area" ? "零售價（HKD／平方呎）" : editing?.measure === "length" ? "零售價（HKD／直呎）" : editing ? `零售價（HKD／${editing.unit || "項"}）` : "零售價";
+  const retailLabel = "零售價（HKD／項）";
   const descriptionOf = (row: ServiceRow) => row.category === "套餐" ? (row.metadata?.packageItems || row.metadata?.details || "") : (row.metadata?.details || "");
 
   return (
@@ -104,7 +102,7 @@ export function LiveServices() {
         <Pagination page={pager.page} pages={pager.pages} total={pager.total} onChange={pager.setPage} />
       </div>
       {editing && <Dialog wide title={editing.id ? "修改工程項目" : "新增工程項目"} onClose={() => setEditing(null)}>
-        <div className="service-form-top"><Field label="工程名稱" required><input value={editing.name} onChange={(e) => set({ name: e.target.value })} /></Field><Field label="工程分類" required><select value={editing.category} onChange={(e) => { const category = e.target.value; set({ category, ...(category === "套餐" ? { metadata: { ...(editing.metadata ?? {}), packageItems: editing.metadata?.packageItems ?? "", linkedServiceIds: [] } } : {}) }); }}>{categories.map((category) => <option key={category}>{category}</option>)}</select></Field><Field label="工程範圍" required><select value={editing.metadata?.scope ?? ""} onChange={(e) => setMeta({ scope: e.target.value })}>{SCOPES.map((scope) => <option key={scope}>{scope}</option>)}</select></Field></div>
+        <div className="service-form-top"><Field label="工程名稱" required><input value={editing.name} onChange={(e) => set({ name: e.target.value })} /></Field><Field label="工程分類" required><select value={editing.category} onChange={(e) => { const category = e.target.value; set({ category, ...(category === "套餐" ? { metadata: { ...(editing.metadata ?? {}), packageItems: editing.metadata?.packageItems ?? "", linkedServiceIds: [] } } : {}) }); }}>{categories.map((category) => <option key={category}>{category}</option>)}</select></Field></div>
         {editing.category === "套餐" ? (
           <>
             <Field label="套餐詳細"><textarea className="service-details-input" value={editing.metadata?.details ?? ""} onChange={(e) => setMeta({ details: e.target.value })} placeholder="輸入套餐詳細" /></Field>
@@ -114,8 +112,8 @@ export function LiveServices() {
           <Field label="工程詳細"><textarea className="service-details-input" value={editing.metadata?.details ?? ""} onChange={(e) => setMeta({ details: e.target.value })} /></Field>
         )}
         <label className="checkbox-label service-style-option"><input type="checkbox" checked={editing.metadata?.needsProductStyle !== false} onChange={(e) => setMeta({ needsProductStyle: e.target.checked })} />需要選擇產品款式</label>
-        <div className="measure-section"><div className="measure-head"><strong>計算方式</strong><span>*決定好計算方式後，日後並不能更改。</span></div><div className="measure-options">{MEASURES.map(([value, label]) => <label className={`measure-option ${editing.id ? "locked" : ""}`} key={value}><input type="radio" name="measure" checked={editing.measure === value} disabled={Boolean(editing.id)} onChange={() => set({ measure: value, unit: value === "area" ? "平方呎" : value === "length" ? "直呎" : value === "quantity" ? "件" : "項", metadata: { ...(editing.metadata ?? {}), minQty: value === "area" || value === "length" ? editing.metadata?.minQty ?? 0 : 0 } })} />{label}</label>)}</div></div>
-        <div className="service-price-grid"><Field label={retailLabel} required><input type="number" min=".01" value={editing.priceCents / 100 || ""} onChange={(e) => set({ priceCents: Math.round((Number(e.target.value) || 0) * 100) })} /></Field><Field label={`低銷數量（${editing.unit}）`}><input type="number" min="0" value={editing.metadata?.minQty || ""} onChange={(e) => setMeta({ minQty: Number(e.target.value) })} /></Field><Field label="合併低銷價"><select value={editing.metadata?.minScope === "service" ? "可以" : "不可以"} onChange={(e) => setMeta({ minScope: e.target.value === "可以" ? "service" : "line" })}><option>可以</option><option>不可以</option></select></Field></div>
+
+        <div className="service-price-grid"><Field label={retailLabel} required><input type="number" min=".01" value={editing.priceCents / 100 || ""} onChange={(e) => set({ priceCents: Math.round((Number(e.target.value) || 0) * 100) })} /></Field><Field label="低銷價（HKD）"><input type="number" min="0" value={editing.metadata?.minAmount || ""} onChange={(e) => setMeta({ minAmount: Number(e.target.value) })} /></Field><Field label="合併低銷價"><select value={editing.metadata?.minScope === "service" ? "可以" : "不可以"} onChange={(e) => setMeta({ minScope: e.target.value === "可以" ? "service" : "line" })}><option>可以</option><option>不可以</option></select></Field></div>
         {editing.category !== "套餐" && <div className="linked-services"><strong>連貫工程</strong>{linked.map((service) => <div className="linked-row" key={service.id}><span><strong>{service.name}</strong><small>{service.metadata?.details}</small></span><button type="button" aria-label={`移除連貫工程${service.name}`} onClick={() => setMeta({ linkedServiceIds: (editing.metadata?.linkedServiceIds ?? []).filter((id) => id !== service.id) })}><X size={17} /></button></div>)}<button type="button" className="linked-add" onClick={() => setLinkPicker(true)}><Plus size={19} />新增連貫工程</button></div>}
         {error && <p className="auth-error">{error}</p>}
         <div className="dialog-actions"><Button onClick={() => setEditing(null)}>取消</Button><Button variant="primary" disabled={saving} onClick={() => void save()}><Check size={20} /> {saving ? "儲存中…" : "儲存工程項目"}</Button></div>

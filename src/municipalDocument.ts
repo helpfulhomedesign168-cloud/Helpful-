@@ -32,7 +32,7 @@ function documentLines(order: MunicipalDocumentOrder) {
   return order.lines.map((line) => ({
     id: line.id,
     description: cleanDocumentDescription([line.name, line.description].filter((value): value is string => Boolean(value?.trim())).join("\n")),
-    quantity: `${formatQuantity(line.quantity)}${line.unit ? ` ${line.unit}` : ""}`,
+    quantity: `${formatQuantity(line.quantity)} 項`,
     unitPriceCents: Number(line.quantity) > 0 ? line.amountCents / Number(line.quantity) : line.unitPriceCents,
     amountCents: line.amountCents,
   }));

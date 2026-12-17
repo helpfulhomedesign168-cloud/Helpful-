@@ -41,8 +41,8 @@ export function formatQuantity(value: string | number): string {
 }
 
 export function invoiceQuantity(line: InvoiceDetailData["lines"][number]) {
-  const value = formatQuantity(line.quantity);
-  return line.unit ? `${value} ${line.unit}` : value;
+  const formatted = formatQuantity(line.quantity).trim();
+  return /項$/.test(formatted) ? formatted : `${formatted} 項`;
 }
 
 export function invoiceUnitPrice(line: InvoiceDetailData["lines"][number]) {

@@ -1209,15 +1209,7 @@ export function QuoteEditor() {
       const pricingLine = pricing.lineAmounts.find((item) => item.id === line.id);
       const billedQty = Number(pricingLine?.billedQty ?? line.quantity) || 0;
       const amountCents = effectiveLineCents(line);
-      const quantity = line.itemSnapshot.measure === "area" && ["清拆", "泥水"].includes(line.itemSnapshot.category)
-        ? `${Number(line.quantity)} 平方呎`
-        : line.itemSnapshot.measure === "area"
-          ? `${line.length} × ${line.width} ${line.dimensionUnit}`
-          : line.itemSnapshot.measure === "length"
-            ? `${line.length} ${line.dimensionUnit}`
-            : line.itemSnapshot.measure === "fixed"
-              ? `${billedQty || Number(line.quantity)} ${line.itemSnapshot.unit}`
-              : `${Number(line.quantity)} ${line.itemSnapshot.unit}`;
+      const quantity = `${billedQty || Number(line.quantity)} 項`;
       const description = [
         line.itemSnapshot.name,
         line.position,

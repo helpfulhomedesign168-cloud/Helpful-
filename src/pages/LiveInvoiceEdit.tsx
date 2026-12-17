@@ -404,22 +404,13 @@ export function LiveInvoiceEdit() {
           <div className="live-edit-section-head"><div><h2>工程項目</h2><p>可逐項修改數量、單價；「改價」會改該項成交價。</p></div><Button type="button" onClick={() => setPickerOpen(true)}><Plus size={18} /> 新增項目</Button></div>
           <div className="table-scroll">
             <table className="invoice-list-table live-line-table">
-              <thead><tr><th>名稱</th><th>數量</th><th>單位</th><th>尺寸</th><th>單價</th><th className="numeric">金額</th><th /></tr></thead>
+              <thead><tr><th>名稱</th><th>數量</th><th>單位</th><th>單價</th><th className="numeric">金額</th><th /></tr></thead>
               <tbody>
                 {lines.map((line) => (
                   <tr key={line.key}>
                     <td><input value={line.name} onChange={(e) => updateLine(line.key, { name: e.target.value })} required /></td>
                     <td><input type="number" min="0.01" step="0.01" value={line.quantity} onChange={(e) => updateLine(line.key, { quantity: e.target.value })} required /></td>
                     <td><input value={line.unit} onChange={(e) => updateLine(line.key, { unit: e.target.value })} required /></td>
-                    <td>
-                      {line.measure === "area" || line.measure === "length" ? (
-                        <div className="edit-dimension-fields">
-                          <input aria-label="長度" type="number" min="0" step="0.01" value={line.length ?? ""} onChange={(e) => updateLine(line.key, { length: e.target.value })} placeholder={line.measure === "area" ? "闊度" : "長度"} />
-                          {line.measure === "area" && <><span>×</span><input aria-label="寬度" type="number" min="0" step="0.01" value={line.width ?? ""} onChange={(e) => updateLine(line.key, { width: e.target.value })} placeholder="高度" /></>}
-                          <select aria-label="尺寸單位" value={line.dimensionUnit ?? "寸"} onChange={(e) => updateLine(line.key, { dimensionUnit: e.target.value as "呎" | "寸" })}><option value="呎">呎</option><option value="寸">寸</option></select>
-                        </div>
-                      ) : <span className="muted">—</span>}
-                    </td>
                     <td><input type="number" min="0" step="0.01" value={line.unitPrice} onChange={(e) => updateLine(line.key, { unitPrice: e.target.value })} required /></td>
                     <td className="numeric">{money((line.manualAmountCents ?? Math.round((Number(line.quantity) || 0) * (Number(line.unitPrice) || 0) * 100)) / 100)}{["invoice_clerk", "admin"].includes(user?.role ?? "") && <Button type="button" variant="ghost" onClick={() => { const idx = lines.findIndex((item) => item.key === line.key); setManualLineIndex(idx); setManualLineValue(String((line.manualAmountCents ?? Math.round((Number(line.quantity) || 0) * (Number(line.unitPrice) || 0) * 100)) / 100)); setManualLineReasonType(line.manualReason && !MANUAL_PRICE_REASONS.includes(line.manualReason as never) ? "其他" : (line.manualReason ?? "")); setManualLineReasonOther(line.manualReason && !MANUAL_PRICE_REASONS.includes(line.manualReason as never) ? line.manualReason : ""); setManualShowReason(Boolean(line.showReasonOnInvoice)); }}>改價</Button>}</td>
                     <td><button type="button" className="icon-button" aria-label="移除項目" onClick={() => setLines((current) => current.filter((item) => item.key !== line.key))}><Trash2 size={18} /></button></td>
