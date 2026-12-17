@@ -35304,6 +35304,7 @@ var cs = [
   "workorder.read",
   "workorder.update",
   "workorder.complete",
+  "workorder.collect_final",
   "contractor.manage",
   "custom_work.create"
 ];
