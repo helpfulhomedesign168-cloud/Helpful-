@@ -206,6 +206,36 @@ apRoute.post("/", requireAuth, requireCapability("expense.manage"), async (c) =>
   return c.json(row, 201);
 });
 
+const updateSchema = createSchema.partial();
+apRoute.patch("/:id", requireAuth, requireCapability("expense.manage"), async (c) => {
+  const parsed = updateSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json(error("VALIDATION_ERROR", "應付賬單資料不完整或不正確。"), 400);
+  const input = parsed.data;
+  const db = getDb();
+  const [bill] = await db.select().from(apBills).where(and(eq(apBills.id, c.req.param("id")), isNull(apBills.voidedAt))).limit(1);
+  if (!bill) return c.json(error("NOT_FOUND", "找不到應付賬單。"), 404);
+  const nextBillDate = input.billDate ?? bill.billDate;
+  const nextDueDate = input.dueDate ?? bill.dueDate;
+  const nextAmount = input.amountCents ?? bill.amountCents;
+  if (nextDueDate < nextBillDate) return c.json(error("INVALID_DUE_DATE", "到期日不可早於賬單日期。"), 422);
+  if (nextAmount < bill.paidCents) return c.json(error("AMOUNT_BELOW_PAID", "應付金額不可低於已付金額。"), 422);
+  const [updated] = await db.update(apBills).set({
+    ...(input.vendorType ? { vendorType: input.vendorType } : {}),
+    ...(input.vendorName ? { vendorName: input.vendorName } : {}),
+    ...(input.description ? { description: input.description } : {}),
+    ...(input.billNumber !== undefined ? { billNumber: input.billNumber || null } : {}),
+    ...(input.billDate ? { billDate: input.billDate } : {}),
+    ...(input.dueDate ? { dueDate: input.dueDate } : {}),
+    ...(input.amountCents !== undefined ? { amountCents: input.amountCents } : {}),
+    ...(input.notes !== undefined ? { notes: input.notes || null } : {}),
+    updatedAt: new Date(),
+  }).where(eq(apBills.id, bill.id)).returning();
+  await db.insert(auditLogs).values({ actorId: c.get("user").id, action: "ap_bill_updated", entityType: "ap_bill", entityId: bill.id,
+    before: { vendorName: bill.vendorName, description: bill.description, dueDate: bill.dueDate, amountCents: bill.amountCents },
+    after: { vendorName: updated.vendorName, description: updated.description, dueDate: updated.dueDate, amountCents: updated.amountCents }, requestId: c.get("requestId") });
+  return c.json(updated);
+});
+
 apRoute.post("/:id/payments", requireAuth, requireCapability("expense.manage"), async (c) => {
   const parsed = paymentSchema.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json(error("VALIDATION_ERROR", "付款資料不完整或不正確。"), 400);

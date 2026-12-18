@@ -52,6 +52,7 @@ export function LiveApAging() {
   const [syncing, setSyncing] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   const [createOpen, setCreateOpen] = useState(false);
+  const [editingId, setEditingId] = useState("");
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState("");
   const [form, setForm] = useState({
@@ -89,7 +90,23 @@ export function LiveApAging() {
   }
   function openCreate() {
     const day = todayHkt();
+    setEditingId("");
     setForm({ vendorType: "supplier", vendorName: "", description: "", billNumber: "", billDate: day, dueDate: addDays(day, 30), amount: "", notes: "" });
+    setFormError("");
+    setCreateOpen(true);
+  }
+  function openEdit(row: ApRow) {
+    setEditingId(row.id);
+    setForm({
+      vendorType: row.vendorType,
+      vendorName: row.vendorName,
+      description: row.description,
+      billNumber: row.billNumber ?? "",
+      billDate: row.billDate,
+      dueDate: row.dueDate,
+      amount: String(row.amountCents / 100),
+      notes: row.notes ?? "",
+    });
     setFormError("");
     setCreateOpen(true);
   }
@@ -106,7 +123,7 @@ export function LiveApAging() {
     if (!form.vendorName.trim() || !form.description.trim() || amountCents <= 0) { setFormError("請填寫收款人、說明及有效金額。"); return; }
     setSaving(true); setFormError("");
     try {
-      await apiRequest("/ap-bills", accessToken, { method: "POST", body: JSON.stringify({ ...form, vendorName: form.vendorName.trim(), description: form.description.trim(), amountCents }) });
+      await apiRequest(editingId ? `/ap-bills/${editingId}` : "/ap-bills", accessToken, { method: editingId ? "PATCH" : "POST", body: JSON.stringify({ ...form, vendorName: form.vendorName.trim(), description: form.description.trim(), amountCents }) });
       setCreateOpen(false); reload();
     } catch (e) { setFormError(e instanceof ApiError ? e.message : "未能新增應付賬單。"); }
     finally { setSaving(false); }
@@ -157,14 +174,14 @@ export function LiveApAging() {
                 <td className="numeric">{money(row.paidCents / 100)}</td>
                 <td className="numeric"><strong>{money(row.outstandingCents / 100)}</strong></td>
                 <td className="numeric">{row.ageDays < 0 ? `未到期` : `${row.ageDays} 日`}</td>
-                <td><div className="invoice-row-actions"><Button onClick={() => openPayment(row)}>付款</Button><Button variant="ghost" onClick={() => void voidBill(row)}>作廢</Button></div></td>
+                <td><div className="invoice-row-actions"><Button onClick={() => openPayment(row)}>付款</Button><Button variant="ghost" onClick={() => openEdit(row)}>編輯</Button><Button variant="ghost" onClick={() => void voidBill(row)}>作廢</Button></div></td>
               </tr>)}</tbody>
             </table>
           </div>}
         </div>
       </>}
 
-    {createOpen && <Dialog title="新增應付賬單" onClose={() => setCreateOpen(false)}>
+    {createOpen && <Dialog title={editingId ? "編輯應付賬單" : "新增應付賬單"} onClose={() => setCreateOpen(false)}>
       <form onSubmit={createBill}>
         {formError && <p className="form-error">{formError}</p>}
         <div className="form-grid two">
@@ -177,7 +194,7 @@ export function LiveApAging() {
         </div>
         <Field label="說明" required><input required value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="例如：材料費、師傅尾數、佣金" /></Field>
         <Field label="備註"><input value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></Field>
-        <div className="dialog-actions"><Button type="button" onClick={() => setCreateOpen(false)}>取消</Button><Button type="submit" variant="primary" disabled={saving}>{saving ? "儲存中…" : "儲存應付"}</Button></div>
+        <div className="dialog-actions"><Button type="button" onClick={() => setCreateOpen(false)}>取消</Button><Button type="submit" variant="primary" disabled={saving}>{saving ? "儲存中…" : editingId ? "儲存修改" : "儲存應付"}</Button></div>
       </form>
     </Dialog>}
 

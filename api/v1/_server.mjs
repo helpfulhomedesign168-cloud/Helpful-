@@ -41270,6 +41270,41 @@ apRoute.post("/", requireAuth, requireCapability("expense.manage"), async (c2) =
   });
   return c2.json(row, 201);
 });
+var updateSchema4 = createSchema4.partial();
+apRoute.patch("/:id", requireAuth, requireCapability("expense.manage"), async (c2) => {
+  const parsed = updateSchema4.safeParse(await c2.req.json().catch(() => null));
+  if (!parsed.success) return c2.json(error69("VALIDATION_ERROR", "\u61C9\u4ED8\u8CEC\u55AE\u8CC7\u6599\u4E0D\u5B8C\u6574\u6216\u4E0D\u6B63\u78BA\u3002"), 400);
+  const input2 = parsed.data;
+  const db = getDb();
+  const [bill] = await db.select().from(apBills).where(and(eq(apBills.id, c2.req.param("id")), isNull(apBills.voidedAt))).limit(1);
+  if (!bill) return c2.json(error69("NOT_FOUND", "\u627E\u4E0D\u5230\u61C9\u4ED8\u8CEC\u55AE\u3002"), 404);
+  const nextBillDate = input2.billDate ?? bill.billDate;
+  const nextDueDate = input2.dueDate ?? bill.dueDate;
+  const nextAmount = input2.amountCents ?? bill.amountCents;
+  if (nextDueDate < nextBillDate) return c2.json(error69("INVALID_DUE_DATE", "\u5230\u671F\u65E5\u4E0D\u53EF\u65E9\u65BC\u8CEC\u55AE\u65E5\u671F\u3002"), 422);
+  if (nextAmount < bill.paidCents) return c2.json(error69("AMOUNT_BELOW_PAID", "\u61C9\u4ED8\u91D1\u984D\u4E0D\u53EF\u4F4E\u65BC\u5DF2\u4ED8\u91D1\u984D\u3002"), 422);
+  const [updated] = await db.update(apBills).set({
+    ...input2.vendorType ? { vendorType: input2.vendorType } : {},
+    ...input2.vendorName ? { vendorName: input2.vendorName } : {},
+    ...input2.description ? { description: input2.description } : {},
+    ...input2.billNumber !== void 0 ? { billNumber: input2.billNumber || null } : {},
+    ...input2.billDate ? { billDate: input2.billDate } : {},
+    ...input2.dueDate ? { dueDate: input2.dueDate } : {},
+    ...input2.amountCents !== void 0 ? { amountCents: input2.amountCents } : {},
+    ...input2.notes !== void 0 ? { notes: input2.notes || null } : {},
+    updatedAt: /* @__PURE__ */ new Date()
+  }).where(eq(apBills.id, bill.id)).returning();
+  await db.insert(auditLogs).values({
+    actorId: c2.get("user").id,
+    action: "ap_bill_updated",
+    entityType: "ap_bill",
+    entityId: bill.id,
+    before: { vendorName: bill.vendorName, description: bill.description, dueDate: bill.dueDate, amountCents: bill.amountCents },
+    after: { vendorName: updated.vendorName, description: updated.description, dueDate: updated.dueDate, amountCents: updated.amountCents },
+    requestId: c2.get("requestId")
+  });
+  return c2.json(updated);
+});
 apRoute.post("/:id/payments", requireAuth, requireCapability("expense.manage"), async (c2) => {
   const parsed = paymentSchema2.safeParse(await c2.req.json().catch(() => null));
   if (!parsed.success) return c2.json(error69("VALIDATION_ERROR", "\u4ED8\u6B3E\u8CC7\u6599\u4E0D\u5B8C\u6574\u6216\u4E0D\u6B63\u78BA\u3002"), 400);
@@ -42350,7 +42385,7 @@ var createSchema7 = external_exports.object({
   invoiceId: external_exports.string().uuid(),
   reason: external_exports.string().trim().min(3).max(1e3)
 });
-var updateSchema4 = external_exports.object({
+var updateSchema5 = external_exports.object({
   status: external_exports.enum(["pending", "awaiting_credit_note", "awaiting_transfer"]).optional(),
   refundAmountCents: external_exports.number().int().nonnegative().optional(),
   deductionsCents: external_exports.number().int().nonnegative().optional(),
@@ -42473,7 +42508,7 @@ cancellationsRoute.patch(
   requireAuth,
   requireCapability("refund.manage"),
   async (c2) => {
-    const parsed = updateSchema4.safeParse(await c2.req.json().catch(() => null));
+    const parsed = updateSchema5.safeParse(await c2.req.json().catch(() => null));
     if (!parsed.success) {
       return c2.json(
         { error: { code: "VALIDATION_ERROR", message: "\u9000\u6B3E\u8CC7\u6599\u4E0D\u6B63\u78BA\u3002" } },
