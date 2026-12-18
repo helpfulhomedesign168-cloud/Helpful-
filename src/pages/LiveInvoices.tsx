@@ -70,14 +70,46 @@ function accountOptions(method: string) {
   return method === "fps" ? BANK_ACCOUNTS.fps : BANK_ACCOUNTS.bank;
 }
 
+const INVOICE_STATUS_FILTERS = [
+  ["issued", "未收訂金"],
+  ["partial_deposit", "已收部分訂金"],
+  ["released_engineering", "已發工程部"],
+  ["released_group_buy", "已發團購部"],
+  ["voided", "已退訂"],
+  ["completed", "已完成工程"],
+] as const;
+const INVOICE_CATEGORY_FILTERS = [
+  ["group-buy", "團購"],
+  ["grant-80k", "8萬"],
+  ["self-pay", "自費"],
+] as const;
+
+function MultiCheckboxFilter({ label, options, selected, onChange }: {
+  label: string;
+  options: Array<readonly [string, string]>;
+  selected: string[] | null;
+  onChange: (selected: string[]) => void;
+}) {
+  const active = selected ?? options.map(([value]) => value);
+  const allSelected = options.length > 0 && active.length === options.length;
+  return <details className="multi-filter">
+    <summary>{allSelected ? label : `${label} (${active.length})`}</summary>
+    <div className="multi-filter-menu">
+      {options.map(([value, optionLabel]) => <label key={value}>
+        <input type="checkbox" checked={active.includes(value)} onChange={() => onChange(active.includes(value) ? active.filter((item) => item !== value) : [...active, value])} />
+        {optionLabel}
+      </label>)}
+    </div>
+  </details>;
+}
+
 export function LiveInvoices() {
   const { accessToken, user } = useAuth();
   const nav = useNavigate();
   const [search, setSearch] = useState("");
-  const [status, setStatus] = useState("all");
-  const [sortOrder, setSortOrder] = useState<"newest" | "oldest">("newest");
-  const [salesFilter, setSalesFilter] = useState("all");
-  const [categoryFilter, setCategoryFilter] = useState("all");
+  const [selectedStatuses, setSelectedStatuses] = useState<string[] | null>(null);
+  const [selectedSales, setSelectedSales] = useState<string[] | null>(null);
+  const [selectedCategories, setSelectedCategories] = useState<string[] | null>(null);
   const [rows, setRows] = useState<InvoiceSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -105,23 +137,28 @@ export function LiveInvoices() {
   }, [accessToken, search]);
 
   const salesNames = Array.from(new Set(rows.map((row) => row.salesName).filter((name): name is string => Boolean(name)))).sort();
+  const activeStatuses = selectedStatuses ?? INVOICE_STATUS_FILTERS.map(([value]) => value);
+  const activeSales = selectedSales ?? salesNames;
+  const activeCategories = selectedCategories ?? INVOICE_CATEGORY_FILTERS.map(([value]) => value);
   const visibleRows = rows
-    .filter((row) => salesFilter === "all" || row.salesName === salesFilter)
-    .filter((row) => categoryFilter === "all" || row.categories.includes(categoryFilter))
+    .filter((row) => activeSales.includes(row.salesName ?? ""))
+    .filter((row) => row.categories.some((category) => activeCategories.includes(category)))
     .filter((row) => {
       const terminal = ["completed", "voided", "refunded", "partially_refunded"].includes(row.status);
-      if (status === "completed") return row.status === "completed";
-      if (status === "voided") return ["voided", "refunded", "partially_refunded"].includes(row.status);
-      if (status === "released_engineering") return Boolean(row.workOrderId) && row.workOrderCsOwnerRole !== "group_buy_cs" && !terminal;
-      if (status === "released_group_buy") return Boolean(row.workOrderId) && row.workOrderCsOwnerRole === "group_buy_cs" && !terminal;
-      if (status === "issued") return !row.workOrderId && !terminal && Number(row.validPaidCents ?? 0) <= 0;
-      if (status === "partial_deposit") return !row.workOrderId && !terminal && Number(row.validPaidCents ?? 0) > 0;
-      return true;
+      return activeStatuses.some((status) => {
+        if (status === "completed") return row.status === "completed";
+        if (status === "voided") return ["voided", "refunded", "partially_refunded"].includes(row.status);
+        if (status === "released_engineering") return Boolean(row.workOrderId) && row.workOrderCsOwnerRole !== "group_buy_cs" && !terminal;
+        if (status === "released_group_buy") return Boolean(row.workOrderId) && row.workOrderCsOwnerRole === "group_buy_cs" && !terminal;
+        if (status === "issued") return !row.workOrderId && !terminal && Number(row.validPaidCents ?? 0) <= 0;
+        if (status === "partial_deposit") return !row.workOrderId && !terminal && Number(row.validPaidCents ?? 0) > 0;
+        return false;
+      });
     })
     .sort((a, b) => {
       const byDate = b.createdAt.localeCompare(a.createdAt);
-      if (byDate !== 0) return sortOrder === "newest" ? byDate : -byDate;
-      return sortOrder === "newest" ? b.number.localeCompare(a.number) : a.number.localeCompare(b.number);
+      if (byDate !== 0) return byDate;
+      return b.number.localeCompare(a.number);
     });
 
   async function deleteInvoice(invoice: InvoiceSummary) {
@@ -146,18 +183,10 @@ export function LiveInvoices() {
         <div className="submission-toolbar invoice-toolbar">
           <Search value={search} onChange={setSearch} placeholder="搜尋 Invoice／客戶／電話" />
           <div className="submission-filters">
-            <select aria-label="Invoice狀態" value={status} onChange={(e) => setStatus(e.target.value)}>
-              <option value="all">全部狀態</option>
-              <option value="issued">未收訂金</option>
-              <option value="partial_deposit">已收部分訂金</option>
-              <option value="released_engineering">已發工程部</option>
-              <option value="released_group_buy">已發團購部</option>
-              <option value="voided">已退訂</option>
-              <option value="completed">已完成工程</option>
-            </select>
-            <select aria-label="排序" value={sortOrder} onChange={(e) => setSortOrder(e.target.value as "newest" | "oldest")}><option value="newest">最新至最舊</option><option value="oldest">最舊至最新</option></select>
-            <select aria-label="Invoice Sales" value={salesFilter} onChange={(e) => setSalesFilter(e.target.value)}><option value="all">全部 Sales</option>{salesNames.map((name) => <option key={name} value={name}>{name}</option>)}</select>
-            <select aria-label="種類" value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)}><option value="all">全部種類</option><option value="group-buy">團購</option><option value="grant-80k">8萬</option><option value="self-pay">自費</option></select>
+            <MultiCheckboxFilter label="全部狀態" options={[...INVOICE_STATUS_FILTERS]} selected={selectedStatuses} onChange={setSelectedStatuses} />
+            <select aria-label="排序" defaultValue="newest"><option value="newest">最新至最舊</option></select>
+            <MultiCheckboxFilter label="全部 Sales" options={salesNames.map((name) => [name, name] as const)} selected={selectedSales} onChange={setSelectedSales} />
+            <MultiCheckboxFilter label="全部種類" options={[...INVOICE_CATEGORY_FILTERS]} selected={selectedCategories} onChange={setSelectedCategories} />
           </div>
         </div>
         {loading ? (
