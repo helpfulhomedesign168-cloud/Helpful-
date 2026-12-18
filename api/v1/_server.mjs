@@ -34105,11 +34105,16 @@ var apBills = pgTable(
     paidAt: date("paid_at"),
     paymentReference: text("payment_reference"),
     notes: text("notes"),
+    sourceType: text("source_type"),
+    sourceId: uuid("source_id"),
     voidedAt: timestamp("voided_at", { withTimezone: true }),
     createdBy: uuid("created_by").notNull().references(() => users.id),
     ...timestamps
   },
-  (table2) => [index("ap_bills_due_date_idx").on(table2.dueDate)]
+  (table2) => [
+    index("ap_bills_due_date_idx").on(table2.dueDate),
+    uniqueIndex("ap_bills_source_unique").on(table2.sourceType, table2.sourceId).where(sql`${table2.sourceId} is not null`)
+  ]
 );
 var expenseCategoryEnum = pgEnum("expense_category", ["contractor_fee", "commission", "materials", "other"]);
 var expenses = pgTable(
@@ -41120,6 +41125,11 @@ function agingBucket2(days) {
 function daysBetween(from, to) {
   return Math.floor((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 864e5);
 }
+function addDays(date6, days) {
+  const next = /* @__PURE__ */ new Date(`${date6}T00:00:00Z`);
+  next.setUTCDate(next.getUTCDate() + days);
+  return next.toISOString().slice(0, 10);
+}
 apRoute.get("/", requireAuth, requireCapability("report.read"), async (c2) => {
   const asOf = c2.req.query("asOf") ?? hktDate(/* @__PURE__ */ new Date());
   if (!isValidDate(asOf)) return c2.json(error69("VALIDATION_ERROR", "asOf \u5FC5\u9808\u70BA YYYY-MM-DD\u3002"), 400);
@@ -41168,6 +41178,71 @@ apRoute.get("/", requireAuth, requireCapability("report.read"), async (c2) => {
     }),
     rows: mapped
   });
+});
+apRoute.post("/sync-costs", requireAuth, requireCapability("expense.manage"), async (c2) => {
+  const db = getDb();
+  const existing = await db.select({ sourceType: apBills.sourceType, sourceId: apBills.sourceId }).from(apBills);
+  const occupied = new Set(existing.map((row) => `${row.sourceType}:${row.sourceId}`));
+  const assignments = await db.select({
+    id: workOrderAssignments.id,
+    workOrderId: workOrderAssignments.workOrderId,
+    orderNumber: workOrders.number,
+    workerName: workOrderAssignments.workerName,
+    contractorName: contractors.name,
+    feeCents: workOrderAssignments.feeCents,
+    materialDeductionAmountCents: workOrderAssignments.materialDeductionAmountCents,
+    projectCommissionEnabled: workOrderAssignments.projectCommissionEnabled,
+    projectCommissionCents: workOrderAssignments.projectCommissionCents,
+    createdAt: workOrderAssignments.createdAt
+  }).from(workOrderAssignments).innerJoin(workOrders, eq(workOrders.id, workOrderAssignments.workOrderId)).leftJoin(contractors, eq(contractors.id, workOrderAssignments.contractorId));
+  const extras = await db.select({
+    id: workOrderExtraWorks.id,
+    orderNumber: workOrders.number,
+    name: workOrderExtraWorks.name,
+    kind: workOrderExtraWorks.kind,
+    resourceId: workOrderExtraWorks.resourceId,
+    resourceName: contractors.name,
+    supplierName: suppliers.name,
+    priceCents: workOrderExtraWorks.priceCents,
+    createdAt: workOrderExtraWorks.createdAt
+  }).from(workOrderExtraWorks).innerJoin(workOrders, eq(workOrders.id, workOrderExtraWorks.workOrderId)).leftJoin(contractors, eq(contractors.id, workOrderExtraWorks.resourceId)).leftJoin(suppliers, eq(suppliers.id, workOrderExtraWorks.supplierId));
+  const items = [
+    ...assignments.map((row) => ({
+      sourceType: "work_order_assignment",
+      sourceId: row.id,
+      vendorType: "contractor",
+      vendorName: row.contractorName || row.workerName || "\u672A\u6307\u5B9A\u5E2B\u5085",
+      description: `\u5DE5\u7A0B\u55AE ${row.orderNumber} \u5E2B\u5085\u8CBB`,
+      billNumber: `${row.orderNumber} \u5E2B\u5085\u8CBB`,
+      billDate: hktDate(row.createdAt),
+      dueDate: addDays(hktDate(row.createdAt), 30),
+      amountCents: Math.max(0, row.feeCents - row.materialDeductionAmountCents + (row.projectCommissionEnabled ? row.projectCommissionCents : 0)),
+      notes: `\u7531\u5DE5\u7A0B\u55AE ${row.orderNumber} \u81EA\u52D5\u532F\u5165\uFF1B\u4F86\u6E90\uFF1A\u5E2B\u5085\u5B89\u6392 ${row.id}`
+    })),
+    ...extras.map((row) => ({
+      sourceType: "work_order_extra_work",
+      sourceId: row.id,
+      vendorType: row.resourceId ? "contractor" : row.supplierName ? "supplier" : "other",
+      vendorName: row.resourceName || row.supplierName || "\u672A\u6307\u5B9A\u6536\u6B3E\u4EBA",
+      description: `\u5DE5\u7A0B\u55AE ${row.orderNumber} \u984D\u5916\u5DE5\u7A0B\uFF1A${row.name}`,
+      billNumber: `${row.orderNumber} \u984D\u5916\u5DE5\u7A0B`,
+      billDate: hktDate(row.createdAt),
+      dueDate: addDays(hktDate(row.createdAt), 30),
+      amountCents: Math.max(0, row.priceCents),
+      notes: `\u7531\u5DE5\u7A0B\u55AE ${row.orderNumber} \u81EA\u52D5\u532F\u5165\uFF1B\u4F86\u6E90\uFF1A\u984D\u5916\u5DE5\u7A0B ${row.id}`
+    }))
+  ].filter((row) => row.amountCents > 0 && !occupied.has(`${row.sourceType}:${row.sourceId}`));
+  if (items.length > 0) {
+    await db.insert(apBills).values(items.map((row) => ({ ...row, createdBy: c2.get("user").id }))).onConflictDoNothing();
+    await db.insert(auditLogs).values({
+      actorId: c2.get("user").id,
+      action: "ap_bills_synced_from_costs",
+      entityType: "ap_bill",
+      after: { createdCount: items.length, vendorTypes: [...new Set(items.map((row) => row.vendorType))] },
+      requestId: c2.get("requestId")
+    });
+  }
+  return c2.json({ createdCount: items.length });
 });
 apRoute.post("/", requireAuth, requireCapability("expense.manage"), async (c2) => {
   const parsed = createSchema4.safeParse(await c2.req.json().catch(() => null));

@@ -2,7 +2,10 @@ import { Hono } from "hono";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "../db/client";
-import { apBills, auditLogs, users } from "../db/schema";
+import {
+  apBills, auditLogs, contractors, suppliers, users,
+  workOrderAssignments, workOrderExtraWorks, workOrders,
+} from "../db/schema";
 import type { AppEnv } from "../auth";
 import { requireAuth } from "../auth";
 import { requireCapability } from "../guards";
@@ -38,6 +41,11 @@ function agingBucket(days: number) {
 }
 function daysBetween(from: string, to: string) {
   return Math.floor((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86400000);
+}
+function addDays(date: string, days: number) {
+  const next = new Date(`${date}T00:00:00Z`);
+  next.setUTCDate(next.getUTCDate() + days);
+  return next.toISOString().slice(0, 10);
 }
 
 apRoute.get("/", requireAuth, requireCapability("report.read"), async (c) => {
@@ -94,6 +102,81 @@ apRoute.get("/", requireAuth, requireCapability("report.read"), async (c) => {
     }),
     rows: mapped,
   });
+});
+
+apRoute.post("/sync-costs", requireAuth, requireCapability("expense.manage"), async (c) => {
+  const db = getDb();
+  const existing = await db.select({ sourceType: apBills.sourceType, sourceId: apBills.sourceId }).from(apBills);
+  const occupied = new Set(existing.map((row) => `${row.sourceType}:${row.sourceId}`));
+  const assignments = await db
+    .select({
+      id: workOrderAssignments.id,
+      workOrderId: workOrderAssignments.workOrderId,
+      orderNumber: workOrders.number,
+      workerName: workOrderAssignments.workerName,
+      contractorName: contractors.name,
+      feeCents: workOrderAssignments.feeCents,
+      materialDeductionAmountCents: workOrderAssignments.materialDeductionAmountCents,
+      projectCommissionEnabled: workOrderAssignments.projectCommissionEnabled,
+      projectCommissionCents: workOrderAssignments.projectCommissionCents,
+      createdAt: workOrderAssignments.createdAt,
+    })
+    .from(workOrderAssignments)
+    .innerJoin(workOrders, eq(workOrders.id, workOrderAssignments.workOrderId))
+    .leftJoin(contractors, eq(contractors.id, workOrderAssignments.contractorId));
+  const extras = await db
+    .select({
+      id: workOrderExtraWorks.id,
+      orderNumber: workOrders.number,
+      name: workOrderExtraWorks.name,
+      kind: workOrderExtraWorks.kind,
+      resourceId: workOrderExtraWorks.resourceId,
+      resourceName: contractors.name,
+      supplierName: suppliers.name,
+      priceCents: workOrderExtraWorks.priceCents,
+      createdAt: workOrderExtraWorks.createdAt,
+    })
+    .from(workOrderExtraWorks)
+    .innerJoin(workOrders, eq(workOrders.id, workOrderExtraWorks.workOrderId))
+    .leftJoin(contractors, eq(contractors.id, workOrderExtraWorks.resourceId))
+    .leftJoin(suppliers, eq(suppliers.id, workOrderExtraWorks.supplierId));
+  const items = [
+    ...assignments.map((row) => ({
+      sourceType: "work_order_assignment",
+      sourceId: row.id,
+      vendorType: "contractor" as const,
+      vendorName: row.contractorName || row.workerName || "未指定師傅",
+      description: `工程單 ${row.orderNumber} 師傅費`,
+      billNumber: `${row.orderNumber} 師傅費`,
+      billDate: hktDate(row.createdAt),
+      dueDate: addDays(hktDate(row.createdAt), 30),
+      amountCents: Math.max(0, row.feeCents - row.materialDeductionAmountCents + (row.projectCommissionEnabled ? row.projectCommissionCents : 0)),
+      notes: `由工程單 ${row.orderNumber} 自動匯入；來源：師傅安排 ${row.id}`,
+    })),
+    ...extras.map((row) => ({
+      sourceType: "work_order_extra_work",
+      sourceId: row.id,
+      vendorType: row.resourceId ? "contractor" as const : row.supplierName ? "supplier" as const : "other" as const,
+      vendorName: row.resourceName || row.supplierName || "未指定收款人",
+      description: `工程單 ${row.orderNumber} 額外工程：${row.name}`,
+      billNumber: `${row.orderNumber} 額外工程`,
+      billDate: hktDate(row.createdAt),
+      dueDate: addDays(hktDate(row.createdAt), 30),
+      amountCents: Math.max(0, row.priceCents),
+      notes: `由工程單 ${row.orderNumber} 自動匯入；來源：額外工程 ${row.id}`,
+    })),
+  ].filter((row) => row.amountCents > 0 && !occupied.has(`${row.sourceType}:${row.sourceId}`));
+  if (items.length > 0) {
+    await db.insert(apBills).values(items.map((row) => ({ ...row, createdBy: c.get("user").id }))).onConflictDoNothing();
+    await db.insert(auditLogs).values({
+      actorId: c.get("user").id,
+      action: "ap_bills_synced_from_costs",
+      entityType: "ap_bill",
+      after: { createdCount: items.length, vendorTypes: [...new Set(items.map((row) => row.vendorType))] },
+      requestId: c.get("requestId"),
+    });
+  }
+  return c.json({ createdCount: items.length });
 });
 
 apRoute.post("/", requireAuth, requireCapability("expense.manage"), async (c) => {

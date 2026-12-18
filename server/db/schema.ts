@@ -366,11 +366,16 @@ export const apBills = pgTable(
     paidAt: date("paid_at"),
     paymentReference: text("payment_reference"),
     notes: text("notes"),
+    sourceType: text("source_type"),
+    sourceId: uuid("source_id"),
     voidedAt: timestamp("voided_at", { withTimezone: true }),
     createdBy: uuid("created_by").notNull().references(() => users.id),
     ...timestamps,
   },
-  (table) => [index("ap_bills_due_date_idx").on(table.dueDate)],
+  (table) => [
+    index("ap_bills_due_date_idx").on(table.dueDate),
+    uniqueIndex("ap_bills_source_unique").on(table.sourceType, table.sourceId).where(sql`${table.sourceId} is not null`),
+  ],
 );
 
 export const expenseCategoryEnum = pgEnum("expense_category", ["contractor_fee", "commission", "materials", "other"]);

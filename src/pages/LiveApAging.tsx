@@ -48,6 +48,8 @@ export function LiveApAging() {
   const [asOf, setAsOf] = useState(todayHkt);
   const [data, setData] = useState<ApData | null>(null);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [syncing, setSyncing] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   const [createOpen, setCreateOpen] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -76,6 +78,15 @@ export function LiveApAging() {
   }, [accessToken, asOf, reloadKey]);
 
   function reload() { setReloadKey((key) => key + 1); }
+  async function syncCosts() {
+    setSyncing(true); setNotice(""); setError("");
+    try {
+      const result = await apiRequest<{ createdCount: number }>("/ap-bills/sync-costs", accessToken, { method: "POST" });
+      setNotice(result.createdCount > 0 ? `已由工程成本建立 ${result.createdCount} 張應付賬單。` : "工程成本已全部匯入，沒有新增應付賬單。");
+      reload();
+    } catch (e) { setError(e instanceof ApiError ? e.message : "未能由工程成本匯入。"); }
+    finally { setSyncing(false); }
+  }
   function openCreate() {
     const day = todayHkt();
     setForm({ vendorType: "supplier", vendorName: "", description: "", billNumber: "", billDate: day, dueDate: addDays(day, 30), amount: "", notes: "" });
@@ -120,7 +131,8 @@ export function LiveApAging() {
   }
 
   return <>
-    <PageHead title="AP Aging" actions={<Button variant="primary" onClick={openCreate}>新增應付</Button>} />
+    <PageHead title="AP Aging" actions={<div className="section-actions"><Button disabled={syncing} onClick={() => void syncCosts()}>{syncing ? "匯入中…" : "由工程成本匯入"}</Button><Button variant="primary" onClick={openCreate}>新增應付</Button></div>} />
+    {notice && <p className="muted">{notice}</p>}
     {error ? <Empty title="未能讀取 AP Aging" description={error} />
       : !data ? <p className="muted">正在讀取 AP Aging…</p>
       : <>
