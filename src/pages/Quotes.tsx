@@ -52,7 +52,7 @@ import {
   INVOICE_CATEGORY_NAMES,
 } from "../domain/types";
 import { canSelectService } from "../domain/serviceAvailability";
-import { distributeCustomPlan } from "../paymentPlan";
+import { appendPaymentPlanRow, distributeCustomPlan, keepTailLast } from "../paymentPlan";
 import { liabilityInsuranceCents } from "../insurance";
 import { invoiceNumberPreview } from "../../shared/invoiceNumber";
 
@@ -1014,7 +1014,7 @@ export function QuoteEditor() {
         if (data.handwrittenNumber !== undefined) setHandwrittenNumber(data.handwrittenNumber);
         // Payment plan is entered directly; legacy template choices are ignored.
         setPlanChoice("custom");
-        if (Array.isArray(data.customPlan)) setCustomPlan(data.customPlan);
+        if (Array.isArray(data.customPlan)) setCustomPlan(keepTailLast(data.customPlan));
         if (typeof data.insuranceDeleted === "boolean") setInsuranceDeleted(data.insuranceDeleted);
         setWizardStep(2);
         setDraftMessage("已載入草稿");
@@ -2610,7 +2610,7 @@ export function QuoteEditor() {
                         return <div className="payment-plan-row" key={index}>
                           <div className="payment-plan-row-head">
                             <input aria-label={`第${index + 1}期名稱`} value={row.label} onChange={(event) => setCustomPlan((current) => current.map((item, i) => i === index ? { ...item, label: event.target.value } : item))} placeholder="期數名稱" />
-                            <Button type="button" variant="ghost" disabled={customPlan.length <= 1} onClick={() => setCustomPlan((current) => distributeCustomPlan(current.filter((_, i) => i !== index), effectiveTotalCents))}>移除</Button>
+                            <Button type="button" variant="ghost" disabled={customPlan.length <= 1} onClick={() => setCustomPlan((current) => keepTailLast(distributeCustomPlan(current.filter((_, i) => i !== index), effectiveTotalCents)))}>移除</Button>
                           </div>
                           <div className="payment-plan-row-values">
                             <label className="payment-plan-amount"><span>HK$</span><input aria-label={`第${index + 1}期金額`} type="number" min="0" step="0.01" value={row.amount} readOnly={index > 0} onChange={(event) => {
@@ -2622,7 +2622,7 @@ export function QuoteEditor() {
                         </div>;
                       })}
                       <div className="payment-plan-footer">
-                        <Button type="button" variant="secondary" onClick={() => setCustomPlan((current) => distributeCustomPlan([...current, { label: `第${current.length + 1}期`, amount: "" }], effectiveTotalCents))}>+ 加一期</Button>
+                        <Button type="button" variant="secondary" onClick={() => setCustomPlan((current) => distributeCustomPlan(appendPaymentPlanRow(current, { label: `第${current.length + 1}期`, amount: "" }), effectiveTotalCents))}>+ 加一期</Button>
                       </div>
                     </div>
                   )}

@@ -16,3 +16,22 @@ export function distributeCustomPlan(rows: CustomPlanRow[], totalCents: number, 
     return { ...row, amount: (cents / 100).toFixed(2) };
   });
 }
+
+export function isTailRow(row: { label: string }) {
+  return row.label.includes("尾數");
+}
+
+export function keepTailLast<T extends { label: string }>(rows: T[]): T[] {
+  const tailIndex = rows.findIndex(isTailRow);
+  if (tailIndex < 0 || tailIndex === rows.length - 1) return rows;
+  const tail = rows[tailIndex];
+  return [...rows.filter((_, index) => index !== tailIndex), tail];
+}
+
+export function appendPaymentPlanRow<T extends { label: string }>(rows: T[], row: T): T[] {
+  const ordered = keepTailLast(rows);
+  if (ordered.some(isTailRow)) {
+    return [...ordered.slice(0, -1), row, ordered[ordered.length - 1]];
+  }
+  return [...ordered, row];
+}
