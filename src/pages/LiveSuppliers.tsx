@@ -3,7 +3,6 @@ import { Plus, Upload } from "lucide-react";
 import { useAuth } from "../auth";
 import { apiRequest, apiUpload, ApiError } from "../api/client";
 import { Badge, Button, Dialog, Empty, Field, PageHead, Search } from "../components/ui";
-import { SUPPLIER_CATEGORIES } from "../domain/types";
 
 type Supplier = {
   id: string;
@@ -40,6 +39,7 @@ export function LiveSuppliers() {
   const [editing, setEditing] = useState<Supplier | null>(null);
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState(emptyForm);
+  const [categoriesText, setCategoriesText] = useState("");
   const [logoFile, setLogoFile] = useState<File | null>(null);
   const [logoPreview, setLogoPreview] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
@@ -64,6 +64,7 @@ export function LiveSuppliers() {
     setForm(emptyForm);
     setLogoFile(null);
     setLogoPreview("");
+    setCategoriesText("");
     setError("");
     setOpen(true);
   }
@@ -81,16 +82,9 @@ export function LiveSuppliers() {
     });
     setLogoFile(null);
     setLogoPreview(supplier.logoUrl ?? "");
+    setCategoriesText((supplier.categories ?? []).join("、"));
     setError("");
     setOpen(true);
-  }
-  function toggleCategory(category: string) {
-    setForm((current) => ({
-      ...current,
-      categories: current.categories.includes(category)
-        ? current.categories.filter((item) => item !== category)
-        : [...current.categories, category],
-    }));
   }
 
   async function save(event: React.FormEvent) {
@@ -98,6 +92,7 @@ export function LiveSuppliers() {
     setSaving(true);
     setError("");
     try {
+      const categories = [...new Set(categoriesText.split(/[、,，\n]/).map((item) => item.trim()).filter(Boolean))];
       const body = JSON.stringify({
         name: form.name,
         phone: form.phone || undefined,
@@ -105,7 +100,7 @@ export function LiveSuppliers() {
         contact2: form.contact2 || undefined,
         phone2: form.phone2 || undefined,
         address: form.address || undefined,
-        categories: form.categories,
+        categories,
         hasProductStyles: form.hasProductStyles,
       });
       let supplierId = editing?.id;
@@ -146,12 +141,12 @@ export function LiveSuppliers() {
     <>
       <PageHead title="供應商" />
       <div className="list-panel">
-        <div className="submission-toolbar">
+        <div className="submission-toolbar supplier-toolbar">
           <Search value={search} onChange={setSearch} placeholder="搜尋供應商／聯絡人／供應項目" />
           {canEdit && <Button variant="primary" onClick={openCreate}><Plus size={18} /> 新增供應商</Button>}
         </div>
         {loading ? <p className="muted">正在讀取供應商…</p> : error ? <Empty title="未能讀取供應商" description={error} /> : visible.length === 0 ? <Empty title="暫無供應商" /> : (
-          <div className="table-scroll"><table className="contractor-table supplier-table"><thead><tr><th>供應商</th><th>聯絡人</th><th>聯絡電話</th><th>供應項目</th><th>狀態</th>{canEdit && <th />}</tr></thead><tbody>{visible.map((row) => <tr key={row.id}><td><div className="supplier-name-cell">{row.logoUrl ? <img className="supplier-logo" src={row.logoUrl} alt="" /> : <span className="supplier-logo-placeholder" />}<strong>{row.name}</strong></div>{row.address && <small>{row.address}</small>}</td><td>{row.contact || "—"}{row.contact2 && <small>{row.contact2}</small>}</td><td>{row.phone || "—"}{row.phone2 && <small>{row.phone2}</small>}</td><td>{(row.categories ?? []).length ? row.categories.join("、") : "—"}</td><td><Badge strong={row.active}>{row.active ? "啟用" : "停用"}</Badge></td>{canEdit && <td><Button variant="secondary" onClick={() => openEdit(row)}>修改</Button><Button variant="ghost" onClick={() => void toggle(row)}>{row.active ? "停用" : "啟用"}</Button></td>}</tr>)}</tbody></table></div>
+          <div className="table-scroll"><table className="supplier-table"><thead><tr><th>供應商</th><th>聯絡人</th><th>聯絡電話</th><th>供應項目</th><th>狀態</th>{canEdit && <th />}</tr></thead><tbody>{visible.map((row) => <tr key={row.id}><td><div className="supplier-name-cell">{row.logoUrl ? <img className="supplier-logo" src={row.logoUrl} alt="" /> : <span className="supplier-logo-placeholder" />}<strong>{row.name}</strong></div>{row.address && <small>{row.address}</small>}</td><td>{row.contact || "—"}{row.contact2 && <small>{row.contact2}</small>}</td><td>{row.phone || "—"}{row.phone2 && <small>{row.phone2}</small>}</td><td>{(row.categories ?? []).length ? row.categories.join("、") : "—"}</td><td><Badge strong={row.active}>{row.active ? "啟用" : "停用"}</Badge></td>{canEdit && <td><div className="supplier-actions"><Button variant="secondary" onClick={() => openEdit(row)}>修改</Button><Button variant="ghost" onClick={() => void toggle(row)}>{row.active ? "停用" : "啟用"}</Button></div></td>}</tr>)}</tbody></table></div>
         )}
       </div>
       {open && (
@@ -183,10 +178,7 @@ export function LiveSuppliers() {
               <Field label="聯絡人-2"><input value={form.contact2} onChange={(e) => setForm({ ...form, contact2: e.target.value })} /></Field>
               <Field label="聯絡電話-2"><input value={form.phone2} onChange={(e) => setForm({ ...form, phone2: e.target.value })} /></Field>
             </div>
-            <div className="supplier-detail-block">
-              <span className="field-label">供應項目</span>
-              <div className="supplier-checkboxes">{SUPPLIER_CATEGORIES.map((category) => <label className="supplier-check" key={category}><input type="checkbox" checked={form.categories.includes(category)} onChange={() => toggleCategory(category)} />{category}</label>)}</div>
-            </div>
+            <Field label="供應項目"><input value={categoriesText} onChange={(e) => setCategoriesText(e.target.value)} placeholder="例如：鋁窗、浴屏、石英石" /></Field>
             <div className="supplier-product-styles">
               <span className="field-label">產品款式</span>
               <div className="measure-options"><label className="measure-option"><input type="radio" name="supplier-product-styles" checked={form.hasProductStyles} onChange={() => setForm({ ...form, hasProductStyles: true })} />有</label><label className="measure-option"><input type="radio" name="supplier-product-styles" checked={!form.hasProductStyles} onChange={() => setForm({ ...form, hasProductStyles: false })} />沒有</label></div>
