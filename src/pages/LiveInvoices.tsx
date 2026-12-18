@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, PenLine, Plus, Trash2 } from "lucide-react";
+import { ArrowLeft, Download, PenLine, Plus, Trash2 } from "lucide-react";
 import { useAuth } from "../auth";
 import { apiRequest, apiUpload, ApiError, type ApiPayment, type InvoiceDetailData, type InvoiceSummary } from "../api/client";
 import {
@@ -16,6 +16,7 @@ import {
 } from "../components/ui";
 import { METHOD_NAMES, money } from "../domain/types";
 import { exportLiveInvoiceExcel } from "../exportLiveInvoiceExcel";
+import { exportInvoiceListExcel } from "../exportInvoiceListExcel";
 
 function todayLocal() {
   // Business date must follow Hong Kong time, not the browser/OS timezone.
@@ -110,6 +111,12 @@ export function LiveInvoices() {
   const [selectedStatuses, setSelectedStatuses] = useState<string[] | null>(null);
   const [selectedSales, setSelectedSales] = useState<string[] | null>(null);
   const [selectedCategories, setSelectedCategories] = useState<string[] | null>(null);
+  const [sortOrder, setSortOrder] = useState<"newest" | "oldest">("newest");
+  const [exportOpen, setExportOpen] = useState(false);
+  const [exportFrom, setExportFrom] = useState(`${todayLocal().slice(0, 8)}01`);
+  const [exportTo, setExportTo] = useState(todayLocal());
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState("");
   const [rows, setRows] = useState<InvoiceSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -157,9 +164,43 @@ export function LiveInvoices() {
     })
     .sort((a, b) => {
       const byDate = b.createdAt.localeCompare(a.createdAt);
-      if (byDate !== 0) return byDate;
-      return b.number.localeCompare(a.number);
+      if (byDate !== 0) return sortOrder === "newest" ? byDate : -byDate;
+      return sortOrder === "newest" ? b.number.localeCompare(a.number) : a.number.localeCompare(b.number);
     });
+
+  async function exportList() {
+    if (!exportFrom || !exportTo || exportFrom > exportTo) {
+      setExportError("請選擇有效的日期範圍。");
+      return;
+    }
+    const rowsToExport = visibleRows.filter((invoice) => {
+      const day = (invoice.invoiceDate ?? invoice.createdAt).slice(0, 10);
+      return day >= exportFrom && day <= exportTo;
+    });
+    setExporting(true);
+    setExportError("");
+    try {
+      await exportInvoiceListExcel(rowsToExport.map((invoice) => ({
+        invoiceNumber: invoice.number,
+        invoiceDate: (invoice.invoiceDate ?? invoice.createdAt).slice(0, 10),
+        customerName: invoice.customerName,
+        customerPhone: invoice.customerPhone,
+        customerAddress: invoice.customerAddress || invoice.customerDistrict || "—",
+        salesName: invoice.salesName || "—",
+        totalCents: invoice.totalCents,
+        validPaidCents: invoice.validPaidCents,
+        outstandingCents: Math.max(0, invoice.totalCents - invoice.validPaidCents),
+        percent: invoice.totalCents ? Math.round((invoice.validPaidCents / invoice.totalCents) * 100) : 0,
+        category: invoice.categories.map((category) => category === "group-buy" ? "團購" : category === "grant-80k" ? "8萬" : category === "self-pay" ? "自費" : category).join("、"),
+        status: invoiceStatusLabel(invoice),
+      })), exportFrom, exportTo);
+      setExportOpen(false);
+    } catch {
+      setExportError("未能匯出單據列表。");
+    } finally {
+      setExporting(false);
+    }
+  }
 
   async function deleteInvoice(invoice: InvoiceSummary) {
     if (!["invoice_clerk", "finance_supervisor", "admin"].includes(user?.role ?? "")) return;
@@ -178,13 +219,13 @@ export function LiveInvoices() {
 
   return (
     <>
-      <PageHead title="單據管理" />
+      <PageHead title="單據管理" actions={<Button onClick={() => { setExportError(""); setExportOpen(true); }}><Download size={18} /> 匯出</Button>} />
       <div className="list-panel">
         <div className="submission-toolbar invoice-toolbar">
           <Search value={search} onChange={setSearch} placeholder="搜尋 Invoice／客戶／電話" />
           <div className="submission-filters">
             <MultiCheckboxFilter label="全部狀態" options={[...INVOICE_STATUS_FILTERS]} selected={selectedStatuses} onChange={setSelectedStatuses} />
-            <select aria-label="排序" defaultValue="newest"><option value="newest">最新至最舊</option></select>
+            <select aria-label="排序" value={sortOrder} onChange={(e) => setSortOrder(e.target.value as "newest" | "oldest")}><option value="newest">最新至最舊</option><option value="oldest">最舊至最新</option></select>
             <MultiCheckboxFilter label="全部 Sales" options={salesNames.map((name) => [name, name] as const)} selected={selectedSales} onChange={setSelectedSales} />
             <MultiCheckboxFilter label="全部種類" options={[...INVOICE_CATEGORY_FILTERS]} selected={selectedCategories} onChange={setSelectedCategories} />
           </div>
@@ -290,6 +331,21 @@ export function LiveInvoices() {
           </div>
         )}
       </div>
+      {exportOpen && (
+        <Dialog title="匯出單據列表" onClose={() => setExportOpen(false)}>
+          <form onSubmit={(event) => { event.preventDefault(); void exportList(); }}>
+            {exportError && <p className="form-error">{exportError}</p>}
+            <div className="form-grid two">
+              <Field label="由日期" required><input type="date" required value={exportFrom} onChange={(event) => setExportFrom(event.target.value)} /></Field>
+              <Field label="至日期" required><input type="date" required value={exportTo} onChange={(event) => setExportTo(event.target.value)} /></Field>
+            </div>
+            <div className="dialog-actions">
+              <Button type="button" onClick={() => setExportOpen(false)}>取消</Button>
+              <Button type="submit" variant="primary" disabled={exporting}>{exporting ? "匯出中…" : "匯出"}</Button>
+            </div>
+          </form>
+        </Dialog>
+      )}
     </>
   );
 }
