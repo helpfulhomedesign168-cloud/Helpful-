@@ -36,7 +36,7 @@ export function LiveInvoiceVariations() {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    apiRequest<VariationRow[]>("/invoice-variations", accessToken)
+    apiRequest<VariationRow[]>("/invoices/variations", accessToken)
       .then(setRows)
       .catch((e) => setError(e instanceof ApiError ? e.message : "未能讀取工程變更。"))
       .finally(() => setLoading(false));
