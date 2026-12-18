@@ -700,6 +700,34 @@ export function LiveInvoiceDetail() {
           <div><span className="muted">發票日期</span><p>{invoice.createdAt.slice(0, 10)}</p></div>
           <div><span className="muted">Sales</span><p>{invoice.salesName || "—"}{invoice.team ? ` · Team ${invoice.team}` : ""}{invoice.isAdditional ? " · 後加單" : ""}</p></div>
         </div>
+        {(() => {
+          const variationLines = invoice.lines.filter((line) => line.variationKind === "deduction" || line.commissionExcludedForSales);
+          if (!variationLines.length) return null;
+          const addedCents = variationLines.filter((line) => line.amountCents > 0 && line.variationKind !== "deduction").reduce((sum, line) => sum + line.amountCents, 0);
+          const deductedCents = variationLines.filter((line) => line.variationKind === "deduction").reduce((sum, line) => sum + Math.abs(line.amountCents), 0);
+          const originalTotalCents = invoice.totalCents - addedCents + deductedCents;
+          return <Section title="工程變更紀錄">
+            <div className="invoice-summary-grid">
+              <div><span>原單總額</span><strong>{money(originalTotalCents / 100)}</strong></div>
+              <div><span>工程後加</span><strong>+{money(addedCents / 100)}</strong></div>
+              <div><span>工程後減</span><strong>−{money(deductedCents / 100)}</strong></div>
+              <div><span>修訂總額</span><strong>{money(invoice.totalCents / 100)}</strong></div>
+            </div>
+            <div className="table-scroll">
+              <table className="invoice-list-table live-work-table">
+                <thead><tr><th>類型</th><th>工程項目</th><th>備註</th><th className="numeric">變更金額</th></tr></thead>
+                <tbody>
+                  {variationLines.map((line) => <tr key={line.id}>
+                    <td><Badge>{line.variationKind === "deduction" ? "後減" : "後加"}</Badge></td>
+                    <td><strong>{line.name}</strong></td>
+                    <td>{line.notes || "—"}</td>
+                    <td className="numeric">{money(line.amountCents / 100)}</td>
+                  </tr>)}
+                </tbody>
+              </table>
+            </div>
+          </Section>;
+        })()}
         <h2 className="section-title">工程項目</h2>
         <div className="table-scroll">
           <table className="invoice-list-table live-work-table">
