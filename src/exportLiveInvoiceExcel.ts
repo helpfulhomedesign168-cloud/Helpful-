@@ -316,5 +316,5 @@ export async function exportLiveInvoiceExcel(invoice: InvoiceDetailData, options
   });
 
   const buffer = await workbook.xlsx.writeBuffer();
-  downloadBlob(new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), options?.filename ?? documentFilename(options?.number ?? invoice.number, invoice.customer.address || invoice.customer.district || invoice.customer.name));
+  downloadBlob(new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), options?.filename ?? documentFilename(options?.number ?? invoice.number, invoice.customer.address || invoice.customer.district || invoice.customer.name, invoice.customer.district, invoice.customer.name));
 }

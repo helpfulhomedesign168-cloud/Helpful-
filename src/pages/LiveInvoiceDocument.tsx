@@ -34,6 +34,8 @@ export function LiveInvoiceDocument() {
     const filenameBase = documentFilename(
       invoice!.number,
       invoice!.customer.address || invoice!.customer.district || invoice!.customer.name,
+      invoice!.customer.district,
+      invoice!.customer.name,
     ).replace(/\.xlsx$/, "");
     document.title = filenameBase;
     const restoreTitle = () => {

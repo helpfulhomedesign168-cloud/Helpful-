@@ -317,7 +317,7 @@ export function LiveMunicipalOrderDetail() {
                 showCategories: false,
                 showPaymentPlan: false,
                 number: order.number,
-                filename: documentFilename(order.number, order.customerAddress || order.customerDistrict),
+                filename: documentFilename(order.number, order.customerAddress || order.customerDistrict, order.customerDistrict),
                 contactPhone: "+852 6111 5338",
                 depositPayment: depositPaymentFromPayments(payments),
               });
