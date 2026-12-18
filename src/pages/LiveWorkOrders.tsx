@@ -1230,7 +1230,7 @@ export function LiveWorkOrderDetail() {
       <Section title="工程內容" action={order.status !== "completed" ? <div className="section-actions">{canAddInvoiceLine && <Button onClick={() => void openAddLine()}><Plus size={18} /> 新增工程</Button>}{canEdit && <Button variant="primary" onClick={() => openExtra()}><Plus size={18} /> 額外工程</Button>}</div> : undefined}>
         <div className="table-scroll engineering-table-wrap">
           <table className="engineering-table">
-            <thead><tr><th>工程項目</th><th>規格</th><th>執行師傅</th><th>師傅收費</th><th>工程時間</th><th>工程相片</th><th>操作</th></tr></thead>
+            <thead><tr><th>工程項目</th><th>規格</th><th>執行師傅</th><th>師傅收費</th><th>工程時間</th><th>項目價錢</th><th>操作</th></tr></thead>
             <tbody>
               {order.lines.map((line) => {
                 const assignment = assignedByLine.get(line.id);
@@ -1242,7 +1242,7 @@ export function LiveWorkOrderDetail() {
                     <td>{assignment ? <>{resourceOptions.find((item) => item.id === assignment.contractorId)?.name ?? assignment.workerName}<small>{assignment.trade || "—"}</small></> : "—"}</td>
                     <td>{assignment ? <><strong className="resource-fee-mode">{money(cost / 100)}</strong><small>{assignment.materialDeductionItem ? `扣減 ${assignment.materialDeductionItem} −${money(assignment.materialDeductionAmountCents / 100)}` : "施工成本"}</small></> : "—"}</td>
                     <td>{assignment ? <div className="engineering-date-stack"><span>{assignment.startDate || "—"}</span><small>至</small><span>{assignment.endDate || "—"}</span>{assignment.time && <small>{assignment.time}</small>}</div> : "—"}</td>
-                    <td>{photos[0]?.url ? <img className="engineering-photo-thumb" src={photos[0].url} alt="" /> : "—"}</td>
+                    <td><strong className="resource-fee-mode">{money(line.amountCents / 100)}</strong></td>
                     <td><div className="engineering-row-actions">{canEdit && order.status !== "completed" && <Button variant={assignment ? "secondary" : "primary"} onClick={() => openAssignment(line.id, assignment)}>{assignment ? "更改" : "安排"}</Button>}</div></td>
                   </tr>
                 );
