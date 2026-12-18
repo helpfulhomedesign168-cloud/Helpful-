@@ -512,6 +512,13 @@
       "when": 1797483462315,
       "tag": "0072_payment_bank_review",
       "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "7",
+      "when": 1797586102371,
+      "tag": "0073_ap_bills",
+      "breakpoints": true
     }
   ]
 }

@@ -44,6 +44,7 @@ import { LiveCashflow } from "./pages/LiveCashflow";
 import { LiveReceiptRegister } from "./pages/LiveReceiptRegister";
 import { LiveRefundReport } from "./pages/LiveRefundReport";
 import { LiveArAging } from "./pages/LiveArAging";
+import { LiveApAging } from "./pages/LiveApAging";
 import { LiveCommissions } from "./pages/LiveCommissions";
 import { LiveExpenses } from "./pages/LiveExpenses";
 import {
@@ -227,6 +228,14 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
               element={
                 <Guard roles={["finance", "finance_supervisor", "admin"]}>
                   <LiveArAging />
+                </Guard>
+              }
+            />
+            <Route
+              path="/ap-aging"
+              element={
+                <Guard roles={["finance", "finance_supervisor", "admin"]}>
+                  <LiveApAging />
                 </Guard>
               }
             />

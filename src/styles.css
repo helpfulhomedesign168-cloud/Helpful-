@@ -14008,3 +14008,6 @@ textarea::placeholder {
 .multi-filter-menu label { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 6px; color: #344054; font-size: 14px; cursor: pointer; white-space: nowrap; }
 .multi-filter-menu label:hover { background: #f2f4f7; }
 .multi-filter-menu input { accent-color: #f97316; }
+
+.business-order-summary.five { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+@media (max-width: 900px) { .business-order-summary.five { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

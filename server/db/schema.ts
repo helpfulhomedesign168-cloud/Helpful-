@@ -349,6 +349,30 @@ export const paymentProofs = pgTable("payment_proofs", {
   index("payment_proofs_payment_idx").on(table.paymentId),
 ]);
 
+export const apVendorTypeEnum = pgEnum("ap_vendor_type", ["contractor", "supplier", "commission", "other"]);
+
+export const apBills = pgTable(
+  "ap_bills",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    vendorType: apVendorTypeEnum("vendor_type").notNull(),
+    vendorName: text("vendor_name").notNull(),
+    description: text("description").notNull(),
+    billNumber: text("bill_number"),
+    billDate: date("bill_date").notNull(),
+    dueDate: date("due_date").notNull(),
+    amountCents: integer("amount_cents").notNull(),
+    paidCents: integer("paid_cents").default(0).notNull(),
+    paidAt: date("paid_at"),
+    paymentReference: text("payment_reference"),
+    notes: text("notes"),
+    voidedAt: timestamp("voided_at", { withTimezone: true }),
+    createdBy: uuid("created_by").notNull().references(() => users.id),
+    ...timestamps,
+  },
+  (table) => [index("ap_bills_due_date_idx").on(table.dueDate)],
+);
+
 export const expenseCategoryEnum = pgEnum("expense_category", ["contractor_fee", "commission", "materials", "other"]);
 
 export const expenses = pgTable(

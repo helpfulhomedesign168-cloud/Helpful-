@@ -183,6 +183,7 @@ export function Shell() {
             ["/refund-report", "退款報表", FileText],
             ["/expenses", "公司支出", FileText],
             ["/ar-aging", "AR Aging", ChartNoAxesCombined],
+            ["/ap-aging", "AP Aging", ChartNoAxesCombined],
             ["/commissions", "佣金報表", ChartNoAxesCombined],
             ["/invoices", "已開單據", Files],
             ["/invoice-variations", "工程變更", FileText],
@@ -215,6 +216,7 @@ export function Shell() {
                     ["/refund-report", "退款報表", FileText],
                     ["/expenses", "公司支出", FileText],
                     ["/ar-aging", "AR Aging", ChartNoAxesCombined],
+                    ["/ap-aging", "AP Aging", ChartNoAxesCombined],
                     ["/commissions", "佣金", ChartNoAxesCombined],
                     ["/audit-logs", "審計紀錄", FileText],
                   ]
@@ -245,6 +247,7 @@ export function Shell() {
               ["/refund-report", "退款報表", FileText],
               ["/expenses", "公司支出", FileText],
               ["/ar-aging", "AR Aging", ChartNoAxesCombined],
+            ["/ap-aging", "AP Aging", ChartNoAxesCombined],
               ["/commissions", "佣金", ChartNoAxesCombined],
               ["/cancellation-cases", "退款", FileText],
                 ["/customers", "客戶", Users],
