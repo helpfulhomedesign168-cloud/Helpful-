@@ -167,6 +167,7 @@ export function Shell() {
       ? [
           ["/handoff", "工程單", ArrowRightLeft],
           ["/invoices", "單據管理", Files],
+          ["/invoice-variations", "工程變更", FileText],
           ["/orders", "工程管理", Hammer],
           ["/contractors", "工程師傅", HardHat],
           ["/suppliers", "供應商", Truck],
@@ -184,6 +185,7 @@ export function Shell() {
             ["/ar-aging", "AR Aging", ChartNoAxesCombined],
             ["/commissions", "佣金報表", ChartNoAxesCombined],
             ["/invoices", "已開單據", Files],
+            ["/invoice-variations", "工程變更", FileText],
             ["/cancellation-cases", "退款", FileText],
           ]
         : actor.role === "invoice_clerk"
@@ -191,6 +193,7 @@ export function Shell() {
             ["/quotes/new?direct=1", "建立發票", Receipt],
             ["/invoice-drafts", "訂單草稿", FileText],
             ["/invoices", "單據管理", Files],
+          ["/invoice-variations", "工程變更", FileText],
             ["/receipts", "收據登記", FileText],
             ["/customers", "客戶", Users],
             ["/municipal-orders", "市建單", FileText],
@@ -218,6 +221,7 @@ export function Shell() {
                 : []),
               ...(actor.role === "clerk" ? [["/submissions", "提交報價", ArrowRightLeft] as [string, string, typeof Files]] : []),
               ["/invoices", "單據管理", Files],
+          ["/invoice-variations", "工程變更", FileText],
               ["/cancellation-cases", "退款", FileText],
               ["/municipal-orders", "市建單", FileText],
               ["/customers", "客戶", Users],
@@ -229,6 +233,7 @@ export function Shell() {
               ["/quotes/new?direct=1", "建立發票", Receipt],
               ["/invoice-drafts", "訂單草稿", FileText],
               ["/invoices", "單據管理", Files],
+          ["/invoice-variations", "工程變更", FileText],
               ["/handoff", "工程單", ArrowRightLeft],
               ["/orders", "工程管理", Hammer],
               ["/contractors", "工程師傅", HardHat],

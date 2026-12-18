@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { createHash } from "node:crypto";
-import { and, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { getDb } from "../db/client";
@@ -689,6 +689,61 @@ invoicesRoute.get(
     if (!hasCapability(user.role, "payment.read") && !hasCapability(user.role, "payment.progress.read")) {
       return c.json(rows.map((row) => ({ ...row, validPaidCents: 0, pendingPaidCents: 0 })));
     }
+    return c.json(rows);
+  },
+);
+
+invoicesRoute.get(
+  "/variations",
+  requireAuth,
+  requireCapability("invoice.read"),
+  async (c) => {
+    const q = (c.req.query("q") ?? "").trim();
+    const conditions = [
+      eq(invoiceVersions.versionNo, invoices.currentVersion),
+      or(
+        sql`${invoiceLines.metadata}->>'variationKind' = 'deduction'`,
+        sql`${invoiceLines.metadata}->>'commissionExcludedForSales' = 'true'`,
+      ),
+    ];
+    if (q) {
+      conditions.push(or(
+        ilike(invoices.number, `%${q}%`),
+        ilike(customers.name, `%${q}%`),
+        ilike(customers.address, `%${q}%`),
+        ilike(invoiceLines.name, `%${q}%`),
+        ilike(workOrders.number, `%${q}%`),
+      )!);
+    }
+    const rows = await getDb()
+      .select({
+        lineId: invoiceLines.id,
+        invoiceId: invoices.id,
+        invoiceNumber: invoices.number,
+        invoiceDate: invoices.invoiceDate,
+        invoiceStatus: invoices.status,
+        invoiceTotalCents: invoices.totalCents,
+        customerName: customers.name,
+        customerAddress: customers.address,
+        customerDistrict: customers.district,
+        workOrderId: workOrders.id,
+        workOrderNumber: workOrders.number,
+        name: invoiceLines.name,
+        notes: sql<string | null>`${invoiceLines.metadata}->>'notes'`,
+        quantity: invoiceLines.quantity,
+        unit: invoiceLines.unit,
+        amountCents: invoiceLines.amountCents,
+        variationKind: sql<string | null>`${invoiceLines.metadata}->>'variationKind'`,
+        createdAt: invoiceVersions.createdAt,
+      })
+      .from(invoiceLines)
+      .innerJoin(invoiceVersions, eq(invoiceLines.versionId, invoiceVersions.id))
+      .innerJoin(invoices, eq(invoiceVersions.invoiceId, invoices.id))
+      .innerJoin(customers, eq(invoices.customerId, customers.id))
+      .leftJoin(workOrders, eq(workOrders.invoiceId, invoices.id))
+      .where(and(...conditions))
+      .orderBy(desc(invoiceVersions.createdAt), asc(invoiceLines.sortOrder))
+      .limit(1000);
     return c.json(rows);
   },
 );

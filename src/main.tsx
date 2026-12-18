@@ -37,6 +37,7 @@ import { DirectInvoices } from "./pages/DirectInvoices";
 import { LiveInvoiceEdit } from "./pages/LiveInvoiceEdit";
 import { LiveInvoiceStep4 } from "./pages/LiveInvoiceStep4";
 import { LiveInvoiceDrafts } from "./pages/LiveInvoiceDrafts";
+import { LiveInvoiceVariations } from "./pages/LiveInvoiceVariations";
 import { AccountingDashboard } from "./pages/AccountingDashboard";
 import { BusinessOrders } from "./pages/BusinessOrders";
 import { LiveCashflow } from "./pages/LiveCashflow";
@@ -300,6 +301,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
                 </Guard>
               }
             />
+            <Route path="/invoice-variations" element={<Guard roles={["cs", "group_buy_cs", "cs_supervisor", "invoice_clerk", "finance", "finance_supervisor", "admin", "admin_staff"]}><LiveInvoiceVariations /></Guard>} />
             <Route
               path="/invoices"
               element={
