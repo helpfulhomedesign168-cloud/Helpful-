@@ -250,7 +250,6 @@ export function Shell() {
   const liveHiddenPaths = live
     ? new Set([
         "/quotes",
-        "/cancellation-cases",
       ])
     : new Set<string>();
   const navItems = [
