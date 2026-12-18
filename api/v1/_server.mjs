@@ -41080,8 +41080,8 @@ async function commissionRowsForMonth(db, month, basis) {
     const eligible = invoice.saleCommissionEligible;
     const roleItems = [
       { role: "sales", name: invoice.salesName, rate: eligible ? rates.sales : 0, baseCents: saleBaseCents },
-      { role: "supervisor", name: invoice.supervisorName, rate: eligible ? rates.supervisor : 0, baseCents },
-      { role: "head", name: eligible && rates.head > 0 ? head?.name ?? null : null, rate: eligible ? rates.head : 0, baseCents }
+      { role: "supervisor", name: invoice.supervisorName, rate: eligible ? rates.supervisor : 0, baseCents: saleBaseCents },
+      { role: "head", name: eligible && rates.head > 0 ? head?.name ?? null : null, rate: eligible ? rates.head : 0, baseCents: saleBaseCents }
     ].filter((item) => Boolean(item.name?.trim()) && item.rate > 0).map((item) => ({
       ...item,
       name: item.name.trim(),
