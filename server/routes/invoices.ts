@@ -57,8 +57,8 @@ const lineSchema = z.object({
   width: z.number().nonnegative().optional(),
   dimensionUnit: z.enum(["呎", "寸"]).optional(),
   unit: z.string().trim().min(1).max(40),
-  unitPriceCents: z.number().int().nonnegative(),
-  amountCents: z.number().int().nonnegative().optional(),
+  unitPriceCents: z.number().int().min(-1000000000),
+  amountCents: z.number().int().optional(),
   amountOverrideReason: z.string().trim().max(300).optional(),
   manualAmountCents: z.number().int().nonnegative().optional(),
   manualAmountReason: z.string().trim().min(2).max(300).optional(),
@@ -67,6 +67,7 @@ const lineSchema = z.object({
   showReasonOnInvoice: z.boolean().optional(),
   autoCreateService: z.boolean().optional(),
   commissionExcludedForSales: z.boolean().optional(),
+  variationKind: z.enum(["deduction"]).optional(),
 });
 
 const paymentPlanRowSchema = z.object({
@@ -532,6 +533,7 @@ async function invoiceDetail(id: string) {
       showReasonOnInvoice: Boolean((line.metadata as Record<string, unknown> | null)?.showReasonOnInvoice),
       autoCreateService: Boolean((line.metadata as Record<string, unknown> | null)?.autoCreateService),
       commissionExcludedForSales: Boolean((line.metadata as Record<string, unknown> | null)?.commissionExcludedForSales),
+      variationKind: ((line.metadata as Record<string, unknown> | null)?.variationKind as string | null) ?? null,
     })),
     paymentStatus: {
       validPaidCents,
@@ -883,7 +885,9 @@ invoicesRoute.post(
           ...line,
           commissionExcludedForSales: previous
             ? Boolean((previous.metadata as Record<string, unknown> | null)?.commissionExcludedForSales)
-            : true,
+            : line.variationKind === "deduction"
+              ? Boolean(line.commissionExcludedForSales)
+              : true,
         };
       });
     }
@@ -905,7 +909,7 @@ invoicesRoute.post(
       .where(and(eq(payments.invoiceId, invoiceId), sql`${payments.status} in ('valid','pending')`));
     const committedCents = Number(committedPayments?.total ?? 0);
     if (totalCents < committedCents) {
-      return c.json(error("TOTAL_BELOW_PAID", "修改後總額不可低於已收或待核對金額。"), 422);
+      return c.json(error("TOTAL_BELOW_PAID", "修改後總額不可低於已收或待核對金額；如屬工程減項，請先辦理退款流程。"), 422);
     }
     let resolvedPlan;
     try {
@@ -1095,9 +1099,10 @@ invoicesRoute.post(
           amountCents: line.amountCents,
           sortOrder: index,
           productStyleText: line.productStyleText ?? null,
-          metadata: line._priceAdjustmentCents !== 0 || line.notes?.trim() || line.autoCreateService || line.commissionExcludedForSales || line.measure
+          metadata: line._priceAdjustmentCents !== 0 || line.notes?.trim() || line.autoCreateService || line.commissionExcludedForSales || line.measure || line.variationKind
             ? {
                 ...(line.measure ? { measure: line.measure, length: line.length, width: line.width, dimensionUnit: line.dimensionUnit } : {}),
+                ...(line.variationKind ? { variationKind: line.variationKind } : {}),
                 ...(line._priceAdjustmentCents !== 0 ? {
                   priceAdjustmentCents: line._priceAdjustmentCents,
                   manualAmountReason: line._manualReason,

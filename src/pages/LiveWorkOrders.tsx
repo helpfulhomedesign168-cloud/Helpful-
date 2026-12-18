@@ -118,6 +118,8 @@ type WorkOrderDetailData = WorkOrderRow & {
     unitPriceCents: number;
     amountCents: number;
     productStyleText?: string | null;
+    variationKind?: string | null;
+    commissionExcludedForSales?: boolean;
   }[];
 };
 
@@ -620,6 +622,12 @@ export function LiveWorkOrderDetail() {
   const [serviceCategory, setServiceCategory] = useState("全部");
   const [freeForm, setFreeForm] = useState({ name: "", quantity: "1", unit: "項", price: "", notes: "" });
   const [addLineSaving, setAddLineSaving] = useState(false);
+  const [deductOpen, setDeductOpen] = useState(false);
+  const [deductLineId, setDeductLineId] = useState("");
+  const [deductAmount, setDeductAmount] = useState("");
+  const [deductReason, setDeductReason] = useState("");
+  const [deductSaving, setDeductSaving] = useState(false);
+  const [deductError, setDeductError] = useState("");
   const [finalOpen, setFinalOpen] = useState(false);
   const [finalAmount, setFinalAmount] = useState("");
   const [finalDate, setFinalDate] = useState(todayHktDate);
@@ -1070,6 +1078,7 @@ export function LiveWorkOrderDetail() {
         notes: existing.notes ?? undefined,
         autoCreateService: existing.autoCreateService,
         commissionExcludedForSales: existing.commissionExcludedForSales,
+        ...(existing.variationKind ? { variationKind: existing.variationKind } : {}),
       }));
       const plan = current.paymentStatus?.installments.map((stage) => ({ label: stage.label, percentage: stage.percentage }));
       await apiRequest(`/invoices/${fresh.invoice.id}/amendments`, accessToken, {
@@ -1124,6 +1133,108 @@ export function LiveWorkOrderDetail() {
     }
   }
 
+  function openDeduct() {
+    const first = order?.lines.find((line) => line.amountCents > 0 && line.variationKind !== "deduction");
+    setDeductLineId(first?.id ?? "");
+    setDeductAmount(first ? String(first.amountCents / 100) : "");
+    setDeductReason("");
+    setDeductError("");
+    setDeductOpen(true);
+  }
+
+  async function submitDeduction(event: React.FormEvent) {
+    event.preventDefault();
+    if (!order || !accessToken) return;
+    const amountCents = Math.round((Number(deductAmount) || 0) * 100);
+    if (!deductLineId || amountCents <= 0 || !deductReason.trim()) {
+      setDeductError("請選擇項目、輸入扣減金額及原因。");
+      return;
+    }
+    setDeductSaving(true);
+    setDeductError("");
+    try {
+      const fresh = await apiRequest<WorkOrderDetailData>(`/work-orders/${id}`, accessToken);
+      const current = await apiRequest<import("../api/client").InvoiceDetailData>(`/invoices/${fresh.invoice.id}`, accessToken);
+      const source = current.lines.find((line) => line.id === deductLineId && line.amountCents > 0 && (line.variationKind ?? null) !== "deduction");
+      if (!source) {
+        setDeductError("找不到可扣減的項目，請重新載入工程單。");
+        return;
+      }
+      if (amountCents > source.amountCents) {
+        setDeductError("扣減金額不可大於該項目金額。");
+        return;
+      }
+      const existingLines = current.lines.map((existing) => ({
+        serviceId: existing.serviceId ?? undefined,
+        name: existing.name,
+        position: existing.position ?? undefined,
+        quantity: Number(existing.quantity),
+        unit: existing.unit,
+        unitPriceCents: existing.unitPriceCents,
+        amountCents: existing.amountCents,
+        measure: existing.measure ?? undefined,
+        length: existing.length ?? undefined,
+        width: existing.width ?? undefined,
+        dimensionUnit: existing.dimensionUnit ?? undefined,
+        ...(existing.priceAdjustmentCents ? { manualAmountCents: existing.amountCents } : {}),
+        ...(existing.priceAdjustmentReason ? { manualAmountReason: existing.priceAdjustmentReason } : {}),
+        showReasonOnInvoice: existing.showReasonOnInvoice,
+        notes: existing.notes ?? undefined,
+        autoCreateService: existing.autoCreateService,
+        commissionExcludedForSales: existing.commissionExcludedForSales,
+        ...(existing.variationKind ? { variationKind: existing.variationKind } : {}),
+      }));
+      const plan = current.paymentStatus?.installments.map((stage) => ({ label: stage.label, percentage: stage.percentage }));
+      await apiRequest(`/invoices/${fresh.invoice.id}/amendments`, accessToken, {
+        method: "POST",
+        body: JSON.stringify({
+          date: current.createdAt.slice(0, 10),
+          salesName: current.salesName ?? undefined,
+          supervisorName: current.supervisorName ?? undefined,
+          team: current.team ?? null,
+          isAdditional: current.isAdditional ?? false,
+          parentInvoiceId: current.parentInvoiceId ?? null,
+          categories: current.categories,
+          discountCents: current.discountCents ?? 0,
+          paymentPlan: plan,
+          expectedVersion: current.currentVersion,
+          discountRate: Number(current.discountRate ?? 1),
+          grant: current.categories.includes("grant-80k")
+            ? { applicationNumber: current.grantApplicationNumber ?? undefined, approvedAmountCents: current.grantApprovedAmountCents ?? undefined }
+            : undefined,
+          customer: {
+            name: current.customer.name,
+            phone: current.customer.phone,
+            whatsapp: current.customer.whatsapp ?? undefined,
+            contactName: current.customer.contactName ?? undefined,
+            contactPhone: current.customer.contactPhone ?? undefined,
+            address: current.customer.address ?? undefined,
+            district: current.customer.district ?? undefined,
+          },
+          lines: [
+            ...existingLines,
+            {
+              name: `工程後減：${source.name}`,
+              quantity: 1,
+              unit: source.unit || "項",
+              unitPriceCents: -amountCents,
+              notes: deductReason.trim(),
+              variationKind: "deduction",
+              commissionExcludedForSales: Boolean(source.commissionExcludedForSales),
+            },
+          ],
+          reason: `工程部後減工程：${source.name}`,
+        }),
+      });
+      setDeductOpen(false);
+      await load();
+    } catch (e) {
+      setDeductError(e instanceof ApiError ? e.message : "未能扣減工程項目。");
+    } finally {
+      setDeductSaving(false);
+    }
+  }
+
   async function addServiceToInvoice(service: ServiceOption) {
     await submitInvoiceLine({
       serviceId: service.id,
@@ -1157,7 +1268,7 @@ export function LiveWorkOrderDetail() {
 
   const assignedByLine = new Map(assignments.flatMap((assignment) => (assignment.lineIds ?? []).map((lineId) => [lineId, assignment] as const)));
   const totalCostCents = assignments.reduce((sum, assignment) => sum + assignment.feeCents - assignment.materialDeductionAmountCents + (assignment.projectCommissionEnabled ? assignment.projectCommissionCents : 0), 0) + extraWorks.reduce((sum, work) => sum + work.priceCents, 0);
-  const unassignedCount = order.lines.filter((line) => !assignedByLine.has(line.id)).length;
+  const unassignedCount = order.lines.filter((line) => line.variationKind !== "deduction" && !assignedByLine.has(line.id)).length;
 
   function openAssignment(lineId = "", assignment?: Assignment) {
     setAssignmentError("");
@@ -1227,7 +1338,7 @@ export function LiveWorkOrderDetail() {
         <div className="wo-customer-address"><span>工程地址</span><strong>{order.customer.address || order.customer.district || "—"}</strong></div>
       </div>
       <LiveWorkOrderCalendar order={order} assignments={assignments} extraWorks={extraWorks} resources={resourceOptions} />
-      <Section title="工程內容" action={order.status !== "completed" ? <div className="section-actions">{canAddInvoiceLine && <Button onClick={() => void openAddLine()}><Plus size={18} /> 新增工程</Button>}{canEdit && <Button variant="primary" onClick={() => openExtra()}><Plus size={18} /> 額外工程</Button>}</div> : undefined}>
+      <Section title="工程內容" action={order.status !== "completed" ? <div className="section-actions">{canAddInvoiceLine && <Button onClick={() => void openAddLine()}><Plus size={18} /> 新增工程</Button>}{canAddInvoiceLine && <Button onClick={openDeduct}>扣減工程</Button>}{canEdit && <Button variant="primary" onClick={() => openExtra()}><Plus size={18} /> 額外工程</Button>}</div> : undefined}>
         <div className="table-scroll engineering-table-wrap">
           <table className="engineering-table">
             <thead><tr><th>工程項目</th><th>規格</th><th>執行師傅</th><th>師傅收費</th><th>工程時間</th><th>項目價錢</th><th>操作</th></tr></thead>
@@ -1243,7 +1354,7 @@ export function LiveWorkOrderDetail() {
                     <td>{assignment ? <><strong className="resource-fee-mode">{money(cost / 100)}</strong><small>{assignment.materialDeductionItem ? `扣減 ${assignment.materialDeductionItem} −${money(assignment.materialDeductionAmountCents / 100)}` : "施工成本"}</small></> : "—"}</td>
                     <td>{assignment ? <div className="engineering-date-stack"><span>{assignment.startDate || "—"}</span><small>至</small><span>{assignment.endDate || "—"}</span>{assignment.time && <small>{assignment.time}</small>}</div> : "—"}</td>
                     <td><strong className="resource-fee-mode">{money(line.amountCents / 100)}</strong></td>
-                    <td><div className="engineering-row-actions">{canEdit && order.status !== "completed" && <Button variant={assignment ? "secondary" : "primary"} onClick={() => openAssignment(line.id, assignment)}>{assignment ? "更改" : "安排"}</Button>}</div></td>
+                    <td><div className="engineering-row-actions">{canEdit && order.status !== "completed" && line.variationKind !== "deduction" && <Button variant={assignment ? "secondary" : "primary"} onClick={() => openAssignment(line.id, assignment)}>{assignment ? "更改" : "安排"}</Button>}</div></td>
                   </tr>
                 );
               })}
@@ -1305,6 +1416,31 @@ export function LiveWorkOrderDetail() {
             <Field label="上載入數單"><input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" disabled={finalProofUploading} onChange={uploadFinalProof} />{finalProofUploading ? <small>上載中…</small> : finalProofName ? <small>已上載：{finalProofName}</small> : null}</Field>
           </div>
           <div className="dialog-actions"><Button type="button" onClick={() => setFinalOpen(false)}>取消</Button><Button type="submit" variant="primary" disabled={finalSaving || finalProofUploading || Math.round((Number(finalAmount) || 0) * 100) <= 0 || Math.round((Number(finalAmount) || 0) * 100) > outstandingCents}>{finalSaving ? "儲存中…" : "登記尾數收款"}</Button></div>
+        </form>
+      </Dialog>}
+
+      {deductOpen && <Dialog title="扣減工程項目" onClose={() => setDeductOpen(false)}>
+        <form onSubmit={submitDeduction}>
+          {deductError && <p className="form-error">{deductError}</p>}
+          <Field label="工程項目" required>
+            <select required value={deductLineId} onChange={(event) => {
+              const next = event.target.value;
+              setDeductLineId(next);
+              const source = order.lines.find((line) => line.id === next);
+              if (source) setDeductAmount(String(source.amountCents / 100));
+            }}>
+              <option value="">請選擇工程項目</option>
+              {order.lines.filter((line) => line.amountCents > 0 && line.variationKind !== "deduction").map((line) => <option key={line.id} value={line.id}>{line.name}（{money(line.amountCents / 100)}）</option>)}
+            </select>
+          </Field>
+          <div className="form-grid two">
+            <Field label="扣減金額（HKD）" required><input type="number" required min="0.01" step="0.01" value={deductAmount} onChange={(event) => setDeductAmount(event.target.value)} /></Field>
+            <Field label="扣減原因" required><input required value={deductReason} onChange={(event) => setDeductReason(event.target.value)} placeholder="例如：現場確認不需要此項目" /></Field>
+          </div>
+          <div className="dialog-actions">
+            <Button type="button" onClick={() => setDeductOpen(false)}>取消</Button>
+            <Button type="submit" variant="primary" disabled={deductSaving || !deductLineId || !deductReason.trim() || (Number(deductAmount) || 0) <= 0}>{deductSaving ? "處理中…" : "確認扣減"}</Button>
+          </div>
         </form>
       </Dialog>}
 

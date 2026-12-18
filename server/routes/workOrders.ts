@@ -184,6 +184,8 @@ async function orderDetail(id: string) {
       unit: line.unit,
       unitPriceCents: line.unitPriceCents,
       amountCents: line.amountCents,
+      variationKind: ((line.metadata as Record<string, unknown> | null)?.variationKind as string | null) ?? null,
+      commissionExcludedForSales: Boolean((line.metadata as Record<string, unknown> | null)?.commissionExcludedForSales),
     })),
   };
 }

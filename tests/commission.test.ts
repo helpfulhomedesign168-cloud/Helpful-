@@ -54,7 +54,7 @@ describe("commission reversal shares", () => {
       105_000,
     );
     expect(shares.find((share) => share.role === "sales")?.amountCents).toBe(8_000);
-    expect(shares.find((share) => share.role === "supervisor")?.amountCents).toBe(4_200);
+    expect(shares.find((share) => share.role === "supervisor")?.amountCents).toBe(4_000);
   });
 
   it("claws back proportionally for a partial refund", () => {

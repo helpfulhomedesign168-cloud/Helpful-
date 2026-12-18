@@ -5,6 +5,7 @@ export type LineAmountInput = {
   manualAmountReason?: string;
   amountCents?: number;
   amountOverrideReason?: string;
+  variationKind?: "deduction";
 };
 
 export class LinePriceError extends Error {
@@ -20,6 +21,7 @@ export function canManuallyPriceLine(role: string) {
 export function normalizeLineAmounts<T extends LineAmountInput>(lines: T[], role: string) {
   return lines.map((line) => {
     const computed = Math.round(line.quantity * line.unitPriceCents);
+    if (computed < 0 && line.variationKind !== "deduction") throw new LinePriceError("INVALID_TOTAL");
     if (line.manualAmountCents === undefined) {
       return {
         ...line,

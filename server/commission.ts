@@ -70,8 +70,8 @@ export function commissionReversalShares(
     if (amountCents > 0) shares.push({ actorName: name.trim(), role, amountCents });
   };
   add(invoice.salesName, rates.sales, saleBaseCents, "sales");
-  add(invoice.supervisorName, rates.supervisor, totalCents, "supervisor");
-  if (rates.head > 0) add(headName, rates.head, totalCents, "head");
+  add(invoice.supervisorName, rates.supervisor, saleBaseCents, "supervisor");
+  if (rates.head > 0) add(headName, rates.head, saleBaseCents, "head");
   return shares;
 }
 
@@ -90,8 +90,8 @@ export function invoiceCommissionShares(
     shares.push({ actorName: name.trim(), role, amountCents: Math.round(baseCents * rate) });
   };
   add(invoice.salesName, rates.sales, saleBaseCents, "sales");
-  add(invoice.supervisorName, rates.supervisor, invoice.totalCents, "supervisor");
-  if (rates.head > 0) add(headName, rates.head, invoice.totalCents, "head");
+  add(invoice.supervisorName, rates.supervisor, saleBaseCents, "supervisor");
+  if (rates.head > 0) add(headName, rates.head, saleBaseCents, "head");
   return shares;
 }
 export type CommissionReversalLike = {

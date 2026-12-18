@@ -36413,6 +36413,7 @@ function canManuallyPriceLine(role) {
 function normalizeLineAmounts(lines, role) {
   return lines.map((line2) => {
     const computed = Math.round(line2.quantity * line2.unitPriceCents);
+    if (computed < 0 && line2.variationKind !== "deduction") throw new LinePriceError("INVALID_TOTAL");
     if (line2.manualAmountCents === void 0) {
       return {
         ...line2,
@@ -36707,8 +36708,8 @@ var lineSchema = external_exports.object({
   width: external_exports.number().nonnegative().optional(),
   dimensionUnit: external_exports.enum(["\u544E", "\u5BF8"]).optional(),
   unit: external_exports.string().trim().min(1).max(40),
-  unitPriceCents: external_exports.number().int().nonnegative(),
-  amountCents: external_exports.number().int().nonnegative().optional(),
+  unitPriceCents: external_exports.number().int().min(-1e9),
+  amountCents: external_exports.number().int().optional(),
   amountOverrideReason: external_exports.string().trim().max(300).optional(),
   manualAmountCents: external_exports.number().int().nonnegative().optional(),
   manualAmountReason: external_exports.string().trim().min(2).max(300).optional(),
@@ -36716,7 +36717,8 @@ var lineSchema = external_exports.object({
   notes: external_exports.string().trim().max(1e3).optional(),
   showReasonOnInvoice: external_exports.boolean().optional(),
   autoCreateService: external_exports.boolean().optional(),
-  commissionExcludedForSales: external_exports.boolean().optional()
+  commissionExcludedForSales: external_exports.boolean().optional(),
+  variationKind: external_exports.enum(["deduction"]).optional()
 });
 var paymentPlanRowSchema = external_exports.object({
   label: external_exports.string().trim().min(1).max(60),
@@ -37092,7 +37094,8 @@ async function invoiceDetail(id) {
       dimensionUnit: line2.metadata?.dimensionUnit ?? null,
       showReasonOnInvoice: Boolean(line2.metadata?.showReasonOnInvoice),
       autoCreateService: Boolean(line2.metadata?.autoCreateService),
-      commissionExcludedForSales: Boolean(line2.metadata?.commissionExcludedForSales)
+      commissionExcludedForSales: Boolean(line2.metadata?.commissionExcludedForSales),
+      variationKind: line2.metadata?.variationKind ?? null
     })),
     paymentStatus: {
       validPaidCents,
@@ -37368,7 +37371,7 @@ invoicesRoute.post(
         const previous2 = csOldLines[index2];
         return {
           ...line2,
-          commissionExcludedForSales: previous2 ? Boolean(previous2.metadata?.commissionExcludedForSales) : true
+          commissionExcludedForSales: previous2 ? Boolean(previous2.metadata?.commissionExcludedForSales) : line2.variationKind === "deduction" ? Boolean(line2.commissionExcludedForSales) : true
         };
       });
     }
@@ -37385,7 +37388,7 @@ invoicesRoute.post(
     const [committedPayments] = await db.select({ total: sql`coalesce(sum(${payments.amountCents}), 0)::bigint` }).from(payments).where(and(eq(payments.invoiceId, invoiceId), sql`${payments.status} in ('valid','pending')`));
     const committedCents = Number(committedPayments?.total ?? 0);
     if (totalCents < committedCents) {
-      return c2.json(error63("TOTAL_BELOW_PAID", "\u4FEE\u6539\u5F8C\u7E3D\u984D\u4E0D\u53EF\u4F4E\u65BC\u5DF2\u6536\u6216\u5F85\u6838\u5C0D\u91D1\u984D\u3002"), 422);
+      return c2.json(error63("TOTAL_BELOW_PAID", "\u4FEE\u6539\u5F8C\u7E3D\u984D\u4E0D\u53EF\u4F4E\u65BC\u5DF2\u6536\u6216\u5F85\u6838\u5C0D\u91D1\u984D\uFF1B\u5982\u5C6C\u5DE5\u7A0B\u6E1B\u9805\uFF0C\u8ACB\u5148\u8FA6\u7406\u9000\u6B3E\u6D41\u7A0B\u3002"), 422);
     }
     let resolvedPlan;
     try {
@@ -37516,8 +37519,9 @@ invoicesRoute.post(
             amountCents: line2.amountCents,
             sortOrder: index2,
             productStyleText: line2.productStyleText ?? null,
-            metadata: line2._priceAdjustmentCents !== 0 || line2.notes?.trim() || line2.autoCreateService || line2.commissionExcludedForSales || line2.measure ? {
+            metadata: line2._priceAdjustmentCents !== 0 || line2.notes?.trim() || line2.autoCreateService || line2.commissionExcludedForSales || line2.measure || line2.variationKind ? {
               ...line2.measure ? { measure: line2.measure, length: line2.length, width: line2.width, dimensionUnit: line2.dimensionUnit } : {},
+              ...line2.variationKind ? { variationKind: line2.variationKind } : {},
               ...line2._priceAdjustmentCents !== 0 ? {
                 priceAdjustmentCents: line2._priceAdjustmentCents,
                 manualAmountReason: line2._manualReason,
@@ -38681,7 +38685,9 @@ async function orderDetail(id) {
       quantity: line2.quantity,
       unit: line2.unit,
       unitPriceCents: line2.unitPriceCents,
-      amountCents: line2.amountCents
+      amountCents: line2.amountCents,
+      variationKind: line2.metadata?.variationKind ?? null,
+      commissionExcludedForSales: Boolean(line2.metadata?.commissionExcludedForSales)
     }))
   };
 }
@@ -40199,8 +40205,8 @@ function commissionReversalShares(invoice, headName, excludedCents, refundAmount
     if (amountCents > 0) shares.push({ actorName: name.trim(), role, amountCents });
   };
   add(invoice.salesName, rates.sales, saleBaseCents, "sales");
-  add(invoice.supervisorName, rates.supervisor, totalCents, "supervisor");
-  if (rates.head > 0) add(headName, rates.head, totalCents, "head");
+  add(invoice.supervisorName, rates.supervisor, saleBaseCents, "supervisor");
+  if (rates.head > 0) add(headName, rates.head, saleBaseCents, "head");
   return shares;
 }
 function invoiceCommissionShares(invoice, headName, excludedCents) {
@@ -40213,8 +40219,8 @@ function invoiceCommissionShares(invoice, headName, excludedCents) {
     shares.push({ actorName: name.trim(), role, amountCents: Math.round(baseCents * rate) });
   };
   add(invoice.salesName, rates.sales, saleBaseCents, "sales");
-  add(invoice.supervisorName, rates.supervisor, invoice.totalCents, "supervisor");
-  if (rates.head > 0) add(headName, rates.head, invoice.totalCents, "head");
+  add(invoice.supervisorName, rates.supervisor, saleBaseCents, "supervisor");
+  if (rates.head > 0) add(headName, rates.head, saleBaseCents, "head");
   return shares;
 }
 function normalizeCommissionReversals(reversals) {
